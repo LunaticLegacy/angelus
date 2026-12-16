@@ -11,6 +11,7 @@ from ..execution_module import ExecutionAttempt, ExecutionSnapshot, ExecutionSta
 from ..attachment_module.store import MAX_IMAGES_PER_RUN, MAX_IMAGES_TOTAL_BYTES
 from ..run_graph_module import RunGraphProjector
 from llmfetcher.swarm_module import AgentFailure
+from llmfetcher.agent import AgentRunStopped
 from llmfetcher.multimodal import UserMessage
 from .agent_control import AgentControlReceipt, SessionRunControl
 
@@ -31,6 +32,53 @@ class _JournalBinding:
     """
 
     attempt: ExecutionAttempt[object] | None = None
+
+
+def _identity_facts(session: object) -> list[dict[str, object]]:
+    """Copy explicit Agent identity facts before the scheduler starts."""
+    view = getattr(getattr(session, "swarm", None), "view_snapshot", None)
+    if not callable(view):
+        return []
+    try:
+        snapshot = view()
+    except Exception:
+        return []
+    raw_nodes = snapshot.get("nodes") if isinstance(snapshot, dict) else getattr(snapshot, "nodes", None)
+    if not isinstance(raw_nodes, (list, tuple)):
+        return []
+    facts: list[dict[str, object]] = []
+    for raw in raw_nodes:
+        if isinstance(raw, dict):
+            node_id = raw.get("id")
+            kind = raw.get("kind", "agent")
+            origin = raw.get("origin", "unknown")
+            created_by = raw.get("created_by")
+            participation = raw.get("participation", "unknown")
+            task_id = raw.get("task_id")
+            reply_to = raw.get("reply_to", raw.get("parent"))
+            dispatched_by = raw.get("dispatched_by")
+        else:
+            node_id = getattr(raw, "id", None)
+            kind = getattr(raw, "kind", "agent")
+            origin = getattr(raw, "origin", "unknown")
+            created_by = getattr(raw, "created_by", None)
+            participation = getattr(raw, "participation", "unknown")
+            task_id = getattr(raw, "task_id", None)
+            reply_to = getattr(raw, "parent", None)
+            dispatched_by = getattr(raw, "dispatched_by", None)
+        if not isinstance(node_id, str) or not node_id:
+            continue
+        facts.append({
+            "id": node_id,
+            "kind": str(kind or "agent"),
+            "origin": str(origin or "unknown"),
+            "created_by": created_by if isinstance(created_by, str) else None,
+            "participation": str(participation or "unknown"),
+            "task_id": task_id if isinstance(task_id, str) and task_id else None,
+            "reply_to": reply_to if isinstance(reply_to, str) and reply_to else None,
+            "dispatched_by": dispatched_by if isinstance(dispatched_by, str) and dispatched_by else None,
+        })
+    return facts
 
 
 def _remove_journal_hook(swarm: object, hook: object) -> None:
@@ -142,6 +190,9 @@ class ExecutionService:
                     usage=usage if isinstance(usage, dict) else {},
                 )
                 return
+            if event.event_type in {"task:dispatched", "task:redispatched", "task:reported", "task:finalized", "task:report_missing", "agent:context_checkpoint"}:
+                from .task_history_service import persist_task_history
+                persist_task_history(session)
             attempt.journal.append(
                 event.event_type or "swarm_event", data, agent=event.agent_name,
                 message=event.message, usage=usage if isinstance(usage, dict) else {},
@@ -226,6 +277,8 @@ class ExecutionService:
                 if not selected or selected == "all" or session.swarm.get_agent(selected) is None:
                     raise ValueError("Unknown Session Agent target")
             target = str(target_agent).strip() if target_agent is not None else None
+            if hasattr(session.swarm, "set_execution_id"):
+                session.swarm.set_execution_id(attempt.execution_id)
             session.swarm.add_hook(journal_hook)
             binding.attempt = attempt
             attempt.transition(ExecutionState.LOADING_CONTEXT)
@@ -255,13 +308,27 @@ class ExecutionService:
                     # implicit roots and receive the same user message.
                     run_kwargs["entry_agent"] = session.coordinator_name
                 attempt.transition(ExecutionState.RUNNING)
+                identities = _identity_facts(session)
+                if identities:
+                    attempt.journal.append(
+                        "graph:identities",
+                        {"nodes": identities},
+                        message="Recorded Agent identity facts",
+                    )
                 output = session.swarm.run(user_input, **run_kwargs)
                 root_name = target or session.coordinator_name
                 root = output.get(root_name) if isinstance(output, dict) else None
                 if isinstance(root, AgentFailure):
+                    # A local stop does not set the Session controller. Keep
+                    # its cancellation type so the attempt records STOPPED
+                    # without cancelling unrelated Agents in the graph.
+                    if isinstance(root.exception, AgentRunStopped):
+                        raise root.exception
                     raise RuntimeError(f"{root.agent_name} failed: {root.error}")
                 return output
             finally:
+                from .task_history_service import persist_task_history
+                persist_task_history(session)
                 _remove_journal_hook(session.swarm, journal_hook)
                 session.run_control = None
 

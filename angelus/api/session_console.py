@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 import json
 import time
 from collections.abc import Iterator
-from fastapi import APIRouter, Body, Header, HTTPException, Request
+from fastapi import APIRouter, Body, Header, HTTPException, Request, Query
 from pydantic import BaseModel, Field
 from fastapi.responses import StreamingResponse
 from ..core import AngelusCore
@@ -155,6 +155,28 @@ def agents(session_id: str, request: Request):
         JSON Agent metadata projection.
     """
     return _call(lambda:_service(request).agents(session_id))
+@router.get("/agents/{agent_id}/tasks")
+def agent_tasks(session_id: str, agent_id: str, request: Request, execution_id: str | None = None,
+                limit: int = Query(50, ge=1, le=200), before: int = Query(0, ge=0)):
+    from ..modules.application_module.task_history_service import session_has_agent, task_records
+    core = get_core(request)
+    records = _call(lambda: task_records(core, session_id, agent_id, execution_id))
+    if not records and not _call(lambda: session_has_agent(core, session_id, agent_id)):
+        raise HTTPException(404, "Unknown Agent")
+    page = records[before:before + limit]
+    keys = ("id", "recipient", "dispatched_by", "reply_to", "execution_id", "plan_task_id", "created_at", "state")
+    return {"tasks": [{**{key: row.get(key) for key in keys}, "title": str(row.get("objective", ""))[:160]} for row in page],
+            "next_cursor": before + limit if before + limit < len(records) else None}
+
+@router.get("/agents/{agent_id}/tasks/{task_id}")
+def agent_task(session_id: str, agent_id: str, task_id: str, request: Request, execution_id: str | None = None):
+    from ..modules.application_module.task_history_service import bounded_task_record, task_records
+    records = _call(lambda: task_records(get_core(request), session_id, agent_id, execution_id))
+    record = next((row for row in records if row.get("id") == task_id), None)
+    if record is None:
+        raise HTTPException(404, "Unknown task")
+    return {"task": bounded_task_record(record)}
+
 @router.get("/graph")
 def graph(session_id: str, request: Request, execution_id: str | None = None, execution_only: bool = False):
     """Return the selected/latest execution graph for this Session.

@@ -312,7 +312,7 @@ class SessionConsoleTools:
             ConsoleDomainError: If the name is invalid or already persisted.
             RuntimeError: If the current Session cannot build a configured Agent.
         """
-        result = self._graph().add_agent(self._session_id(), name, system_prompt)
+        result = self._graph().add_agent(self._session_id(), name, system_prompt, created_by=self._agent_name)
         self._journal("console:add_worker", result.status, {"name": name})
         return result.status
 
@@ -377,13 +377,13 @@ class SessionConsoleTools:
             assignment = self._session.swarm.dispatch_task(
                 agent_name=name, agent_instance=worker, objective=objective, handoff=handoff,
                 reply_to=reply_to or "coordinator", expected_artifacts=tuple(expected_artifacts or ()),
-                plan_task_id=plan_task_id,
+                plan_task_id=plan_task_id, dispatched_by=self._agent_name,
             )
             if plan_task_id:
                 self._session.console.bind_execution(plan_task_id, assignment.id)
             return assignment
 
-        result = self._graph().dispatch_agent(self._session_id(), name, system_prompt, dispatch)
+        result = self._graph().dispatch_agent(self._session_id(), name, system_prompt, dispatch, created_by=self._agent_name)
         assignment = result.payload
         payload = {"agent_name": getattr(assignment, "recipient"), "task_id": getattr(assignment, "id")}
         self._journal("swarm:dispatch", f"Task {getattr(assignment, 'id')} dispatched to {name}", payload)
@@ -451,9 +451,12 @@ class SessionConsoleTools:
         assignment = self._session.swarm.redispatch_task(
             agent_name=name, objective=objective, handoff=handoff, reply_to=reply_to or "coordinator",
             expected_artifacts=tuple(expected_artifacts or ()), plan_task_id=plan_task_id,
+            dispatched_by=self._agent_name,
         )
         if plan_task_id:
             self._session.console.bind_execution(plan_task_id, assignment.id)
+        from ..application_module.task_history_service import persist_task_history
+        persist_task_history(self._session)
         payload = {"agent_name": assignment.recipient, "task_id": assignment.id}
         self._journal("swarm:revive", f"Task {assignment.id} revived on {name}", payload)
         return json.dumps(payload, ensure_ascii=False)

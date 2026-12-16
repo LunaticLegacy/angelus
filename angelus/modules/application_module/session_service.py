@@ -393,15 +393,23 @@ class SessionService:
         workspace = self._core.workspaces.get(session_id)
         swarm = AgentSwarm(max_concurrency_agents=profile["max_swarm_agents"])
         swarm.add_agent(session.coordinator_name, session.coordinator)
+        swarm.set_agent_identity(session.coordinator_name, origin="blueprint", created_by="user", participation="workflow")
         blueprint = session.console.blueprint()
         workers = []
         for name, worker in blueprint.workers.items():
             agent = self.create_runtime_worker(session_id, name, worker.system_prompt, connector_id=connector_id)
-            swarm.add_agent(name, agent); workers.append(agent)
+            swarm.add_agent(name, agent)
+            swarm.set_agent_identity(name, origin=worker.origin, created_by=worker.created_by, participation=worker.participation)
+            if worker.participation == "task":
+                from ..console_module.console_tools import SessionConsoleTools
+                agent.add_tools([SessionConsoleTools(session, permissions, agent_name=name)._report_tool(name, agent)])
+            workers.append(agent)
         for connection in blueprint.connections:
             swarm.add_connection(connection.source, connection.target)
         for agent, mode in blueprint.mappers.items(): swarm.dynamic_set_mapper(agent, mode)
         for agent, targets in blueprint.routers.items(): swarm.dynamic_set_router(agent, targets)
+        from .task_history_service import restore_task_history
+        restore_task_history(session, swarm)
         session.agents = [session.coordinator, *workers]
         session.swarm = swarm
 

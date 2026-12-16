@@ -50,6 +50,9 @@ class WorkerBlueprint:
     name: str
     system_prompt: str = ""
     role: str = "worker"
+    origin: str = "unknown"
+    created_by: str | None = None
+    participation: str = "workflow"
 
 
 @dataclass(frozen=True)
@@ -268,7 +271,8 @@ class ConsoleState:
             if not prompt.strip():
                 raise ConsoleDomainError(f"nodes.{name}.system_prompt: instructions are required")
             role = candidate.workers[name].role if name in candidate.workers else "worker"
-            workers[name] = WorkerBlueprint(name, prompt, role)
+            previous = candidate.workers.get(name)
+            workers[name] = replace(previous, system_prompt=prompt) if previous else WorkerBlueprint(name, prompt, role, "blueprint", "user")
         if "coordinator" not in names:
             raise ConsoleDomainError("nodes: coordinator cannot be removed")
         adjacency = {name: set() for name in names}
@@ -307,7 +311,7 @@ class ConsoleState:
         candidate.plans = {owner: plan for owner, plan in candidate.plans.items() if owner not in removed}
         return candidate
 
-    def add_worker(self, name: str, system_prompt: str = "") -> None:
+    def add_worker(self, name: str, system_prompt: str = "", *, origin="blueprint", created_by="user", participation="workflow") -> None:
         """Add a worker after validating its stable identity.
 
         Args:
@@ -320,7 +324,7 @@ class ConsoleState:
         if not self.NAME.fullmatch(name) or name == "coordinator": raise ConsoleDomainError("agent name must be a unique alphanumeric identifier")
         with self._lock:
             if name in self._blueprint.workers: raise ConsoleDomainError(f"agent already exists: {name}")
-            self._blueprint.workers[name] = WorkerBlueprint(name, system_prompt); self.save()
+            self._blueprint.workers[name] = WorkerBlueprint(name, system_prompt, "worker", origin, created_by, participation); self.save()
 
     def remove_worker(self, name: str) -> None:
         """Remove a worker and every persisted setting that references it.
@@ -539,7 +543,7 @@ _BLUEPRINT_FIELDS_V1 = {
 _BLUEPRINT_FIELDS_V2 = {
     "schema_version", "workers", "connections", "mappers", "routers", "plans",
 }
-_WORKER_FIELDS = {"name", "system_prompt", "role"}
+_WORKER_FIELDS = {"name", "system_prompt", "role", "origin", "created_by", "participation"}
 _CONNECTION_FIELDS = {"source", "target"}
 _PLAN_FIELDS = {"goal", "summary", "tasks", "updated_at"}
 _ITEM_FIELDS = {
@@ -575,10 +579,18 @@ def _decode_workers(value: object) -> dict[str, WorkerBlueprint]:
         declared = optional_string(worker, "name", name, where)
         if declared != name:
             raise JsonSchemaError(f"{where}.name does not match its key")
+        from llmfetcher.swarm_module.identity import AgentIdentity
+        try:
+            AgentIdentity(worker.get("origin", "unknown"), worker.get("created_by"), worker.get("participation", "workflow"))
+        except (TypeError, ValueError) as exc:
+            raise JsonSchemaError(f"{where}: {exc}") from exc
         workers[name] = WorkerBlueprint(
             name=name,
             system_prompt=optional_string(worker, "system_prompt", "", where),
             role=optional_string(worker, "role", "worker", where),
+            origin=optional_string(worker, "origin", "unknown", where),
+            created_by=worker.get("created_by"),
+            participation=optional_string(worker, "participation", "workflow", where),
         )
     return workers
 

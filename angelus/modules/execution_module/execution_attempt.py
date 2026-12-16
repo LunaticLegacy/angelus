@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any, Generic, TypeVar
 
 from llmfetcher.execution import ExecutionController, StopMode
+from llmfetcher.agent import AgentRunStopped
 
 from .checkpoint_store import CheckpointStore, _write_json_atomically
 from .journal import ExecutionJournal
@@ -237,7 +238,8 @@ class ExecutionAttempt(Generic[ResultT]):
             with self._lock:
                 if self._state is not ExecutionState.INTERRUPTED:
                     self._error = f"{type(exc).__name__}: {exc}"
-                    self._state = ExecutionState.STOPPED if self.controller.should_stop() else ExecutionState.FAILED
+                    stopped = self.controller.should_stop() or isinstance(exc, AgentRunStopped)
+                    self._state = ExecutionState.STOPPED if stopped else ExecutionState.FAILED
                     self.journal.append("execution_stopped" if self._state is ExecutionState.STOPPED else "execution_failed", {"error": self._error})
         else:
             with self._lock:
