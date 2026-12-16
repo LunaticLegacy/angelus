@@ -1,4 +1,4 @@
 [submodule "llmfetcher"]
 	path = llmfetcher
 	url = https://github.com/LunaticLegacy/llmfetcher.git
-	branch = dev/llm_ir_rearrange
+	branch = main
