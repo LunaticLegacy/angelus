@@ -10,6 +10,7 @@ import threading
 import time
 from collections.abc import Sequence
 from pathlib import Path
+from llmfetcher.context_handlers.durable import read_context_metadata
 from typing import Any, cast
 from uuid import uuid4
 
@@ -373,7 +374,8 @@ class ContextVersionStore:
         return records, tool_results
 
     def _pointer(self) -> dict[str, object]:
-        value = read_json(self.path, {})
+        try:value = read_context_metadata(self.path) if self.path.exists() else {}
+        except (OSError,sqlite3.Error,ValueError) as error:raise ContextVersionError(str(error)) from error
         if not isinstance(value, dict):
             raise ContextVersionError("context checkpoint pointer must be an object")
         return cast("dict[str, object]", value)
@@ -453,6 +455,14 @@ class ContextVersionStore:
             item, entry_results = entry.to_item_with_results()
             items.append(item)
             records.extend(entry_results)
+        if getattr(linear,'_durable',None) is not None:
+            try:
+                linear.activate_edit(items,records,compacted.to_summary() if compacted else None,{'revision_id':revision_id,'graph_stale':True})
+            except (OSError,sqlite3.Error,ValueError) as error:
+                raise ContextVersionError(str(error)) from error
+            reset=getattr(self.agent.context_handler,'_init_session_state',None)
+            if reset:reset()
+            return
         with closing(sqlite3.connect(database, timeout=30)) as connection:
             connection.execute("PRAGMA busy_timeout = 30000")
             archive_max = connection.execute("SELECT COALESCE(MAX(timeline), 0) FROM archive").fetchone()[0]

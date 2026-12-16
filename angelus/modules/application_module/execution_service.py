@@ -128,6 +128,10 @@ class ExecutionService:
             attempt = binding.attempt
             if attempt is None:
                 return
+            if event.event_type=='agent:start':
+                agent=session.swarm.get_agent(event.agent_name)
+                linear=getattr(getattr(agent,'context_handler',None),'linear',None)
+                if linear is not None and hasattr(linear,'execution_id'):linear.execution_id=attempt.execution_id
             data = event.data if isinstance(event.data, dict) else {"event_data": event.data}
             data = {**data, "agent": event.agent_name, "message": event.message}
             usage = data.get("usage") or data.get("round_usage") or {}

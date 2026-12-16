@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import json
+import sqlite3
+
 import os
 from pathlib import Path
 import sys
@@ -115,7 +118,17 @@ class AngelusCore:
         # A hard kill never runs the SIGINT supervisor, so an attempt can stay
         # "running" on disk after its process died. Reconcile those manifests
         # before any new run can start.
-        reconcile_interrupted_attempts(self.state_root)
+        interrupted_ids=reconcile_interrupted_attempts(self.state_root)
+        if interrupted_ids:
+            from llmfetcher.context_handlers.durable import DurableContextStore, is_durable_pointer
+            for checkpoint in (self.state_root / 'sessions').glob('*/agents/*/context.json'):
+                try:
+                    pointer=json.loads(checkpoint.read_text(encoding='utf-8'))
+                    if is_durable_pointer(pointer):DurableContextStore.from_pointer(checkpoint,pointer).reconcile(interrupted_ids)
+                except (OSError,sqlite3.Error,ValueError):
+                    # Corrupt contexts remain visible to their normal read/load
+                    # errors; startup must not replace them with empty state.
+                    continue
         # Runtime discovery only; this catalog neither stores secrets nor
         # configures an Agent.
         self.providers = ProviderCatalog()
