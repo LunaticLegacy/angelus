@@ -629,7 +629,7 @@ export function createChatView({ getAgentLabel, getSessionId = () => null, onFol
     }
     const fragment = document.createDocumentFragment();
     for (const message of messages) {
-      fragment.append(buildMessage(message, message.role === "assistant" ? assistantLabel : ""));
+      fragment.append(buildMessage(message, message.role === "assistant" ? (message.agent || assistantLabel) : ""));
     }
     loadMore.after(fragment);
     // Rehydration replaces the view, so restore the reader's prior position

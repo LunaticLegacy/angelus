@@ -1,0 +1,11 @@
+import assert from 'node:assert/strict';
+import { agentIdentity } from '../frontend/static/components/agent-identity.js';
+assert.equal(agentIdentity({id:'alpha',origin:'runtime'}).role,'workflow');
+assert.equal(agentIdentity({id:'alpha',origin:'blueprint'},[{source:'coordinator',target:'alpha',kind:'dependency'}]).role,'workflow');
+assert.equal(agentIdentity({id:'alpha',origin:'blueprint',task_id:'t1',reply_to:'reviewer'}).role,'subagent');
+assert.equal(agentIdentity({id:'alpha',origin:'blueprint',task_id:'t1'}).origin,'fixed');
+assert.equal(agentIdentity({id:'alpha'},[{source:'coordinator',target:'alpha',kind:'delegation'}]).reportTo,'coordinator');
+assert.equal(agentIdentity({id:'alpha'},[{source:'a',target:'alpha',kind:'delegation'},{source:'b',target:'alpha',kind:'delegation'}]).reportTo,null);
+assert.equal(agentIdentity({id:'alpha',reply_to:'reviewer',parent_id:'coordinator'}).reportTo,'reviewer');
+assert.equal(agentIdentity({id:'coordinator'}).role,'coordinator');
+console.log('PASS: workflow/subagent role, independent origin, explicit reporting, no dependency/creator inference.');

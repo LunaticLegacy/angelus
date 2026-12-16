@@ -109,6 +109,7 @@ export function applyTranslations() {
     ".title p": "workspace.active",
     ".title h1": "workspace.heading",
     "#status": "status.ready",
+    "#composer-tools-label": "composer.settings",
     "#chat .welcome h2": "chat.welcome.title",
     "#inspector-plan .section-title h3": "inspector.plan",
     "#inspector-agents .section-title h3": "inspector.agents",
@@ -136,7 +137,7 @@ export function applyTranslations() {
   tabs.forEach(([selector, key]) => setText(selector, key));
   setTexts("[data-settings-section]", ["settings.connection", "settings.agent", "settings.permissions", "settings.mcp", "settings.plugins", "settings.language", "settings.future"]);
   setTexts("#settings-dialog .settings-page-heading h3", ["settings.connection", "settings.agent", "settings.permissions", "settings.mcpServers", "settings.plugins", "settings.language", "settings.future"]);
-  setTexts("[data-context-dialog-tab]", ["context.graph", "context.prompt", "context.compaction", "context.calls"]);
+  for (const tab of ["prompt", "calls", "compaction", "graph"]) setText(`[data-context-dialog-tab="${tab}"]`, `context.${tab}`);
   setText("#cancel-new-session", "dialog.cancel");
   setText("#choose-session-directory", "dialog.chooseDirectory");
   setText("#new-session-form button[type=submit]", "dialog.create");
@@ -145,7 +146,7 @@ export function applyTranslations() {
   setText("#cancel-new-connector", "dialog.cancel");
   setText("#new-connector-form button[type=submit]", "dialog.save");
   setText("#new-connector-form label[for=new-connector-name]", "dialog.connectorName");
-  setText("#save-connector", "dialog.save");
+
   setText("#reject-mcp-approval", "mcp.reject");
   setText("#mcp-approval-form button[type=submit]", "mcp.allowOnce");
   setText("#mcp-approval-form .toggle-line span", "mcp.remember");
@@ -165,6 +166,11 @@ export function applyTranslations() {
   setAttribute("#open-external-agent-hub", "aria-label", "footer.external");
   setAttribute("#theme-toggle", "title", document.documentElement.dataset.theme === "light" ? "footer.theme.dark" : "footer.theme.light");
   setAttribute("#attach-image", "title", "composer.addImageTitle");
+  setText("#attach-file", "composer.addFile");
+  setAttribute("#attach-file", "title", "composer.addFileTitle");
+  setAttribute("#composer-connector", "title", "composer.connectionTitle");
+  setAttribute("#composer-connector-panel", "aria-label", "composer.connectionTitle");
+  setAttribute("#composer-tool-panel", "aria-label", "composer.messageSettings");
   setAttribute("#send", "aria-label", "composer.send");
   setAttribute("#scroll-to-bottom", "title", "chat.scrollBottom");
   const imageButton = document.querySelector("#attach-image");

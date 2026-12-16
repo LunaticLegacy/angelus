@@ -1,0 +1,223 @@
+"""Real Chromium acceptance using a temporary workflow and no model calls."""
+import base64,json,os,socket,subprocess,sys,tempfile,threading,time
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+from urllib.request import Request,urlopen
+sys.path.insert(0,os.getcwd())
+from fastapi import FastAPI
+import uvicorn
+from angelus.core import AngelusCore
+from angelus.api import include_api_routes
+from angelus.modules.execution_module import ExecutionState
+
+
+def freeport():
+    with socket.socket() as sock:
+        sock.bind(('127.0.0.1',0));return sock.getsockname()[1]
+
+
+def req(url,data=None,method=None):
+    request=Request(url,data=json.dumps(data).encode() if data is not None else None,
+        headers={'Content-Type':'application/json'},method=method)
+    with urlopen(request,timeout=20) as response:return json.load(response)
+
+
+with tempfile.TemporaryDirectory(prefix='agent-workspace-browser-') as temporary:
+    core=AngelusCore(state_root=Path(temporary)/'state')
+    core.session_service.create('editor','Editor demo',Path(temporary))
+    app=FastAPI();include_api_routes(app,core)
+    port=freeport();server=uvicorn.Server(uvicorn.Config(app,host='127.0.0.1',port=port,log_level='error'))
+    thread=threading.Thread(target=server.run,daemon=True);thread.start()
+    driver_port=freeport();driver=subprocess.Popen(['chromedriver',f'--port={driver_port}'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+    sid=None
+    try:
+        for _ in range(100):
+            try:req(f'http://127.0.0.1:{driver_port}/status');break
+            except Exception:time.sleep(.1)
+        base=f'http://127.0.0.1:{driver_port}'
+        sid=req(base+'/session',{'capabilities':{'alwaysMatch':{'browserName':'chrome',
+            'goog:chromeOptions':{'binary':'/usr/bin/chromium','args':['--headless=new','--no-sandbox','--disable-dev-shm-usage','--window-size=1500,1050']},
+            'goog:loggingPrefs':{'browser':'ALL'}}}})['value']['sessionId']
+        def command(path,data=None,method=None):return req(base+'/session/'+sid+path,data,method)['value']
+        def js(script):return command('/execute/sync',{'script':script,'args':[]})
+        def wait(script):
+            for _ in range(100):
+                if js(script):return
+                time.sleep(.1)
+            logs=command('/log',{'type':'browser'});print('Browser logs:',logs)
+            raise AssertionError(script)
+        def click(name):js(f"document.querySelector('#agent-workspace-dialog [data-aw=\"{name}\"]').click()")
+        def escape():
+            command('/actions',{'actions':[{'type':'key','id':'keyboard','actions':[
+                {'type':'keyDown','value':'\ue00c'},{'type':'keyUp','value':'\ue00c'}]}]})
+        def fill(selector,value,event='input'):
+            js(f"{{const el=document.querySelector({json.dumps(selector)});el.value={json.dumps(value)};el.dispatchEvent(new Event('{event}',{{bubbles:true}}));}}")
+        command('/url',{'url':f'http://127.0.0.1:{port}'})
+        js("localStorage.setItem('angelusLocale','zh-CN')");command('/refresh',{})
+        wait("return document.querySelectorAll('#recent-sessions [data-session-select]').length===1")
+        assert js("return !document.getElementById('graph-add-agent')")
+        js("document.querySelector('[data-inspector-panel=inspector-agents]').click()")
+        wait("return !document.getElementById('open-agent-workspace').disabled")
+        # Esc belongs to the top floating surface, not the Inspector behind it.
+        for dialog_id in ('settings-dialog','context-graph-dialog','notes-edit-dialog',
+                          'new-session-dialog','external-agent-hub-dialog','mcp-approval-dialog'):
+            js(f"document.getElementById('{dialog_id}').showModal()")
+            escape();wait(f"return !document.getElementById('{dialog_id}').open")
+            assert js("return document.querySelector('.activity').dataset.inspectorOpen==='true'")
+        js("document.getElementById('composer-tools').click()")
+        wait("return !document.getElementById('composer-tool-panel').hidden")
+        escape();wait("return document.getElementById('composer-tool-panel').hidden")
+        assert js("return document.querySelector('.activity').dataset.inspectorOpen==='true'")
+        js("{const input=document.getElementById('message');input.value='/';input.dispatchEvent(new Event('input',{bubbles:true}));input.focus();}")
+        wait("return !document.getElementById('slash-palette').hidden")
+        escape();wait("return document.getElementById('slash-palette').hidden")
+        assert js("return document.querySelector('.activity').dataset.inspectorOpen==='true'")
+        js("{const input=document.getElementById('message');input.value='';input.dispatchEvent(new Event('input',{bubbles:true}));}")
+        escape();wait("return document.querySelector('.activity').dataset.inspectorOpen==='false'")
+        assert js("return document.querySelector('[data-inspector-panel=inspector-agents]').getAttribute('aria-pressed')==='false'")
+        js("document.querySelector('[data-inspector-panel=inspector-agents]').click()")
+        js("document.getElementById('open-agent-workspace').click()")
+        wait("return document.querySelectorAll('#agent-workspace-dialog [data-agent-node]').length===1")
+        escape();wait("return !document.getElementById('agent-workspace-dialog').open")
+        assert js("return document.querySelector('.activity').dataset.inspectorOpen==='true'")
+        js("document.getElementById('open-agent-workspace').click()")
+        wait("return document.querySelectorAll('#agent-workspace-dialog [data-agent-node]').length===1")
+        click('add');fill('[data-aw="new-id"]','researcher');fill('[data-aw="detail"] textarea','Gather reliable evidence')
+        js("[...document.querySelectorAll('[data-aw=detail] button')].find(b=>b.textContent==='添加到草稿').click()")
+        wait("return document.querySelectorAll('#agent-workspace-dialog [data-agent-node]').length===2")
+        assert not core.sessions.get('editor').console.blueprint().workers
+        click('connect');fill('[data-aw="detail"] select:first-of-type','coordinator','change')
+        js("{const e=document.querySelectorAll('[data-aw=detail] select')[1];e.value='researcher';e.dispatchEvent(new Event('change',{bubbles:true}));}")
+        js("[...document.querySelectorAll('[data-aw=detail] button')].find(b=>b.textContent==='添加到草稿').click()")
+        wait("return document.querySelectorAll('.agent-graph-edge').length===1")
+        js("document.querySelector('[data-agent-node=researcher]').click()")
+        fill('[data-aw="detail"] select','json','change')
+        click('save');wait("return document.querySelector('[data-aw=feedback]').dataset.state==='success'")
+        blueprint=core.sessions.get('editor').console.blueprint()
+        assert blueprint.workers['researcher'].system_prompt=='Gather reliable evidence'
+        assert blueprint.mappers=={'researcher':'json'}
+        assert len(blueprint.connections)==1
+        wait("return !!document.querySelector('[data-context-agent=researcher]')")
+        assert js("return document.querySelector('[data-context-agent=researcher]').textContent.includes('工作流 Agent')")
+        assert js("return document.querySelector('[data-context-agent=researcher]').style.getPropertyValue('--agent-depth')==='0'")
+        # Reset mapper and distinguish explicit empty Router from no Router.
+        fill('[data-aw="detail"] select','default','change')
+        js("document.querySelector('[data-agent-node=coordinator]').click()")
+        js("{const e=document.querySelectorAll('[data-aw=detail] select')[1];e.value='custom';e.dispatchEvent(new Event('change',{bubbles:true}));}")
+        js("{const e=document.querySelector('.agent-workspace-check input');e.checked=false;e.dispatchEvent(new Event('change',{bubbles:true}));}")
+        click('save');wait("return document.querySelector('[data-aw=feedback]').dataset.state==='success'")
+        assert core.sessions.get('editor').console.blueprint().routers=={'coordinator':[]}
+        js("{const e=document.querySelectorAll('[data-aw=detail] select')[1];e.value='default';e.dispatchEvent(new Event('change',{bubbles:true}));}")
+        click('save');wait("return document.querySelector('[data-aw=feedback]').dataset.state==='success'")
+        assert core.sessions.get('editor').console.blueprint().routers=={}
+        # A concurrent edit must not overwrite or discard local instructions.
+        js("document.querySelector('[data-agent-node=researcher]').click()")
+        fill('[data-aw="detail"] textarea','Local unsaved instructions')
+        field=command('/element',{'using':'css selector','value':'[data-aw=detail] textarea'})
+        command('/element/'+field['element-6066-11e4-a52e-4f735466cecf']+'/click',{})
+        escape();wait("return document.getElementById('agent-workspace-unsaved').open")
+        assert js("return document.querySelector('.activity').dataset.inspectorOpen==='true'")
+        escape();wait("return !document.getElementById('agent-workspace-unsaved').open")
+        assert js("return document.getElementById('agent-workspace-dialog').open && document.querySelector('.activity').dataset.inspectorOpen==='true'"), js("return {dialogs:[...document.querySelectorAll('dialog[open]')].map(e=>e.id),inspector:document.querySelector('.activity').dataset.inspectorOpen}")
+        core.swarm_graph.add_agent('editor','external','External change')
+        click('save');wait("return document.querySelector('[data-aw=feedback]').textContent.includes('草稿')")
+        assert js("return document.querySelector('[data-aw=detail] textarea').value")=='Local unsaved instructions'
+        assert core.sessions.get('editor').console.blueprint().workers['researcher'].system_prompt=='Gather reliable evidence'
+        click('reload');wait("return document.getElementById('agent-workspace-unsaved').open")
+        js("document.querySelector('#agent-workspace-unsaved [data-choice=cancel]').click()")
+        assert js("return document.querySelector('[data-aw=detail] textarea').value")=='Local unsaved instructions'
+        click('reload');wait("return document.getElementById('agent-workspace-unsaved').open")
+        js("document.querySelector('#agent-workspace-unsaved [data-choice=discard]').click()")
+        wait("return document.querySelectorAll('#agent-workspace-dialog [data-agent-node]').length===3")
+        # Active startup states lock editing while keeping an existing draft.
+        fill('[data-aw="detail"] textarea','Keep across execution')
+        executor=core.sessions.get('editor').execution
+        from dataclasses import replace
+        locked=replace(executor.snapshot(),state=ExecutionState.PREPARING,execution_id='active-check')
+        with patch.object(executor,'snapshot',return_value=locked):
+            wait("return document.querySelector('[data-aw=save]').disabled && document.querySelector('[data-aw=detail] textarea').disabled")
+            assert js("return document.querySelector('[data-aw=detail] textarea').value")=='Keep across execution'
+        wait("return !document.querySelector('[data-aw=save]').disabled")
+        click('close');wait("return document.getElementById('agent-workspace-unsaved').open")
+        js("document.querySelector('#agent-workspace-unsaved [data-choice=cancel]').click()")
+        assert js("return document.getElementById('agent-workspace-dialog').open")
+        click('close');wait("return document.getElementById('agent-workspace-unsaved').open")
+        js("document.querySelector('#agent-workspace-unsaved [data-choice=save]').click()")
+        wait("return !document.getElementById('agent-workspace-dialog').open")
+        assert core.sessions.get('editor').console.blueprint().workers['researcher'].system_prompt=='Keep across execution'
+        # Record a tiny non-model operation to exercise execution history.
+        def seed(attempt):
+            attempt.journal.append('agent:completed',agent='coordinator')
+            attempt.journal.append('agent:completed',agent='probe',data={'task_id':'probe-task','parent_id':'coordinator'})
+        attempt=executor.start(lambda controller:None,before_start=seed)
+        assert executor.wait(5)
+        js("document.getElementById('open-agent-workspace').click()")
+        wait("return document.querySelectorAll('#agent-workspace-dialog [data-agent-node]').length===3")
+        click('run-tab');wait("return document.querySelectorAll('#agent-workspace-dialog [data-agent-node]').length===2")
+        assert js("return document.querySelector('[data-aw=add]').disabled && document.querySelector('[data-aw=save]').disabled")
+        assert js("return document.querySelectorAll('.agent-graph-edge.delegation').length")>=1
+        assert js("return document.querySelector('[data-agent-node=probe]').textContent.includes('Subagent')")
+        js("document.querySelector('[data-agent-node=probe]').click()")
+        assert js("return document.querySelector('[data-aw=detail]').textContent.includes('汇报给 coordinator') && document.querySelector('[data-aw=detail]').textContent.includes('probe-task')")
+        assert not js("return !!document.querySelector('#agent-workspace-dialog [data-agent-node=external]')")
+        click('config-tab');wait("return document.querySelectorAll('#agent-workspace-dialog [data-agent-node]').length===3")
+        # Branch and merge must remain a four-edge DAG, never a parent tree.
+        current=core.swarm_graph.topology('editor')
+        document={'nodes':[{'id':n['id'],'system_prompt':n.get('system_prompt','')} for n in current['nodes']]+[{'id':'writer','system_prompt':'Combine upstream findings'}],
+            'edges':[{'source':a,'target':b} for a,b in [('coordinator','researcher'),('coordinator','external'),('researcher','writer'),('external','writer')]],'mappers':{'writer':'json'},'routers':{}}
+        core.swarm_graph.replace_workflow('editor',current['revision'],**document)
+        wait("return document.querySelectorAll('#agent-workspace-dialog [data-agent-node]').length===4 && document.querySelectorAll('.agent-graph-edge').length===4")
+        js("document.querySelector('.agent-graph-edge').dispatchEvent(new MouseEvent('click',{bubbles:true}))")
+        js("document.querySelector('[data-aw=delete-selection]').click()")
+        assert js("return document.querySelectorAll('.agent-graph-edge').length")==3
+        click('reload');wait("return document.getElementById('agent-workspace-unsaved').open")
+        js("document.querySelector('#agent-workspace-unsaved [data-choice=discard]').click()")
+        wait("return document.querySelectorAll('.agent-graph-edge').length===4")
+        Path('/tmp/angelus-agent-workspace.png').write_bytes(base64.b64decode(command('/screenshot')))
+        command('/window/rect',{'width':600,'height':950})
+        assert js("return document.getElementById('agent-workspace-dialog').scrollWidth<=document.getElementById('agent-workspace-dialog').clientWidth+2")
+        # Native pointer holds must not move a centered node or lose its click
+        # when a graph refresh arrives between pointerdown and pointerup.
+        command('/window/rect',{'width':1500,'height':1050})
+        result=command('/execute/async',{'script':"""
+          const done=arguments[arguments.length-1];
+          import('/static/components/agent-graph-view.js?v=pointer-selection-1').then(({createAgentGraphView})=>{
+            const dialog=document.createElement('dialog');dialog.id='pointer-check';
+            dialog.innerHTML='<div class="agent-workspace-shell" style="width:650px;height:500px"><div id="pointer-graph" style="width:650px;height:460px"></div></div>';
+            document.body.appendChild(dialog);dialog.showModal();
+            window.pointerDocument={nodes:[{id:'alpha'},{id:'beta'}],edges:[{source:'alpha',target:'beta'}]};
+            window.pointerSelections=0;
+            window.pointerView=createAgentGraphView({container:document.getElementById('pointer-graph'),onSelect:selection=>{
+              dialog.dataset.selected=selection.id;window.pointerSelections++;
+              window.pointerView.render({...window.pointerDocument,selection});
+            }});window.pointerView.render(window.pointerDocument);done(true);
+          }).catch(error=>done(error.message));
+        """,'args':[]});assert result is True,result
+        for hold in (0,.25,.65,2.2):
+            selector='#pointer-check [data-agent-node=alpha]'
+            element=command('/element',{'using':'css selector','value':selector})
+            element_id=element['element-6066-11e4-a52e-4f735466cecf']
+            before=js("window.pressedNode=document.querySelector('#pointer-check [data-agent-node=alpha]');const r=window.pressedNode.getBoundingClientRect();return {x:r.x,y:r.y}")
+            count=js('return window.pointerSelections')
+            command('/actions',{'actions':[{'type':'pointer','id':'mouse','parameters':{'pointerType':'mouse'},'actions':[
+                {'type':'pointerMove','duration':0,'origin':{'element-6066-11e4-a52e-4f735466cecf':element_id},'x':-40,'y':-20},
+                {'type':'pointerDown','button':0}]}]})
+            if hold:time.sleep(hold)
+            during=js('const r=window.pressedNode.getBoundingClientRect();return {x:r.x,y:r.y}')
+            assert abs(during['x']-before['x'])<.1 and abs(during['y']-before['y'])<.1,(hold,before,during)
+            js("window.pointerView.render({...window.pointerDocument,runtime:true});window.pointerView.render(window.pointerDocument)")
+            assert js('return window.pressedNode.isConnected')
+            command('/actions',{'actions':[{'type':'pointer','id':'mouse','parameters':{'pointerType':'mouse'},'actions':[{'type':'pointerUp','button':0}]}]})
+            wait(f'return window.pointerSelections==={count+1}')
+            assert js("return document.getElementById('pointer-check').dataset.selected==='alpha' && document.querySelector('#pointer-check [data-agent-node=alpha]').getAttribute('aria-pressed')==='true'")
+        js("window.pointerView.destroy();document.getElementById('pointer-check').close();document.getElementById('pointer-check').remove()")
+        logs=command('/log',{'type':'browser'})
+        errors=[item['message'] for item in logs if item['level']=='SEVERE' and 'favicon' not in item['message']]
+        assert not any('Uncaught' in message for message in errors),errors
+        print('PASS: real workflow add/connect/save/reset, conflicts, execution lock, unsaved choices, history/delegation, branch/merge DAG, edge removal, narrow layout, native node holds/refresh selection. Screenshot: /tmp/angelus-agent-workspace.png')
+    finally:
+        if sid:
+            try:req(base+'/session/'+sid,method='DELETE')
+            except Exception:pass
+        driver.terminate();driver.wait(timeout=10);server.should_exit=True;thread.join(timeout=10)

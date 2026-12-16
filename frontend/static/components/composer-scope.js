@@ -16,6 +16,7 @@
  * their category is on, and the system prompt the run will use.
  */
 import { escapeHtml } from "./dom.js";
+import { t } from "../i18n.js";
 
 /** Enabled-versus-total counts for the tool chip, e.g. ``2/6 类别 · 7/18 项``. */
 function summarize(state) {
@@ -26,13 +27,13 @@ function summarize(state) {
   const onCategories = groups.filter((group) => categories[group.id] === true).length;
   const allTools = groups.flatMap((group) => group.tools.map(([id]) => id));
   const onTools = allTools.filter((id) => tools[id] === true).length;
-  return `${onCategories}/${groups.length} 类别 · ${onTools}/${allTools.length} 项`;
+  return t("composer.counts", { categories: onCategories, totalCategories: groups.length, tools: onTools, totalTools: allTools.length });
 }
 
 /** One row per connector, marking the session's current choice. */
 function connectorMarkup(state) {
   const current = state.connectorId || "";
-  const rows = [{ id: "", name: "临时连接" }, ...(state.connectors || [])];
+  const rows = [{ id: "", name: t("composer.temporary") }, ...(state.connectors || [])];
   return rows
     .map(
       (item) =>
@@ -45,7 +46,7 @@ function connectorMarkup(state) {
 
 /** The system prompt the next run will use, beside the toolset that governs it. */
 function promptMarkup() {
-  return '<label class="tool-panel-prompt"><span>系统提示词（仅下次运行生效）</span><textarea id="composer-system-prompt" rows="4" spellcheck="false"></textarea></label>';
+  return `<label class="tool-panel-prompt"><span>${t("composer.systemPrompt")}</span><textarea id="composer-system-prompt" rows="4" spellcheck="false"></textarea></label>`;
 }
 
 /**
@@ -86,15 +87,15 @@ function cardMarkup(state) {
 function charactersText(row) {
   const count = Number(row.characters || 0);
   if (!count) return "—";
-  return count < 1000 ? `${count} 字` : `${(count / 1000).toFixed(1)}k 字`;
+  return t("composer.characters", { count: count < 1000 ? count : `${(count / 1000).toFixed(1)}k` });
 }
 
 /** Badges that qualify a row without changing the position it occupies. */
 function orderBadges(row) {
   const badges = [];
-  if (row.unlisted) badges.push('<em class="order-badge">未排序</em>');
-  if (row.present === false) badges.push('<em class="order-badge is-absent">本次未包含</em>');
-  if (row.persisted) badges.push('<em class="order-badge is-quiet">已持久化</em>');
+  if (row.unlisted) badges.push(`<em class="order-badge">${t("composer.unlisted")}</em>`);
+  if (row.present === false) badges.push(`<em class="order-badge is-absent">${t("composer.absent")}</em>`);
+  if (row.persisted) badges.push(`<em class="order-badge is-quiet">${t("composer.persisted")}</em>`);
   return badges.join("");
 }
 
@@ -111,10 +112,10 @@ function orderMarkup(order) {
   const busy = order?.busy === true;
   const failure = order?.error || "";
   const editable = !busy && !failure && rows.length > 1;
-  const head = `<div class="tool-panel-head order-head"><strong>上下文块顺序</strong><small>改动立即写入本会话运行档案；下次运行生效</small><button type="button" class="order-reset" data-order-action="reset"${editable ? "" : " disabled"}>重置</button></div>`;
+  const head = `<div class="tool-panel-head order-head"><strong>${t("composer.contextOrder")}</strong><small>${t("composer.orderHint")}</small><button type="button" class="order-reset" data-order-action="reset"${editable ? "" : " disabled"}>${t("composer.reset")}</button></div>`;
   if (failure) return `${head}<p class="tool-panel-empty order-error">${escapeHtml(failure)}</p>`;
   if (!rows.length) {
-    return `${head}<p class="tool-panel-empty">${busy ? "正在读取上下文块…" : "这次运行没有可排序的上下文块。"}</p>`;
+    return `${head}<p class="tool-panel-empty">${busy ? t("composer.loadingOrder") : t("composer.emptyOrder")}</p>`;
   }
   const items = rows
     .map((row, index) => {
@@ -125,8 +126,8 @@ function orderMarkup(order) {
           <span class="order-index">${index + 1}</span>
           <span class="order-label"><span>${escapeHtml(label)}</span>${orderBadges(row)}</span>
           <span class="order-size">${charactersText(row)}</span>
-          <button type="button" class="order-move" data-order-action="up" data-order-index="${index}" aria-label="上移"${up ? "" : " disabled"}>↑</button>
-          <button type="button" class="order-move" data-order-action="down" data-order-index="${index}" aria-label="下移"${down ? "" : " disabled"}>↓</button>
+          <button type="button" class="order-move" data-order-action="up" data-order-index="${index}" aria-label="${t("composer.moveUp")}"${up ? "" : " disabled"}>↑</button>
+          <button type="button" class="order-move" data-order-action="down" data-order-index="${index}" aria-label="${t("composer.moveDown")}"${down ? "" : " disabled"}>↓</button>
         </li>`;
     })
     .join("");
@@ -194,11 +195,12 @@ export function createComposerScope({
     const current = state.connectorId || "";
     // A stored id whose connector has gone falls back rather than showing it.
     const selected = choices.find((item) => item.id === current);
-    connectorChip.innerHTML = `<span>${escapeHtml(selected?.name || "临时连接")}</span>`;
+    connectorChip.innerHTML = `<span>${escapeHtml(state.connectorsLoading ? t("composer.loadingConnection") : selected?.name || t("composer.temporary"))}</span>`;
     summary.textContent = summarize(state);
-    chip.title = `当前会话的设置：${summary.textContent || "尚未注册工具"}`;
+    chip.title = t("composer.settingsTitle", { summary: summary.textContent || t("composer.noTools") });
+    connectorChip.disabled = state.connectorsLoading === true;
     if (openPopover === "connector") {
-      connectorPanel.innerHTML = `<div class="composer-popover-head"><strong>当前会话连接器</strong><small>写入本会话运行档案</small></div>${connectorMarkup(
+      connectorPanel.innerHTML = `<div class="composer-popover-head"><strong>${t("composer.connectionTitle")}</strong><small>${t("composer.connectionHint")}</small></div>${connectorMarkup(
         state
       )}`;
     }
@@ -209,8 +211,8 @@ export function createComposerScope({
       const typing = active?.id === "composer-system-prompt"
         ? [active.selectionStart, active.selectionEnd]
         : null;
-      panel.innerHTML = `<div class="tool-panel-head"><strong>本条消息的设置</strong><small>类别与单工具须同时开启；改动立即写入本会话档案</small></div>${promptMarkup()}${
-        (state.catalog || []).length ? cardMarkup(state) : '<p class="tool-panel-empty">正在读取后端注册的工具…</p>'
+      panel.innerHTML = `<div class="tool-panel-head"><strong>${t("composer.messageSettings")}</strong><small>${t("composer.permissionsHint")}</small></div>${promptMarkup()}${
+        (state.catalog || []).length ? cardMarkup(state) : `<p class="tool-panel-empty">${t("composer.loadingTools")}</p>`
       }${orderMarkup(state.order)}`;
       // The prompt is prose: assign it as a value rather than into markup.
       const field = panel.querySelector("#composer-system-prompt");

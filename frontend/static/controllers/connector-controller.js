@@ -17,10 +17,13 @@ export function createConnectorController({
   savePreference,
   refreshComposer,
 }) {
+  let loadTicket = 0;
   async function load(selected = getSelectedId()) {
+    const ticket = ++loadTicket;
     const { connectors } = await listConnectors();
+    if (ticket !== loadTicket) return;
     setChoices(connectors);
-    const selectedId = connectors.find((item) => item.id === selected)?.id || connectors[0]?.id || "";
+    const selectedId = connectors.find((item) => item.id === selected)?.id || "";
     setSelectedId(selectedId);
     renderConnectorSelect(getSelect(), connectors, selectedId);
     const connector = connectors.find((item) => item.id === selectedId);

@@ -1,3 +1,4 @@
+import { t } from "../i18n.js";
 import { listSessions } from "../runtime/session-api.js";
 import { renderSessionList } from "../components/session-list.js";
 
@@ -25,9 +26,9 @@ export function createSessionController({
     if (!sessions.length) {
       setSessionId(null);
       setStoredSessionId(null);
-      select.innerHTML = '<option value="">尚无会话</option>';
+      select.innerHTML = `<option value="" data-i18n="session.noSessions">${t("session.noSessions")}</option>`;
       select.disabled = true;
-      recent.innerHTML = '<p class="empty">创建一个会话以开始。</p>';
+      recent.innerHTML = `<p class="empty" data-i18n="session.none">${t("session.none")}</p>`;
       setImageSession(null);
       renderMemorySessionPicker();
       return { sessions, selectedId: null };

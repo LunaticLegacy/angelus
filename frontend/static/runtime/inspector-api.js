@@ -32,7 +32,11 @@ export function previewContext(sessionId, agentId, { message = "", contextHandle
   return apiPost(sessionPath(sessionId, `/agents/${encodeURIComponent(agentId)}/context/request-preview`), body);
 }
 export const getCompactionInput = (sessionId, agentId) => apiJson(sessionPath(sessionId, `/agents/${encodeURIComponent(agentId)}/context/compaction-input`));
-export const getCalls = (sessionId, agentId) => apiJson(sessionPath(sessionId, `/agents/${encodeURIComponent(agentId)}/calls`));
+export function getCalls(sessionId, agentId, { executionId = "", limit = 200 } = {}) {
+  const query = new URLSearchParams({ limit: String(limit) });
+  if (executionId) query.set("execution_id", executionId);
+  return apiJson(`${sessionPath(sessionId, `/agents/${encodeURIComponent(agentId)}/calls`)}?${query}`);
+}
 export const getContextGraph = (sessionId, agentId, refresh = false) => apiJson(`${sessionPath(sessionId, `/agents/${encodeURIComponent(agentId)}/context-graph`)}${refresh ? `?refresh=${Date.now()}` : ""}`);
 export const addGraphAgent = (sessionId, payload) => apiPost(sessionPath(sessionId, "/workflow/agents"), payload);
 export const connectGraphNodes = (sessionId, payload) => apiPost(sessionPath(sessionId, "/workflow/connections"), payload);
@@ -40,3 +44,25 @@ export const setGraphMapper = (sessionId, payload) => apiPost(sessionPath(sessio
 export const setGraphRouter = (sessionId, payload) => apiPost(sessionPath(sessionId, "/workflow/router"), payload);
 export const removeGraphAgent = (sessionId, name) => apiDelete(sessionPath(sessionId, `/workflow/agents/${encodeURIComponent(name)}`));
 export const disconnectGraphNodes = (sessionId, payload) => apiDelete(sessionPath(sessionId, "/workflow/connections"), payload);
+
+/** Atomic workflow commit: never emulate it with sequential graph mutations. */
+export async function saveWorkflow(sessionId, workflow) {
+  const payload = {
+    nodes: workflow.nodes.map(node => ({id:node.id, system_prompt:node.system_prompt || ""})),
+    edges: workflow.edges.map(edge => ({source:edge.source, target:edge.target})),
+    mappers: workflow.mappers || {}, routers: workflow.routers || {},
+  };
+  const response = await request(sessionPath(sessionId,"/workflow"), {
+    method:"PUT", headers:{"Content-Type":"application/json","If-Match":`"${workflow.revision}"`},
+    body:JSON.stringify(payload),
+  });
+  const body = await response.json().catch(()=>({}));
+  if(!response.ok) {
+    const detail = body.detail;
+    const error = new Error(typeof detail === "string" ? detail : detail?.message || (Array.isArray(detail) ? detail.map(item=>item.msg).join("; ") : "Workflow request failed"));
+    error.code=detail?.code;error.status=response.status;throw error;
+  }
+  return body;
+}
+export const getExecutionGraph = (sessionId, executionId) => apiJson(sessionPath(sessionId,"/graph") + `?execution_only=true${executionId ? `&execution_id=${encodeURIComponent(executionId)}` : ""}`);
+export const getExecutionAttempts = sessionId => apiJson(sessionPath(sessionId,"/events/attempts"));

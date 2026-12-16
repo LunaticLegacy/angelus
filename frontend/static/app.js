@@ -1,8 +1,17 @@
+import { agentIdentity } from "./components/agent-identity.js";
+import { createCallReader } from "./components/call-reader.js?v=calls-2";
+import { createContextReader } from "./components/context-reader.js?v=context-copy-1";
+import { createAgentWorkspace } from "./components/agent-workspace.js?v=agent-identity-2";
+import { createConnectorWorkspace } from "./components/connector-workspace.js";
+import { createConnector as saveNewConnector, updateConnector, deleteConnector as removeSavedConnector, testConnector } from "./runtime/connector-api.js";
+import { createModelPicker } from "./components/model-picker.js";
+import { fetchModels } from "./runtime/connector-api.js";
 /** Workbench composition root: coordinates feature state, REST calls, and views. */
+import { renderConnectorSelect } from "./components/connector-select.js";
 import { $, escapeHtml } from "./components/dom.js?v=dom-selectors-1";
-import { createChatView } from "./components/chat-view.js?v=native-vision-7";
+import { createChatView } from "./components/chat-view.js?v=all-agents-8";
 import { createSlashPalette } from "./components/slash-palette.js?v=slash-palette-1";
-import { createComposerScope } from "./components/composer-scope.js?v=composer-scope-4";
+import { createComposerScope } from "./components/composer-scope.js?v=composer-scope-5";
 import { createImageComposer } from "./components/image-composer.js";
 import { createFileComposer } from "./components/file-composer.js";
 import { createTraceView } from "./components/trace-view.js";
@@ -24,11 +33,11 @@ import { createEventStream, EVENT_STREAM_CLOSED } from "./runtime/backend-bridge
 import { createSession as createSessionRequest, deleteSession as deleteSessionRequest, listMessages, uploadSessionImage, uploadSessionArtifact } from "./runtime/session-api.js";
 import { deleteRunProfile, loadRunProfile, loadProviders as loadProvidersRequest, saveRunProfile, openSessionWorkspace as openSessionWorkspaceRequest, pickWorkspaceDirectory as pickWorkspaceDirectoryRequest, saveSessionPreferences } from "./runtime/settings-api.js";
 import { connectMcpOauth, disconnectMcpOauth } from "./runtime/mcp-api.js";
-import { getAgents, getGraph, getGraphInfo, getGraphOptional, getWorkflow, getPlan, getTrace, getUsage, getContext, previewContext, getCompactionInput, getCalls, getContextGraph, addGraphAgent, connectGraphNodes, setGraphMapper, setGraphRouter, removeGraphAgent, disconnectGraphNodes } from "./runtime/inspector-api.js";
+import { getAgents, getGraph, getGraphOptional, getWorkflow, getPlan, getTrace, getUsage, getContext, previewContext, getCompactionInput, getCalls, getContextGraph, getExecutionAttempts } from "./runtime/inspector-api.js?v=calls-1";
 import { getRunStatus } from "./runtime/run-api.js";
-import { element as shellElement, initShellLayout } from "./ui/shell.js?v=shell-icons-1";
+import { element as shellElement, initShellLayout } from "./ui/shell.js?v=shell-escape-2";
 import { hydrateIcons, setIcon } from "./ui/icons.js?v=icon-3";
-import { initI18n, t, onLocaleChange, translateRuntime, currentLocale } from "./i18n.js?v=i18n-tabs-2";
+import { initI18n, t, onLocaleChange, translateRuntime, currentLocale } from "./i18n.js";
 
 /* ================================================================
  *  Theme (light / dark) — wired to the ☾ sidebar-footer button.
@@ -67,12 +76,16 @@ let profileWorkspaceId = "";
 let slashPalette = null;
 /** Composer connector/toolset controls; assigned once the composer exists. */
 let composerScope = null;
+let modelPicker = null;
+let connectorWorkspace = null;
 /** Context blocks of the next request, in the order it will compose them. */
 let contextOrder = { sessionId: "", rows: [], handler: "", error: "", busy: false };
 /** Ticket that retires an order read still in flight across a session switch. */
 let contextOrderTicket = 0;
 /** Connector choices last read from the backend, shared by both selectors. */
 let connectorChoices = [];
+let connectorsLoading = true;
+let pendingConnectorLoads = 0;
 let selectedAgent = "all";
 let activeInspectorPanel = localStorage.llmfetcherInspectorPanel || "inspector-plan";
 let traceBefore = null;
@@ -97,7 +110,7 @@ let steeringRecords = new Map();
 let renderedRoundEvents = new Set();
 let currentAgents = [];
 let currentRunGraph = {kind:"angelus.run-graph",state:"idle",nodes:[],edges:[]};
-let currentWorkflow = {kind:"angelus.workflow",nodes:[],edges:[]};
+let agentWorkspace = null;
 let selectedPlanAgent = localStorage.llmfetcherPlanAgent || "coordinator";
 let availableSessions = [];
 let runActive = false;
@@ -108,8 +121,9 @@ let selectedPluginKey = "";
 let mcpServersState = [];
 let mcpBindingsState = [];
 let contextDialogAgent = "";
-let contextCallsLoading = false;
 const contextDialogLoaded = new Set();
+let contextDialogTab = "prompt";
+try { contextDialogTab = localStorage.getItem("angelus.contextTab") || "prompt"; } catch {}
 
 const KIMI_CODE_PROVIDER = "kimi-code";
 const KIMI_CODE_BASE_URL = "https://api.kimi.com/coding/v1";
@@ -118,8 +132,8 @@ const KIMI_CODE_TEMPERATURE = 1;
 
 const value = (id) => $(id)?.value?.trim() ?? "";
 const config = () => ({
-  provider: value("provider"), model: value("model"), api_key: $("api-key").value, connector_id: connectorId,
-  api_url: value("api-url"), system_prompt: $("system-prompt").value,
+  provider: connectorChoices.find(row => row.id === connectorId)?.provider || "openai", model: connectorChoices.find(row => row.id === connectorId)?.model || "", api_key: "", connector_id: connectorId,
+  api_url: connectorChoices.find(row => row.id === connectorId)?.api_url || "", system_prompt: $("system-prompt").value,
   temperature: Number($("temperature").value), max_tokens: Number($("max-tokens").value),
   thinking_mode: value("thinking-mode") || "auto", reasoning_effort: value("reasoning-effort") || "auto",
   max_rounds: Number($("max-rounds").value), max_retries: Number($("max-retries").value), request_timeout_seconds: Number($("request-timeout-seconds").value), max_context_threshold: Number($("max-context-threshold").value),
@@ -238,7 +252,7 @@ async function applyToolPermission({ category = "", tool = "", enabled = false }
 function setStatus(text, state="idle") { const el=$("status"); el.dataset.runtimeText=String(text ?? ""); el.textContent=translateRuntime(text); el.className=`status ${state}`; }
 function providerLabel(provider) { return provider===KIMI_CODE_PROVIDER ? "Kimi Code" : provider; }
 function updateProviderHint() { const hint=$("provider-hint"); const isKimi=$("provider").value===KIMI_CODE_PROVIDER; hint.hidden=!isKimi; hint.textContent=isKimi ? "已使用 Kimi Code 的 OpenAI 兼容接口。请填写 Kimi Code Console 创建的 API Key；它不能与 Kimi 开放平台 Key 混用。该模型只接受温度 1，已自动锁定。" : ""; }
-function applyProviderPreset() { const temperature=$("temperature"), isKimi=$("provider").value===KIMI_CODE_PROVIDER; temperature.disabled=isKimi; if(!isKimi) { updateProviderHint(); return; } const apiUrl=$("api-url"), model=$("model"); if(!apiUrl.value.trim() || apiUrl.value.trim()==="https://api.openai.com/v1") apiUrl.value=KIMI_CODE_BASE_URL; if(!model.value.trim() || model.value.trim()==="gpt-4.1-mini") model.value=KIMI_CODE_DEFAULT_MODEL; temperature.value=KIMI_CODE_TEMPERATURE; updateProviderHint(); }
+function applyProviderPreset() { const isKimi=$("provider").value===KIMI_CODE_PROVIDER; if(!isKimi) { updateProviderHint(); return; } const apiUrl=$("api-url"), model=$("model"); if(!apiUrl.value.trim() || apiUrl.value.trim()==="https://api.openai.com/v1") apiUrl.value=KIMI_CODE_BASE_URL; if(!model.value.trim() || model.value.trim()==="gpt-4.1-mini") model.value=KIMI_CODE_DEFAULT_MODEL; updateProviderHint(); }
 function updateModelSummary() { $("model-label").textContent=$("model").value.trim() || t("settings.modelConfig"); $("provider-label").textContent=$("provider").options[$("provider").selectedIndex]?.text || "OpenAI compatible"; updateProviderHint(); }
 /** Return explicitly selected, non-current session IDs for run-scoped memory grants. */
 function selectedMemorySessions() { return [...new Set($("session-memory-sessions").value.split(",").map(value=>value.trim()).filter(value=>value && value !== sessionId))]; }
@@ -300,10 +314,10 @@ const connectorController = createConnectorController({
   setChoices: (value) => { connectorChoices = value; },
   getSelect: () => $("connector"),
   buildPayload: (name) => connectorPayload(name),
-  applyConnector,
-  clearConnectorFields,
+  applyConnector: () => updateModelSummary(),
+  clearConnectorFields: () => updateModelSummary(),
   savePreference: (id) => saveSessionConnectorPreference(id),
-  refreshComposer: () => composerScope?.refresh(),
+  refreshComposer: () => { composerScope?.refresh(); connectorWorkspace?.refresh(); },
 });
 const pluginController = createPluginController({
   getStatuses: () => pluginStatuses,
@@ -434,20 +448,25 @@ async function loadWorkspaces(selected=sessionId) {
 }
 function filterRecentSessions(query="") { const normalized=query.trim().toLowerCase(); document.querySelectorAll("#recent-sessions .recent-session").forEach((item)=>{ const text=item.textContent.toLowerCase(); item.hidden=Boolean(normalized && !text.includes(normalized)); }); }
 /** Mark the connector editor as carrying changes 保存 has not written yet. */
-function markConnectorDirty() { $("save-connector").textContent = "保存修改"; }
-/** No saved connector is selected, so there is no record to show or edit. */
-function clearConnectorFields() { $("provider").value="openai"; $("model").value=""; $("api-url").value=""; $("api-key").value=""; $("api-key").placeholder="仅保留在当前浏览器"; $("save-connector").textContent="保存"; applyProviderPreset(); updateModelSummary(); }
-function applyConnector(connector) { ["provider","model","api-url"].forEach(id=>{const key=id.replaceAll("-","_"); if(connector[key] !== undefined) $(id).value=connector[key];}); applyProviderPreset(); $("api-key").value=""; $("api-key").placeholder=connector.has_api_key ? "已安全保存；留空以继续使用" : "仅保留在当前浏览器"; $("save-connector").textContent="保存"; updateModelSummary(); }
-async function selectConnector(id, {persist=true}={}) { connectorId=id||""; const select=$("connector"); if(select) select.value=connectorId; const connector=connectorChoices.find(item=>item.id===connectorId); if(connector) applyConnector(connector); else clearConnectorFields(); composerScope?.refresh(); if(persist) await saveSessionConnectorPreference(connectorId); }
-async function loadConnectors(selected=connectorId) { await connectorController.load(selected); }
+function markConnectorDirty() { connectorWorkspace?.markDirty(); }
+/** Binding a saved connector never replaces the independent editor draft. */
+async function selectConnector(id, {persist=true}={}) {
+  if(persist) await saveSessionConnectorPreference(id || "");
+  connectorId=id || "";
+  const select=$("connector"); if(select) select.value=connectorId;
+  composerScope?.refresh(); connectorWorkspace?.refresh();
+}
+async function loadConnectors(selected=connectorId) {
+  pendingConnectorLoads += 1;
+  connectorsLoading = true;
+  composerScope?.refresh();
+  try { return await connectorController.load(selected); }
+  finally { connectorsLoading = --pendingConnectorLoads > 0; composerScope?.refresh(); connectorWorkspace?.refresh(); }
+}
 function connectorPayload(name) { return {name, provider:value("provider"), model:value("model"), api_url:value("api-url"), api_key:$("api-key").value}; }
-/** Give connector saves a visible local result instead of relying on hidden Trace. */
-function connectorFeedback(text, state="") { const button=$("save-connector"); button.textContent=text; button.dataset.state=state; clearTimeout(connectorFeedback.timer); connectorFeedback.timer=setTimeout(()=>{button.textContent="保存";button.dataset.state="";},1800); }
-/** Persist the current fields as a new globally available connector. */
-async function createConnector(name) { const connector=await connectorController.create(name); trace("已保存连接并绑定到当前运行档案",connector.name); connectorFeedback("已保存","success"); }
-/** Replace the selected connector while keeping its global identity. */
-async function saveSelectedConnector() { if(!connectorId){openConnectorDialog();return;} const name=$("connector").selectedOptions[0]?.text||"当前连接"; await connectorController.save(); trace("已更新连接",name); connectorFeedback("已保存","success"); }function openSettings(section="connection") { const dialog=$("settings-dialog"); showSettingsSection(section); if(!dialog.open) dialog.showModal(); restoreSettings().then(()=>loadConnectors(connectorId)).catch(error=>trace("加载设置失败",error.message)); }
-function openConnectorDialog() { const dialog=$("new-connector-dialog"), input=$("new-connector-name"); if(!dialog)return; input.value=""; dialog.showModal(); input.focus(); }
+/** Open the connector workspace without overwriting any unsaved draft. */
+function openSettings(section="connection") { const dialog=$("settings-dialog"); showSettingsSection(section); if(!dialog.open) dialog.showModal(); restoreSettings().then(()=>loadConnectors(connectorId)).catch(error=>trace("加载设置失败",error.message)); }
+function openConnectorDialog() { openSettings("connection"); connectorWorkspace?.newDraft(); }
 async function openAgentProfile(targetSessionId) { profileWorkspaceId=targetSessionId; $("profile-scope").value="agent"; await restoreSettings(); await loadConnectors(connectorId); openSettings("agent"); }
 function showSettingsSection(section) { document.querySelectorAll("[data-settings-panel]").forEach(panel=>panel.classList.toggle("active",panel.dataset.settingsPanel===section)); document.querySelectorAll("[data-settings-section]").forEach(button=>{const active=button.dataset.settingsSection===section; button.classList.toggle("active",active); button.setAttribute("aria-selected",String(active));}); if(!legacyIntegrationApisAvailable && (section==="plugins" || section==="mcp")){ const panel=document.querySelector(`[data-settings-panel="${section}"]`); panel?.querySelectorAll("button,input,select,textarea").forEach(control=>{control.disabled=true;}); if(section==="plugins") setPluginFeedback("插件 API 尚未接入当前 Session 后端。","error"); else setMcpFeedback("MCP API 尚未接入当前 Session 后端。","error"); return; } if(section==="plugins") loadPluginStatuses().catch(error=>setPluginFeedback(`加载插件状态失败：${error.message}`,"error")); if(section==="mcp") loadMcpConsole().catch(error=>setMcpFeedback(`加载失败：${error.message}`,"error")); }
 function setPluginFeedback(text="", state="") { const el=$("plugin-settings-feedback"); if(!el)return; el.textContent=text; el.className=state ? `plugin-settings-feedback ${state}` : "plugin-settings-feedback"; }
@@ -539,7 +558,8 @@ function updateStopAvailability() { const state=agentStateView(selectedAgent).ca
 function acknowledgeAgent(agentId) { agentStateController.acknowledge(agentId, currentAgents); renderAgentSelector(currentAgents); }
 function agentCard(agent, selected, view, title) {
   if (agent.id === "all") return `<button class="agent-filter ${selected?"selected active":""}" type="button" data-agent="all" aria-pressed="${selected}"><strong>${escapeHtml(agent.name)}</strong><i class="agent-state ${view.ui}" data-ack-agent="all" title="${escapeHtml(title)}"></i></button>`;
-  return `<article class="agent-card ${selected?"selected active":""}"><button class="agent-card-main" type="button" data-agent="${escapeHtml(agent.id)}" aria-pressed="${selected}"><strong>${escapeHtml(agent.name)}</strong></button><i class="agent-state ${view.ui}" data-ack-agent="${escapeHtml(agent.id)}" title="${escapeHtml(title)}"></i></article>`;
+  const identity=agentIdentity(agent,currentRunGraph.edges||[]);
+  return `<article class="agent-card ${selected?"selected active":""}"><button class="agent-card-main" type="button" data-agent="${escapeHtml(agent.id)}" aria-pressed="${selected}"><strong>${escapeHtml(agent.name)}</strong><small class="agent-identity-label">${escapeHtml(identity.roleLabel)} · ${escapeHtml(identity.originLabel)}</small></button><i class="agent-state ${view.ui}" data-ack-agent="${escapeHtml(agent.id)}" title="${escapeHtml(title)}"></i></article>`;
 }
 function renderAgentSelector(agents=[]) { const row=$("agent-row"); const concrete=agents.filter(agent=>agent.id!=="all").map(agent=>({...agent,...(agentNode(agent.id)||{})})); if(!concrete.some(agent=>agent.id==="coordinator")) concrete.unshift({id:"coordinator",name:"Coordinator",kind:"coordinator"}); const visible=[{id:"all",name:"全部",kind:"filter"},...concrete]; currentAgents=visible; if(!visible.some(agent=>agent.id===selectedAgent)) selectedAgent="all"; row.innerHTML=visible.map(agent=>{const selected=agent.id===selectedAgent;const view=agentStateView(agent.id,visible);const title=view.canonical==="succeeded"?"点击确认完成":view.message;return agentCard(agent,selected,view,title);}).join(""); row.querySelectorAll("[data-agent]").forEach(control=>control.addEventListener("click",()=>selectAgent(control.dataset.agent))); row.querySelectorAll("[data-ack-agent]").forEach(dot=>dot.addEventListener("click",event=>{event.stopPropagation();const agentId=dot.dataset.ackAgent;if(agentStateView(agentId).canonical === "succeeded") acknowledgeAgent(agentId);})); renderPlanAgentPicker(); updateStopAvailability(); }
 
@@ -587,6 +607,7 @@ function renderContextGraph(payload) {
   const ctx=payload.context||{};
   $("context-graph-summary").innerHTML=`<span>实体 <b>${Number(graph.node_count||0)}</b></span><span>关系 <b>${Number(graph.edge_count||0)}</b></span><span>社区 <b>${Number(graph.community_count||0)}</b></span><span>上下文 <b>${Number(ctx.messages||0)}</b> 条</span>${graph.stale?'<small>图等待重建</small>':graph.truncated?'<small>仅显示最近的 60 个实体</small>':""}`;
   const canvas=$("context-graph-canvas"), list=$("context-graph-nodes");
+  $("context-panel-graph").classList.toggle("context-graph-empty",!graph.available || !nodes.length);
   if(!graph.available || !nodes.length){canvas.innerHTML='<p class="empty">尚无实体。图会在 Agent 处理消息并完成 checkpoint 后出现。</p>';list.innerHTML="";$("context-graph-detail").innerHTML='<p class="empty">没有可检查的实体。</p>';return;}
   // A force layout keeps related entities near each other and distributes
   // isolated entities across the canvas. The old single-ring layout caused
@@ -617,9 +638,9 @@ function contextDialogChrome(tab) {
   const selected=tab==="prompt"?"prompt":tab==="compaction"?"compaction":tab==="calls"?"calls":"graph";
   const pages={
     graph:{title:"实体图",subtitle:"实体、关系与社区来自最近一次持久化 checkpoint 的长期记忆索引。"},
-    prompt:{title:"上下文",subtitle:"最近一次真实模型请求及其线性上下文记录；不包含实体图内容。"},
+    prompt:{title:"上下文",subtitle:"按实际消息顺序检查当前请求预览；此预览尚未发送。"},
     compaction:{title:"压缩输入",subtitle:"压缩触发时会发送给压缩模型的当前线性上下文输入。"},
-    calls:{title:"调用",subtitle:"真实 LLM 调用账本：投影自 append-only journal，不复制 prompt、API key 或 endpoint。"},
+    calls:{title:"调用",subtitle:"选择执行记录，检查已记录的主调用轮次、内部调用及用量。"},
   };
   return {selected,...pages[selected]};
 }
@@ -634,7 +655,9 @@ function contextDialogChrome(tab) {
  */
 function selectContextDialogTab(tab) {
   const chrome=contextDialogChrome(tab);
-  document.querySelectorAll("[data-context-dialog-tab]").forEach(button=>{const active=button.dataset.contextDialogTab===chrome.selected;button.setAttribute("aria-selected",String(active));button.classList.toggle("active",active);});
+  contextDialogTab=chrome.selected;
+  try { localStorage.setItem("angelus.contextTab", contextDialogTab); } catch {}
+  document.querySelectorAll("[data-context-dialog-tab]").forEach(button=>{const tab=button.dataset.contextDialogTab,active=tab===chrome.selected;button.textContent=t(`context.${tab}`);button.setAttribute("aria-selected",String(active));button.classList.toggle("active",active);});
   $("context-panel-graph").hidden=chrome.selected!=="graph";
   $("context-panel-prompt").hidden=chrome.selected!=="prompt";
   $("context-panel-compaction").hidden=chrome.selected!=="compaction";
@@ -655,20 +678,16 @@ function selectContextDialogTab(tab) {
 function decodePromptText(value) { let text=String(value??""); for(let depth=0;depth<3;depth+=1){const trimmed=text.trim();if(!(trimmed.startsWith('"')&&trimmed.endsWith('"')))break;try{const parsed=JSON.parse(trimmed);if(typeof parsed!=="string")break;text=parsed;}catch(_error){break;}} return text; }
 /** Render one provider-neutral value without JSON escaping its human-readable strings. */
 function readablePromptValue(value,indent="") { if(value===null)return "null"; if(Array.isArray(value))return value.map((item,index)=>`${indent}- [${index}] ${readablePromptValue(item,`${indent}  `)}`).join("\n"); if(typeof value==="object")return Object.entries(value).map(([key,item])=>`${indent}${key}: ${typeof item==="object"&&item!==null?`\n${readablePromptValue(item,`${indent}  `)}`:decodePromptText(item)}`).join("\n"); return decodePromptText(value); }
-/** Render the exact request with the context mechanism that supplied each message. */
-function renderRequestSnapshot(request, metadata) { const labels=new Map((Array.isArray(metadata)?metadata:[]).map(item=>[Number(item.index),item])); const header=Object.entries(request||{}).filter(([key])=>key!=="messages").map(([key,value])=>`${key}: ${readablePromptValue(value)}`).join("\n"); const messages=Array.isArray(request?.messages)?request.messages.map((message,index)=>{const item=labels.get(index)||{}; const generated=item.persisted===true?"persisted":"generated"; return `[${index}] ${item.source||"request_message"} | ${message.role||"unknown"} | ${generated}\n${readablePromptValue(message,"  ")}`;}).join("\n\n"):""; return `${header}${header&&messages?"\n\n":""}messages:\n${messages}`; }
-/** Render one Agent's detached next-request preview and durable metadata. */
-function renderContextPrompt(payload) { const metadata=Array.isArray(payload.metadata)?payload.metadata:[], request=payload.request&&typeof payload.request==="object"?payload.request:null, stats=payload.stats&&typeof payload.stats==="object"?payload.stats:null, preview=$("context-prompt-preview"), rows=$("context-metadata-list"), error=String(payload.preview_error||""); preview.textContent=request?renderRequestSnapshot(request,payload.message_metadata):`\u65e0\u6cd5\u62fc\u63a5\u4e0b\u4e00\u6b21\u6a21\u578b\u8bf7\u6c42\uff1a${error||"\u9884\u89c8\u4e0d\u53ef\u7528\u3002"}`; preview.scrollTop=0; $("context-request-note").textContent=request?"\u5f53\u524d Session \u914d\u7f6e\u3001\u6301\u4e45\u5316\u4e0a\u4e0b\u6587\u548c\u8f93\u5165\u6846\u8349\u7a3f\u5df2\u5728\u4e34\u65f6\u526f\u672c\u4e2d\u62fc\u63a5\uff1b\u672a\u53d1\u9001\u3001\u672a\u5199\u5165 checkpoint \u6216 journal\u3002":`\u4e0a\u4e0b\u6587\u8bb0\u5f55\u4ecd\u53ef\u67e5\u770b\uff1b\u8bf7\u6c42\u9884\u89c8\u5931\u8d25\uff1a${error||"\u672a\u77e5\u9519\u8bef"}`; $("context-prompt-status").textContent=request?`${Number((request.messages||[]).length)} \u6761\u8bf7\u6c42\u6d88\u606f`:"\u9884\u89c8\u5931\u8d25"; $("context-request-stats").innerHTML=stats?`<span>\u6d88\u606f <b>${Number(stats.messages)}</b></span><span>\u8bf7\u6c42 <b>${Number(stats.characters).toLocaleString()}</b> \u5b57\u7b26</span><span>\u5de5\u5177 <b>${Number(stats.tool_schemas)}</b></span><span>Schema <b>${Number(stats.tool_schema_characters).toLocaleString()}</b> \u5b57\u7b26</span><span>\u4f30\u7b97 \u2248${Math.floor(Number(stats.characters||0)/4).toLocaleString()} tokens</span>`:""; rows.innerHTML=metadata.length?metadata.map(item=>`<tr><td>${Number(item.index||0)}</td><td>${escapeHtml(item.source)}</td><td>${escapeHtml(item.type)}</td><td>${Number(item.length||0).toLocaleString()}</td><td>${escapeHtml(item.timeline)}</td></tr>`).join(""):"<tr><td colspan=\"5\">\u6ca1\u6709\u53ef\u663e\u793a\u7684\u4e0a\u4e0b\u6587\u5143\u6570\u636e\u3002</td></tr>"; }
-/**
- * Load durable context metadata and compose a detached next-request preview.
- *
- * Args:
- *   agentId: Stable Agent identity selected in the context inspector.
- *
- * Returns:
- *   Promise that resolves after the context panel has rendered both results.
- */
-async function loadContextPrompt(agentId) { const payload=await getContext(sessionId, agentId); try { const preview=await previewContext(sessionId, agentId); payload.request=preview.request; payload.message_metadata=preview.message_metadata; payload.stats=preview.stats; } catch(error) { payload.preview_error=error.message; } renderContextPrompt(payload); }
+/** Own presentation state while the composition root supplies API data. */
+const contextReader = createContextReader({
+  root: $("context-panel-prompt"),
+  load: async () => {
+    const targetSession=sessionId, targetAgent=contextDialogAgent;
+    const [context,preview]=await Promise.all([getContext(targetSession,targetAgent),previewContext(targetSession,targetAgent)]);
+    return {...context,...preview,metadata:context.metadata};
+  },
+});
+function loadContextPrompt() { return contextReader.refresh(); }
 /** Render one Agent's live compaction-input preview in the dialog's third tab. */
 function renderCompactionInput(payload) {
   const text=String(payload.text||""), characters=Number(payload.characters||0), threshold=Number(payload.threshold||0), round=Number(payload.round||0), messages=Number(payload.messages||0), omitted=Number(payload.omitted||0), estimatedTokens=Number(payload.estimated_tokens||0), preview=$("context-compaction-preview"), request=payload.request&&typeof payload.request==="object"?payload.request:null;
@@ -681,107 +700,19 @@ function renderCompactionInput(payload) {
 /** Fetch the exact compaction input the compactor would send for one Agent. */
 async function loadCompactionInput(agentId) { const payload=await getCompactionInput(sessionId, agentId);renderCompactionInput(payload); }
 
-/** Format one real call duration, preferring the round total over the model span. */
-function callDurationText(roundValue, modelValue) { const round=Number(roundValue), model=Number(modelValue); if(Number.isFinite(round)&&round>0)return `${Math.round(round).toLocaleString()} ms`; if(Number.isFinite(model)&&model>0)return `${Math.round(model).toLocaleString()} ms`; return "—"; }
-/** Format one usage object; only numeric counters ever reach the DOM. */
-function callUsageText(usage) { if(!usage||typeof usage!=="object")return "—"; const total=Number(usage.total||0),input=Number(usage.input||0),output=Number(usage.output||0),cached=Number(usage.cached||0),reasoning=Number(usage.reasoning||0); if(!total&&!input&&!output&&!cached&&!reasoning)return "—"; const parts=[total.toLocaleString()]; if(input)parts.push(`in ${input.toLocaleString()}`); if(output)parts.push(`out ${output.toLocaleString()}`); if(cached)parts.push(`缓存 ${cached.toLocaleString()}`); if(reasoning)parts.push(`推理 ${reasoning.toLocaleString()}`); return parts.join(" · "); }
-/** Format one committed journal timestamp as a local clock time. */
-function callTimestampText(value) { const seconds=Number(value); if(!Number.isFinite(seconds)||seconds<=0)return "—"; try{ return new Date(seconds*1000).toLocaleTimeString(); }catch(_error){ return "—"; } }
-/**
- * Render one Agent's journal-derived call ledger without touching prompts.
- *
- * Only sizing, provenance, duration and usage counters are projected.  The
- * append-only journal stays the source of truth; nothing here can invent a
- * call that was not committed.
- */
-/** Render per-round tool *names* as chips; arguments/results never reach the DOM. */
-function toolNameChips(names) {
-  const list=Array.isArray(names)?names.filter(name=>name!=null&&name!=="").map(name=>String(name)):[];
-  if(!list.length) return "—";
-  return `<span class="tool-chips">${list.map(name=>`<span class="tool-chip">${escapeHtml(name)}</span>`).join("")}</span>`;
+/** Session/Agent-bound transport for the independently stateful call reader. */
+const callReader = createCallReader({
+  root: $("context-panel-calls"),
+  load: async executionId => {
+    const targetSession=sessionId, targetAgent=contextDialogAgent;
+    const [ledger,history]=await Promise.all([getCalls(targetSession,targetAgent,{executionId}),getExecutionAttempts(targetSession)]);
+    return {ledger,attempts:history.attempts};
+  },
+});
+function loadCalls() { return callReader.refresh(); }
+function refreshOpenContextCalls() {
+  if($("context-graph-dialog").open && contextDialogAgent && contextDialogLoaded.has("calls")) callReader.markUpdated();
 }
-/** Render one capped ledger preview as a collapsed block; sizes are surfaced, never raw bytes. */
-function callContentBlock(label, preview) {
-  if(!preview||typeof preview!=="object") return "";
-  const text=String(preview.text??"");
-  const characters=Number(preview.characters||0);
-  const truncated=Boolean(preview.truncated);
-  const imageCount=Number(preview.image_count||0);
-  if(!text&&!characters&&!imageCount) return "";
-  const meta=[truncated?`已截断 · 共 ${characters.toLocaleString()} 字符`:characters?`${characters.toLocaleString()} 字符`:"",imageCount?`${imageCount} 张图`:""].filter(Boolean).join(" · ");
-  return `<details class="call-content"><summary>${escapeHtml(label)}${meta?`（${escapeHtml(meta)}）`:""}</summary><pre class="call-content-text">${escapeHtml(text)}</pre></details>`;
-}
-/** Render per-round request messages as the readable model: + messages: layout. */
-function readableRequestMessages(model, messages, omitted) {
-  const rows=Array.isArray(messages)?messages:[];
-  const lines=[`model: ${model||"未记录"}`,`messages:`];
-  const omittedCount=Number(omitted||0);
-  if(omittedCount>0) lines.push(`（较早 ${omittedCount.toLocaleString()} 条消息已省略）`);
-  rows.forEach((message,index)=>{
-    const role=String(message?.role||"unknown");
-    const content=decodePromptText(message?.text??"");
-    const truncated=message?.truncated?` …（已截断 · 共 ${Number(message.characters||0).toLocaleString()} 字符）`:"";
-    lines.push(`- [${index}] role: ${role} / content: ${content}${truncated}`);
-  });
-  return lines.join("\n");
-}
-/** Render one primary call's per-round input/output content from new-format events only. */
-function callRoundContent(record) {
-  const messages=Array.isArray(record.request_messages)?record.request_messages:[];
-  const input=messages.length?callContentBlock("输入",{text:readableRequestMessages(record.model,messages,record.request_omitted_messages),characters:messages.reduce((total,message)=>total+Number(message?.characters||0),0),truncated:false}):callContentBlock("输入",record.input_message);
-  const blocks=[input,callContentBlock("助手回复",record.assistant_content),callContentBlock("推理",record.reasoning_content)];
-  (Array.isArray(record.tool_calls)?record.tool_calls:[]).forEach(call=>{ if(call&&call.args) blocks.push(callContentBlock(`工具参数 · ${call.name||""}`,call.args)); });
-  (Array.isArray(record.tool_results)?record.tool_results:[]).forEach(result=>{ if(result&&result.result) blocks.push(callContentBlock(`工具结果 · ${result.name||""}`,result.result)); });
-  const body=blocks.filter(Boolean).join("");
-  if(!body) return "—";
-  return `<details class="call-round"><summary>本轮输入/输出</summary>${body}</details>`;
-}
-/** Render the run-invariant request config stored once per Agent, when present. */
-function renderCallRequestConfig(config) {
-  const target=$("context-calls-request"); if(!target) return;
-  if(!config||typeof config!=="object"){ target.innerHTML=""; target.hidden=true; return; }
-  const backend=config.backend&&typeof config.backend==="object"?config.backend:{};
-  const tools=Array.isArray(config.tools)?config.tools:[];
-  const fields=[["后端",Object.entries(backend).map(([key,value])=>`${key}=${value}`).join(" · ")||"—"],["temperature",config.temperature??"—"],["max_tokens",config.max_tokens??"—"],["thinking_mode",config.thinking_mode??"auto"],["reasoning_effort",config.reasoning_effort??"auto"]];
-  target.hidden=false;
-  target.innerHTML=`<details class="call-request-config"><summary>运行请求配置（每轮不变 · 仅存一次）</summary><dl class="call-request-fields">${fields.map(([label,value])=>`<dt>${escapeHtml(label)}</dt><dd>${escapeHtml(String(value))}</dd>`).join("")}</dl>${callContentBlock("system prompt",config.system_prompt)}${callContentBlock("首条消息",config.message)}<details class="call-content"><summary>工具 schema · ${tools.length}</summary><ul class="call-tool-schemas">${tools.map(tool=>`<li><strong>${escapeHtml(String(tool?.name||""))}</strong>${tool?.description?`<span>${escapeHtml(String(tool.description.text||""))}</span>`:""}</li>`).join("")}</ul></details></details>`;
-}
-function renderCalls(payload) {
-  const calls=Array.isArray(payload?.calls)?payload.calls:[];
-  const stats=payload?.stats&&typeof payload.stats==="object"?payload.stats:{};
-  const usage=stats.usage&&typeof stats.usage==="object"?stats.usage:{};
-  const availableTools=Array.isArray(payload?.available_tools)?payload.available_tools.filter(name=>name!=null&&name!=="").map(name=>String(name)):[];
-  const primary=calls.filter(item=>item&&item.kind!=="internal");
-  const internal=calls.filter(item=>item&&item.kind==="internal");
-  const total=Number(stats.total||0);
-  $("context-calls-status").textContent=total?`${total.toLocaleString()} 次真实调用${payload?.has_more?" · 仅最近窗口":""}`:"尚无真实调用";
-  $("context-calls-stats").innerHTML=[
-    `<span>调用 <b>${total.toLocaleString()}</b></span>`,
-    `<span>主调用 <b>${Number(stats.primary||0).toLocaleString()}</b></span>`,
-    `<span>内部 <b>${Number(stats.internal||0).toLocaleString()}</b></span>`,
-    `<span>重试 <b>${Number(stats.retries||0).toLocaleString()}</b></span>`,
-    `<span>估算输入 <b>${Number(stats.input_tokens||0).toLocaleString()}</b> tok</span>`,
-    `<span>usage <b>${Number(usage.total||0).toLocaleString()}</b></span>`,
-    `<span>输入 <b>${Number(usage.input||0).toLocaleString()}</b></span>`,
-    `<span>输出 <b>${Number(usage.output||0).toLocaleString()}</b></span>`,
-    `<span>缓存 <b>${Number(usage.cached||0).toLocaleString()}</b></span>`,
-    `<span>推理 <b>${Number(usage.reasoning||0).toLocaleString()}</b></span>`,
-  ].join("");
-  $("context-calls-available").hidden=!availableTools.length;
-  renderCallRequestConfig(payload?.request_config);
-  $("context-calls-available").innerHTML=availableTools.length?`<span class="tool-round-label">agent 可见哪些 tool</span><span class="tool-chips">${availableTools.map(name=>`<span class="tool-chip">${escapeHtml(String(name))}</span>`).join("")}</span>`:"";
-  $("context-calls-primary").innerHTML=primary.length?primary.map(record=>{
-    const roles=record.message_roles&&typeof record.message_roles==="object"?Object.entries(record.message_roles).map(([role,count])=>`${role}×${Number(count)||0}`).join(" "):"";
-    const sources=Array.isArray(record.source_ids)?record.source_ids.filter(source=>source!=null&&source!=="").map(source=>escapeHtml(String(source))).join(" · "):"";
-    const duration=callDurationText(record.round_duration_ms,record.model_duration_ms);
-    return `<tr data-call-id="${escapeHtml(String(record.id||""))}" data-call-kind="primary" title="${escapeHtml(String(record.input_sha256||""))}"><td>${Number(record.round??0)}</td><td>${escapeHtml(String(record.model||"未记录"))}${record.stream?" · 流式":""}</td><td>${Number(record.attempts||0)}</td><td>${Number(record.retries||0)}</td><td title="${escapeHtml(roles)}">${Number(record.message_count||0)}</td><td>${Number(record.input_characters||0).toLocaleString()} 字符 · ≈${Number(record.estimated_input_tokens||0).toLocaleString()} tok</td><td>${escapeHtml(callUsageText(record.usage))}</td><td>${escapeHtml(duration)}</td><td>${sources||"—"}</td><td>${escapeHtml(String(record.request_id||"—"))}</td><td>${toolNameChips(record.tool_names)}</td><td>${callRoundContent(record)}</td></tr>`;
-  }).join(""):'<tr><td colspan="12">尚无主调用。</td></tr>';
-  $("context-calls-internal").innerHTML=internal.length?internal.map(record=>`<tr data-call-id="${escapeHtml(String(record.id||""))}" data-call-kind="internal"><td>${escapeHtml(String(record.internal_kind||"—"))}</td><td>${escapeHtml(String(record.message||"—"))}</td><td>${escapeHtml(callUsageText(record.usage))}</td><td>${escapeHtml(callTimestampText(record.timestamp))}</td><td>${escapeHtml(String(record.id||""))}</td></tr>`).join(""):'<tr><td colspan="5">尚无内部调用。</td></tr>';
-}
-/** Fetch the journal-derived call ledger once, guarding against SSE pile-up. */
-async function loadCalls(agentId) { if(contextCallsLoading)return; contextCallsLoading=true; try { const payload=await getCalls(sessionId, agentId); if(contextDialogAgent===agentId)renderCalls(payload); } finally { contextCallsLoading=false; } }
-/** Refresh the open dialog's ledger after a committed lifecycle event, only if already loaded. */
-function refreshOpenContextCalls() { const dialog=$("context-graph-dialog"); if(!dialog||!dialog.open||!contextDialogAgent||!contextDialogLoaded.has("calls"))return; loadCalls(contextDialogAgent).catch(error=>trace("调用账本刷新失败",error.message)); }
 /** Reload the graph tab from the live handler/checkpoint, bypassing browser cache. */
 function loadContextGraph(agentId=contextDialogAgent) {
   if(!agentId) return Promise.resolve();
@@ -812,20 +743,20 @@ function ensureContextDialogTab(tab) {
   if(!agentId||contextDialogLoaded.has(tab))return;
   contextDialogLoaded.add(tab);
   if(tab==="graph") loadContextGraph(agentId).catch(error=>{ if(contextDialogAgent===agentId) $("context-graph-canvas").innerHTML=`<p class="empty">${escapeHtml(error.message)}</p>`; });
-  else if(tab==="prompt") loadContextPrompt(agentId).catch(error=>{ if(contextDialogAgent===agentId){ $("context-prompt-preview").textContent=error.message; $("context-prompt-status").textContent="读取失败"; } });
+  else if(tab==="prompt") loadContextPrompt();
   else if(tab==="compaction") loadCompactionInput(agentId).catch(error=>{ if(contextDialogAgent===agentId){ $("context-compaction-preview").textContent=error.message; $("context-compaction-status").textContent="读取失败"; } });
-  else if(tab==="calls") loadCalls(agentId).catch(error=>{ if(contextDialogAgent===agentId){ $("context-calls-status").textContent="读取失败"; $("context-calls-primary").innerHTML=`<tr><td colspan="12">${escapeHtml(error.message)}</td></tr>`; $("context-calls-internal").innerHTML='<tr><td colspan="5">—</td></tr>'; } });
+  else if(tab==="calls") loadCalls();
 }
 async function openAgentContextInspector(agentId) {
   const dialog=$("context-graph-dialog"); if(!dialog) return;
   contextDialogAgent=agentId;
   contextDialogLoaded.clear();
   $("context-graph-summary").innerHTML=""; $("context-graph-canvas").innerHTML='<p class="empty">正在加载…</p>'; $("context-graph-nodes").innerHTML=""; $("context-graph-detail").innerHTML="";
-  $("context-prompt-preview").textContent="正在拼接下一次模型请求…";$("context-metadata-list").innerHTML='<tr><td colspan="5">正在读取…</td></tr>';$("context-prompt-status").textContent="读取中…";$("context-compaction-preview").textContent="正在拼接完整压缩请求…";$("context-compaction-status").textContent="读取中…";
-  $("context-calls-status").textContent="读取中…";$("context-calls-stats").innerHTML="";$("context-calls-available").innerHTML="";$("context-calls-primary").innerHTML='<tr><td colspan="12">正在读取…</td></tr>';$("context-calls-internal").innerHTML='<tr><td colspan="5">正在读取…</td></tr>';
+  contextReader.reset();$("context-compaction-preview").textContent="正在拼接完整压缩请求…";$("context-compaction-status").textContent="读取中…";
+  callReader.reset();
   if(!dialog.open) dialog.showModal();
-  selectContextDialogTab("graph");
-  ensureContextDialogTab("graph");
+  selectContextDialogTab(contextDialogTab);
+  ensureContextDialogTab(contextDialogTab);
 }
 function hasSelectedSession() { return Boolean(sessionId); }
 function renderInspectorEmpty(message) { const target=$("trace"); if(target) target.innerHTML=`<p class="empty">${escapeHtml(message)}</p>`; }
@@ -874,16 +805,11 @@ function renderAgentTopology(agents, graph) {
   const nodeById=Object.fromEntries((graph.nodes||[]).filter(node=>node&&node.id).map(node=>[node.id,node]));
   // Delegation is explicit in the RunGraph and does not alter dependency edges.
   for(const agent of agents) { const node=nodeById[agent.id]; const leader=node?.parent_id||agent.parent_id||agent.parent||null; if(leader && byId[leader] && leader!==agent.id) parent[agent.id]=leader; }
-  // A durable replay can expose only scheduling edges while every node reports
-  // parent_id:null, which used to collapse a real subagent tree into a flat
-  // list.  Adopt an unambiguous edge parent (the coordinator wins ties) without
-  // overriding an explicit parent_id above.
-  const edgeParents={};
-  for(const edge of graph.edges||[]) { if(!edge) continue; const source=edge.source??edge.source_id; const target=edge.target??edge.target_id; if(!source||!target||source===target||parent[target]) continue; if(!byId[source]||!byId[target]) continue; const kind=String(edge.kind||"dependency"); if(kind!=="delegation" && kind!=="dependency") continue; (edgeParents[target]??=new Set()).add(source); }
-  for(const [child,leaders] of Object.entries(edgeParents)) { const chosen=leaders.has("coordinator")?"coordinator":leaders.size===1?[...leaders][0]:null; if(chosen && chosen!==child) parent[child]=chosen; }
+  // Only explicit reporting facts may create a hierarchy; dependency is not parenthood.
+  for(const agent of agents){const identity=agentIdentity({...agent,...nodeById[agent.id]},graph.edges||[]);if(identity.reportTo&&byId[identity.reportTo]&&identity.reportTo!==agent.id)parent[agent.id]=identity.reportTo;}
   for(const [child,leader] of Object.entries(parent)) (children[leader]??=[]).push(child);
   const taskByAgent={}; for(const node of graph.nodes||[]) if(node.task_id) (taskByAgent[node.id]??=[]).push(node.task_id);
-  const rendered=new Set(); const render=(id,depth=0,path=new Set())=>{const agent=byId[id];if(!agent||path.has(id))return "";rendered.add(id);const node=nodeById[id];const view=agentStateView(id,[...agents,{id:"all"}]);const tasks=(taskByAgent[id]||[]).map(task=>`<span class="agent-task">${escapeHtml(task)}</span>`).join("");const descendants=(children[id]||[]).sort().map(child=>render(child,depth+1,new Set(path).add(id))).join("");return `<div class="agent-topology-branch"><article class="inspector-agent ${escapeHtml(view.ui)}" data-context-agent="${escapeHtml(id)}" role="button" tabindex="0" aria-label="查看 ${escapeHtml(agent.name||id)} 的上下文" style="--agent-depth:${depth}"><i class="${escapeHtml(view.ui)}"></i><div><header><strong>${escapeHtml(agent.name||id)}</strong><small>${node?.origin==="runtime"?"动态子 Agent":id==="coordinator"?"协调者":"Agent"}</small></header><p>${escapeHtml(view.message)}</p>${tasks?`<div class="agent-tasks">${tasks}</div>`:""}${agentContextStats(agent)}</div></article>${descendants?`<div class="agent-topology-children">${descendants}</div>`:""}</div>`;};
+  const rendered=new Set(); const render=(id,depth=0,path=new Set())=>{const agent=byId[id];if(!agent||path.has(id))return "";rendered.add(id);const node=nodeById[id];const identity=agentIdentity({...agent,...node},graph.edges||[]);const view=agentStateView(id,[...agents,{id:"all"}]);const tasks=(taskByAgent[id]||[]).map(task=>`<span class="agent-task">${escapeHtml(task)}</span>`).join("");const descendants=(children[id]||[]).sort().map(child=>render(child,depth+1,new Set(path).add(id))).join("");return `<div class="agent-topology-branch"><article class="inspector-agent ${escapeHtml(view.ui)}" data-context-agent="${escapeHtml(id)}" role="button" tabindex="0" aria-label="查看 ${escapeHtml(agent.name||id)} 的上下文" style="--agent-depth:${depth}"><i class="${escapeHtml(view.ui)}"></i><div><header><strong>${escapeHtml(agent.name||id)}</strong><small>${escapeHtml(identity.roleLabel)} · ${escapeHtml(identity.originLabel)}</small></header><p>${escapeHtml(view.message)}</p>${identity.reportTo?`<p class="agent-report-to">${escapeHtml(t("agentIdentity.reportTo",{agent:identity.reportTo}))}</p>`:""}${tasks?`<div class="agent-tasks">${tasks}</div>`:""}${agentContextStats(agent)}</div></article>${descendants?`<div class="agent-topology-children">${descendants}</div>`:""}</div>`;};
   const roots=agents.filter(agent=>!parent[agent.id]).map(agent=>agent.id).sort((a,b)=>a==="coordinator"?-1:b==="coordinator"?1:a.localeCompare(b)); const parts=roots.map(id=>render(id)); for(const agent of agents) if(!rendered.has(agent.id)) parts.push(render(agent.id)); const html=parts.join(""); target.innerHTML=html;
   target.querySelectorAll("[data-context-agent]").forEach(control=>{
     control.addEventListener("click",()=>openAgentContextInspector(control.dataset.contextAgent));
@@ -891,79 +817,13 @@ function renderAgentTopology(agents, graph) {
   });
 }
 async function loadInspectorAgents() { if(!hasSelectedSession()) { currentRunGraph={kind:"angelus.run-graph",state:"idle",nodes:[],edges:[]}; renderAgentTopology([],currentRunGraph); renderAgentSelector(); return; } const [agentPayload,graphPayload]=await Promise.all([getAgents(sessionId),getGraph(sessionId)]); if(graphPayload?.kind==="angelus.run-graph") currentRunGraph=graphPayload;const agents=(agentPayload.agents||[]).filter(agent=>agent.id!=="all");renderAgentTopology(agents,currentRunGraph);renderAgentSelector(agentPayload.agents); loadGraphEditInfo(); }
-let graphEditStatusTimer = null;
-function graphEditFeedback(text="", state="") { const el=$("graph-edit-status"); if(!el) return; el.textContent=text; el.className=state ? `graph-edit-status ${state}` : "graph-edit-status"; clearTimeout(graphEditStatusTimer); if(state) graphEditStatusTimer=setTimeout(()=>graphEditFeedback("",""),5000); }
-/** Reflect live-Swarm availability into the graph-edit toolbar controls. */
+/** Sidebar entry reflects durable configuration, independently of runtime nodes. */
 async function loadGraphEditInfo() {
-  const editableButtons=["graph-add-connection","graph-remove-agent","graph-remove-connection","graph-set-mapper","graph-set-router"];
-  const allButtons=["graph-add-agent",...editableButtons];
-  const setDisabled=(list,disabled)=>list.forEach(id=>{const el=$(id);if(el)el.disabled=disabled;});
-  try {
-    const [workflow,info]=await Promise.all([getWorkflow(sessionId),getGraphInfo(sessionId)]);
-    if(workflow?.kind!=="angelus.workflow") throw new Error("工作流响应 schema 无效");
-    currentWorkflow=workflow;
-    const nodes=workflow.nodes||[];
-    setDisabled(allButtons,Boolean(info.running));
-    setDisabled(editableButtons,Boolean(info.running)||nodes.length<=1);
-    graphEditFeedback(info.running?"运行中 · 工作流编辑已锁定":`工作流 · ${nodes.length} 节点`,info.running?"muted":"");
-  } catch(error) {
-    setDisabled(allButtons,true);
-    graphEditFeedback("无活动 Swarm · 图编辑不可用","muted");
-  }
-}
-async function graphAddAgent() {
-  const name=(prompt("新 Agent 名称（字母/数字/_/-，最长 80）：")||"").trim();
-  if(!name) return;
-  const system_prompt=(prompt(`Agent「${name}」的角色提示词：`)||"").trim();
-  if(!system_prompt){ graphEditFeedback("角色提示词不能为空","error"); return; }
-  const payload=await addGraphAgent(sessionId,{name,system_prompt});
-  graphEditFeedback(payload.status||`Agent ${name} 已添加`,"success");
-  await loadInspectorAgents();
-}
-async function graphConnect() {
-  const source=(prompt("连接起点（source Agent）：")||"").trim();
-  if(!source) return;
-  const target=(prompt(`连接终点（target Agent，由 ${source} 调度）：`)||"").trim();
-  if(!target) return;
-  const payload=await connectGraphNodes(sessionId,{source,target});
-  graphEditFeedback(payload.status||`已连接 ${source} → ${target}`,"success");
-  await loadInspectorAgents();
-}
-async function graphRemoveAgent() {
-  const candidates=(currentWorkflow.nodes||[]).map(node=>node.id||"").filter(id=>id && id!=="coordinator");
-  const name=(prompt(`删除哪个 Agent？（可用：${candidates.join("、") || "无"}）`)||"").trim();
-  if(!name) return;
-  if(name==="coordinator"){ graphEditFeedback("协调者节点不能删除","error"); return; }
-  if(!confirm(`删除 Agent「${name}」及其所有连接？`)) return;
-  const payload=await removeGraphAgent(sessionId,name);
-  graphEditFeedback(payload.status||`Agent ${name} 已删除`,"success");
-  await loadInspectorAgents();
-}
-async function graphDisconnect() {
-  const source=(prompt("连接起点（source）：")||"").trim();
-  if(!source) return;
-  const target=(prompt("连接终点（target）：")||"").trim();
-  if(!target) return;
-  const payload=await disconnectGraphNodes(sessionId,{source,target});
-  graphEditFeedback(payload.status||`已断开 ${source} → ${target}`,"success");
-  await loadInspectorAgents();
-}
-async function graphSetMapper() {
-  const agent=(prompt("目标 Agent：")||"").trim();
-  if(!agent) return;
-  const mode=(prompt("聚合模式（labelled / concat / json）：","labelled")||"labelled").trim();
-  const payload=await setGraphMapper(sessionId,{agent,mode});
-  graphEditFeedback(payload.status||`Mapper ${mode} 已设置`,"success");
-  await loadInspectorAgents();
-}
-async function graphSetRouter() {
-  const agent=(prompt("路由源 Agent：")||"").trim();
-  if(!agent) return;
-  const raw=(prompt("后继 Agent 列表（逗号分隔）：")||"").trim();
-  const targets=raw ? raw.split(/[,\s，]+/).map(v=>v.trim()).filter(Boolean) : [];
-  const payload=await setGraphRouter(sessionId,{agent,targets});
-  graphEditFeedback(payload.status||`Router 已设置（${targets.join("、")||"无"}）`,"success");
-  await loadInspectorAgents();
+  const button=$("open-agent-workspace"),summary=$("agent-workspace-entry-summary");
+  if(!sessionId){button.disabled=true;summary.textContent=t("agentEditor.needSession");return;}
+  button.disabled=false;
+  try {const target=sessionId;const workflow=await getWorkflow(target);if(target!==sessionId)return;summary.textContent=t(workflow.editable?"agentEditor.entryCounts":"agentEditor.entryLocked",{nodes:workflow.nodes.length,edges:workflow.edges.length});}
+  catch(error){summary.textContent=t("agentEditor.entryHint");}
 }
 function usageCells(usage={}, run=null) {
   const value=(key)=>Math.max(0,Number(usage[key] || 0));
@@ -1040,7 +900,7 @@ async function loadOlderMessages() {
     messagesBefore = page.next_cursor ?? null;
     if (!older.length) { button.hidden = true; return; }
     const fragment = document.createDocumentFragment();
-    for (const message of older) fragment.append(chatView.buildMessage(messageForChat(message), snapshot.agent === "all" ? "coordinator" : snapshot.agent));
+    for (const message of older) fragment.append(chatView.buildMessage(messageForChat(message), message.agent || (snapshot.agent === "all" ? "coordinator" : snapshot.agent)));
     button.after(fragment);
     chat.scrollTop = chat.scrollHeight - previousHeight + previousTop;
     button.hidden = !page.has_more;
@@ -1058,6 +918,7 @@ async function loadOlderMessages() {
 /** Rebuild the selected filter from durable state, then safely reconnect its run. */
 async function rehydrateSelectedView({reloadAgents=false}={}) { if(reloadAgents) await loadAgents(); await loadHistory(); await restoreRunState(); }
 async function switchSession(selected) {
+  if(agentWorkspace && !await agentWorkspace.beforeSessionChange()){ $("workspace").value=sessionId || ""; return; }
   if (!availableSessions.some((item) => item.id === selected)) {
     await loadWorkspaces(selected);
     if (!availableSessions.some((item) => item.id === selected)) throw new Error("未知会话");
@@ -1065,6 +926,8 @@ async function switchSession(selected) {
   clearCompactStatus();
   slashPalette?.close();
   profileWorkspaceId = selected;
+  connectorsLoading = true;
+  composerScope?.refresh();
   // The previous session's blocks describe the previous session: drop them and
   // retire any read still in flight instead of painting them for this one.
   contextOrderTicket += 1;
@@ -1089,8 +952,7 @@ async function switchSession(selected) {
   // not prevent the transcript from opening.
   const history = loadHistory();
   await Promise.all([
-    restoreSettings().catch((error) => trace("加载运行档案失败", error.message)),
-    loadConnectors(connectorId).catch((error) => trace("加载连接列表失败", error.message)),
+    restoreSettings().catch((error) => trace("加载运行档案失败", error.message)).then(() => loadConnectors(connectorId)).catch((error) => trace("加载连接列表失败", error.message)),
     loadAgents().catch((error) => trace("Agent 列表加载失败", error.message)),
   ]);
   await history;
@@ -1115,7 +977,7 @@ async function start(message, images=[], targetSession=sessionId, files=[]) {
     const targetAgent=selectedAgent === "all" ? null : selectedAgent;
     // apiPost turns a non-JSON failure body into its HTTP status; a bare
     // response.json() would report a plain-text 500 as a parse error instead.
-    await runController.start({session_id:targetSession, message, images:images.map(({attachment_id,media_type})=>({attachment_id,media_type,detail:"auto"})), target_agent:targetAgent});
+    await runController.start({session_id:targetSession, connector_id:connectorId || null, message, images:images.map(({attachment_id,media_type})=>({attachment_id,media_type,detail:"auto"})), target_agent:targetAgent});
     setWorkspaceIndicator(targetSession,"running");
     if (targetSession === sessionId) {
       streamController.reset();
@@ -1207,7 +1069,7 @@ function handleEvent(event) {
   if(!event.ephemeral) durableEventCount+=1;
   // A captured preflight snapshot is durable before its SSE event arrives,
   // so an open inspector can safely refresh to the exact newest request.
-  if(event.event === "lifecycle" && event.type === "agent:remote_request" && $("context-graph-dialog").open && contextDialogAgent === (event.agent || "coordinator")) loadContextPrompt(contextDialogAgent).catch(error=>trace("上下文请求预览刷新失败",error.message));
+  if(event.event === "lifecycle" && ["agent:remote_request","agent:llm_request","agent:round","agent:tools_completed"].includes(event.type) && $("context-graph-dialog").open && contextDialogAgent === (event.agent || "coordinator")) contextReader.markUpdated();
   if(event.event === "lifecycle" && ["agent:remote_request","agent:llm_request","agent:retry","agent:usage","agent:internal_usage","agent:round","agent:tools_requested","agent:tools_completed"].includes(event.type) && $("context-graph-dialog").open && contextDialogAgent === (event.agent || "coordinator")) refreshOpenContextCalls();
   if(event.event === "lifecycle") { if(event.type === "agent:stream_delta") { const streamAgent=event.agent||"coordinator"; if(selectedAgent === "all" || selectedAgent === streamAgent) renderStreamDelta(streamAgent,event.data||{}); return; } if(event.type === "context:compact_delta") { compactCardEvent(event); return; } pushTraceEvent(event); indexTraceEvent(event); tracePayload(event); renderAgentSelector(currentAgents);
   if(event.type.startsWith("context:compact_")) { const cd=event.data||{}; const cagent=event.agent||"coordinator"; compactCardEvent(event);
@@ -1443,13 +1305,70 @@ async function resetContextOrder() {
 // The composer's own connector and toolset. Both write through the session's
 // run profile - the same keys the Agent settings page edits - so this component
 // only ever reads a snapshot and reports changes.
+agentWorkspace = createAgentWorkspace({
+  dialog:$("agent-workspace-dialog"),unsavedDialog:$("agent-workspace-unsaved"),
+  readSession:()=>sessionId?{id:sessionId,name:availableSessions.find(row=>row.id===sessionId)?.name||sessionId}:null,
+  onSaved:()=>{loadInspectorAgents().catch(error=>trace("执行图加载失败",error.message));},
+  onContext:id=>openAgentContextInspector(id).catch(error=>trace("上下文加载失败",error.message)),
+  onSettings:()=>openSettings("agent"),
+});
+$("open-agent-workspace").addEventListener("click",()=>agentWorkspace.open());
+
+function confirmConnectorLeave() {
+  const dialog=$("connector-unsaved-dialog");
+  if(dialog.open) return Promise.resolve("cancel");
+  return new Promise(resolve => {
+    const finish = choice => { dialog.close(); cleanup(); resolve(choice); };
+    const save = () => finish("save"), discard = () => finish("discard"), cancel = () => finish("cancel");
+    const escape = event => { event.preventDefault();cancel(); };
+    const cleanup = () => {
+      $("connector-save-continue").removeEventListener("click",save);
+      $("connector-discard").removeEventListener("click",discard);
+      $("connector-keep-editing").removeEventListener("click",cancel);
+      dialog.removeEventListener("cancel",escape);
+    };
+    $("connector-save-continue").addEventListener("click",save);
+    $("connector-discard").addEventListener("click",discard);
+    $("connector-keep-editing").addEventListener("click",cancel);
+    dialog.addEventListener("cancel",escape);dialog.showModal();
+  });
+}
+connectorWorkspace = createConnectorWorkspace({
+  elements: {name:$("connector-name"),provider:$("provider"),model:$("model"),apiUrl:$("api-url"),apiKey:$("api-key"),
+    modelsUrl:$("models-url"),title:$("connector-editor-title"),subtitle:$("connector-editor-subtitle"),
+    status:$("connector-draft-status"),save:$("save-connector"),remove:$("delete-connector"),
+    warning:$("connector-shared-warning"),keyStatus:$("connector-key-status"),test:$("test-connector"),
+    use:$("use-connector"),binding:$("connector-binding-status"),feedback:$("connector-editor-feedback"),
+    search:$("connector-search"),list:$("connector-list")},
+  readState:()=>({connectors:connectorChoices,activeId:connectorId,loading:connectorsLoading}),
+  readTemporary:()=>({provider:"openai",model:"",api_url:"",api_key:""}),
+  onDraftChange:()=>modelPicker?.invalidate(),
+  onSave:async(id,draft)=>{const row=id?await updateConnector(id,draft):await saveNewConnector(draft);await loadConnectors(connectorId);return row;},
+  onRemove:async id=>{await removeSavedConnector(id);if(connectorId===id)connectorId="";await loadConnectors(connectorId);},
+  onUse:async id=>{if(!sessionId)throw new Error(t("connectors.needSession"));await selectConnector(id);},
+  onTest:testConnector,
+  confirmLeave:confirmConnectorLeave,
+  confirmDelete:name=>confirm(t("connectors.deleteConfirm",{name})),
+});
+modelPicker = createModelPicker({
+  input: $("model"), list: $("remote-models"), button: $("fetch-models"),
+  feedback: $("model-discovery-feedback"),
+  readDraft: () => connectorWorkspace.discoveryDraft(),
+  fetchModels,
+  sources: [$("provider"), $("api-url"), $("api-key"), $("models-url")],
+  onSelect:()=>{connectorWorkspace.markDirty();updateModelSummary();},
+});
+async function closeConnectorSettings() { if(await connectorWorkspace.canLeave()) $("settings-dialog").close(); }
+$("close-settings").addEventListener("click",closeConnectorSettings);
+$("settings-dialog").addEventListener("cancel",event=>{event.preventDefault();closeConnectorSettings();});
+
 composerScope = createComposerScope({
   connectorChip: $("composer-connector"),
   connectorPanel: $("composer-connector-panel"),
   chip: $("composer-tools"),
   summary: $("composer-tools-summary"),
   panel: $("composer-tool-panel"),
-  readState: () => ({ connectors: connectorChoices, connectorId, policy: currentProfile?.effective?.tool_permissions || {}, catalog: toolRegistryGroups, systemPrompt: $("system-prompt")?.value ?? "", order: contextOrder }),
+  readState: () => ({ connectors: connectorChoices, connectorId, connectorsLoading, policy: currentProfile?.effective?.tool_permissions || {}, catalog: toolRegistryGroups, systemPrompt: $("system-prompt")?.value ?? "", order: contextOrder }),
   onConnector: (id) => { selectConnector(id).catch((error) => trace("切换连接器失败", error.message)); },
   onPermission: (patch) => applyToolPermission(patch).catch((error) => trace("保存工具权限失败", error.message)),
   onSystemPrompt: (text) => { const field = $("system-prompt"); if (field) field.value = text; persistSettings().catch((error) => trace("保存运行档案失败", error.message)); },
@@ -1486,6 +1405,7 @@ $("message").addEventListener("input", resizeComposer);
 $("model").addEventListener("input",updateModelSummary); $("provider").addEventListener("change",()=>{applyProviderPreset(); updateModelSummary();});
 $("stop").addEventListener("click", ()=>runStop().catch(error=>trace("停止失败",error.message)));
 $("force-stop").addEventListener("click", ()=>runForceStop().catch(error=>trace("强行停止失败",error.message)));
+$("context-graph-dialog").addEventListener("close",()=>{if(!$("context-graph-dialog").open){contextReader.reset();callReader.reset();}});
 $("close-context-graph").addEventListener("click", ()=>{contextDialogAgent="";contextDialogLoaded.clear();$("context-graph-dialog").close();});
 document.querySelectorAll("[data-context-dialog-tab]").forEach(button=>button.addEventListener("click",()=>{const tab=button.dataset.contextDialogTab;selectContextDialogTab(tab);ensureContextDialogTab(tab);}));
 $("workspace").addEventListener("change", event=>{const nextWorkspaceId=event.target.value;switchSession(nextWorkspaceId).then(()=>trace("已切换会话", event.target.options[event.target.selectedIndex].text)).catch(error=>trace("会话切换失败",error.message));});
@@ -1532,7 +1452,6 @@ $("new-session-form").addEventListener("submit", async event=>{
   $("new-session-dialog").close();
   await createAndSwitchSession(name,projectPath);
 });
-$("connector").addEventListener("change", event=>{connectorId=event.target.value;loadConnectors(connectorId).then(()=>{ persistSettings(); updateModelSummary(); });});
 // Desktop sidecars can briefly serve a cached template while a fresh script
 // is loaded. Optional profile controls must not prevent every later event
 // binding in that mixed-version window.
@@ -1557,18 +1476,9 @@ $("mcp-approval-form").addEventListener("submit",event=>{event.preventDefault();
 $("reject-mcp-approval").addEventListener("click",()=>answerMcpApproval("reject").catch(error=>trace("MCP 审批失败",error.message)));
 $("session-memory-search").addEventListener("input", renderMemorySessionPicker);
 $("cancel-new-connector").addEventListener("click", ()=>$("new-connector-dialog").close());
-$("new-connector-form").addEventListener("submit", async event=>{event.preventDefault(); const input=$("new-connector-name"); const name=input.value.trim(); if(!name){input.focus();return;} $("new-connector-dialog").close(); try{await createConnector(name);}catch(error){trace("保存连接器失败",error.message);connectorFeedback("保存失败","error");alert(`无法保存连接器：${error.message}`);}});
-$("save-connector").addEventListener("click", async()=>{try{await saveSelectedConnector();}catch(error){trace("更新连接器失败",error.message);connectorFeedback("保存失败","error");alert(`无法保存连接器：${error.message}`);}});
-$("delete-connector").addEventListener("click", async()=>{if(!connectorId||!confirm("删除这个连接及其保存的密钥？"))return;try{await connectorController.remove();}catch(error){alert(`无法删除连接：${error.message}`);return;}trace("已删除连接");});
 $("refresh-plan").addEventListener("click",()=>loadPlan().catch(error=>trace("任务规划加载失败",error.message)));
 $("plan-agent").addEventListener("change",event=>{selectedPlanAgent=event.target.value||"coordinator";localStorage.llmfetcherPlanAgent=selectedPlanAgent;loadPlan().catch(error=>trace("任务规划加载失败",error.message));});
 $("refresh-graph").addEventListener("click",()=>loadInspectorAgents().catch(error=>trace("执行图加载失败",error.message)));
-$("graph-add-agent").addEventListener("click",()=>graphAddAgent().catch(error=>{trace("图编辑失败",error.message);graphEditFeedback(error.message,"error");}));
-$("graph-add-connection").addEventListener("click",()=>graphConnect().catch(error=>{trace("图编辑失败",error.message);graphEditFeedback(error.message,"error");}));
-$("graph-remove-agent").addEventListener("click",()=>graphRemoveAgent().catch(error=>{trace("图编辑失败",error.message);graphEditFeedback(error.message,"error");}));
-$("graph-remove-connection").addEventListener("click",()=>graphDisconnect().catch(error=>{trace("图编辑失败",error.message);graphEditFeedback(error.message,"error");}));
-$("graph-set-mapper").addEventListener("click",()=>graphSetMapper().catch(error=>{trace("图编辑失败",error.message);graphEditFeedback(error.message,"error");}));
-$("graph-set-router").addEventListener("click",()=>graphSetRouter().catch(error=>{trace("图编辑失败",error.message);graphEditFeedback(error.message,"error");}));
 $("refresh-trace").addEventListener("click",()=>loadTrace(true).catch(error=>trace("Trace 加载失败",error.message)));
 $("load-more-trace").addEventListener("click",()=>loadTrace(false).catch(error=>trace("Trace 加载失败",error.message)));
 $("chat").addEventListener("click",event=>{if(event.target.closest("#load-more-messages"))loadOlderMessages().catch(error=>trace("消息加载失败",error.message));});
@@ -1603,11 +1513,30 @@ function collectContextSettings() {
 function renderContextHandlerOptions() { const select=$("context-handler"); if(!select) return; const chosen=select.value||currentProfile?.effective?.context_handler||""; select.innerHTML=contextHandlerSpecs.map(spec=>`<option value="${escapeHtml(spec.id)}">${escapeHtml(contextHandlerLabel(spec))}</option>`).join(""); select.value=contextHandlerSpecs.some(spec=>spec.id===chosen)?chosen:contextHandlerSpecs[0]?.id||""; const spec=contextHandlerSpecs.find(item=>item.id===select.value); const tools=$("context-handler-tools"); if(tools) tools.textContent=spec?.exposed_tools?.length?`Tools: ${spec.exposed_tools.join(", ")}`:"No context-specific tools"; renderContextHandlerSettings(spec); }
 /** Load the selectable context handlers once; the labels follow the locale. */
 async function loadContextHandlers() { try { await settingsController.loadContextCatalog(); } catch(error) { trace("上下文管理器列表加载失败", error.message); } }
-onLocaleChange(() => renderContextHandlerOptions());
+onLocaleChange(() => {
+  renderContextHandlerOptions();
+  modelPicker?.refresh();
+  agentWorkspace?.localeChanged();
+  contextReader.localeChanged();
+  callReader.localeChanged();
+  if($("context-graph-dialog").open) selectContextDialogTab(contextDialogTab);
+  loadGraphEditInfo();
+  connectorWorkspace?.refresh();
+  composerScope?.refresh();
+  renderConnectorSelect($("connector"), connectorChoices, connectorId);
+});
 $("context-handler")?.addEventListener("change", () => renderContextHandlerOptions());
 $("context-handler-settings")?.addEventListener("change", () => persistSettings().catch(error => trace("上下文设置保存失败", error.message)));
 async function initializeConsole() {
   await initI18n();
+  modelPicker?.refresh();
+  agentWorkspace?.localeChanged();
+  contextReader.localeChanged();
+  callReader.localeChanged();
+  if($("context-graph-dialog").open) selectContextDialogTab(contextDialogTab);
+  loadGraphEditInfo();
+  connectorWorkspace?.refresh();
+  composerScope?.refresh();
   initInspectorTabs();
   bindSettingsPersistence();
   // The rebuilt backend currently owns only provider discovery and durable
@@ -1616,14 +1545,15 @@ async function initializeConsole() {
   await loadProviders();
   await loadContextHandlers();
   await loadWorkspaces();
+  loadGraphEditInfo();
   // Load durable sessions before optional plugin assets. A broken or slow
   // plugin must not leave the workspace sidebar empty.
-  await loadToolRegistry().catch(error => trace("工具目录加载失败，已继续加载工作区", error.message));
+  const toolsReady = loadToolRegistry().catch(error => trace("工具目录加载失败，已继续加载工作区", error.message));
   // 启动时先恢复运行档案与连接列表，保证 composer 芯片在直接刷新后也有值。
   await restoreSettings().catch((error) => trace("加载运行档案失败", error.message));
   await loadConnectors(connectorId).catch((error) => trace("加载连接列表失败", error.message));
+  await toolsReady;
   if(hasSelectedSession()) { await loadAgents(); await loadHistory(); await restoreRunState(); refreshActiveInspector(); }
-  applyProviderPreset();
   updateModelSummary();
   await initPlugins().catch(error => trace("插件加载失败，已继续加载工作区", error.message));
 }
