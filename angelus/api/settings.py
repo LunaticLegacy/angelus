@@ -41,6 +41,25 @@ class ConnectorPayload(BaseModel):
     api_key: str = Field(default="", max_length=20_000)
 
 
+class ModelDiscoveryPayload(BaseModel):
+    """Unsaved connector fields used only for remote model discovery."""
+    connector_id: str | None = Field(default=None, max_length=100)
+    provider: str = Field(min_length=1, max_length=80)
+    api_url: str = Field(default="", max_length=4_000)
+    api_key: str = Field(default="", max_length=20_000)
+    models_url: str = Field(default="", max_length=4_000)
+
+
+class ConnectorTestPayload(BaseModel):
+    """One explicit draft inference probe, independent of saved configuration."""
+    connector_id: str | None = Field(default=None, max_length=100)
+    provider: str = Field(min_length=1, max_length=80)
+    model: str = Field(min_length=1, max_length=300)
+    api_url: str = Field(default="", max_length=4_000)
+    api_key: str = Field(default="", max_length=20_000)
+    name: str = Field(default="", max_length=80)
+
+
 class ProfilePayload(BaseModel):
     """A complete profile document for global defaults or one Session override.
 
@@ -117,6 +136,34 @@ def version() -> RuntimeVersions:
 def list_connectors(request: Request) -> dict[str, list[ConnectorView]]:
     """List global connectors without serializing credentials in HTTP output."""
     return {"connectors": list(_core(request).settings_service.list_connectors())}
+
+
+@router.post("/api/connectors/test")
+def test_connector(payload: ConnectorTestPayload, request: Request):
+    """Probe the draft model without saving or binding a connector."""
+    from llmfetcher.model_discovery import ModelDiscoveryError
+    try:
+        return _core(request).settings_service.test_connector(**payload.model_dump(exclude={"name"}))
+    except ModelDiscoveryError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from None
+    except KeyError:
+        raise HTTPException(status_code=404, detail="Unknown connector") from None
+    except ValueError:
+        raise HTTPException(status_code=422, detail="Invalid connector configuration") from None
+
+
+@router.post("/api/connectors/models")
+def discover_models(payload: ModelDiscoveryPayload, request: Request):
+    """Return remote model metadata; never save drafts or serialize secrets."""
+    from llmfetcher.model_discovery import ModelDiscoveryError
+    try:
+        return _core(request).settings_service.discover_models(**payload.model_dump())
+    except ModelDiscoveryError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from None
+    except KeyError:
+        raise HTTPException(status_code=404, detail="Unknown connector") from None
+    except ValueError:
+        raise HTTPException(status_code=422, detail="Invalid model discovery configuration") from None
 
 
 @router.post("/api/connectors", status_code=201)
