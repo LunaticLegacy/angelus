@@ -8,3 +8,53 @@
 The IDs in `index.html` are the contract consumed by `static/app.js`. A cache
 version change on the script reference is required whenever controller behavior
 changes incompatibly with a previously served browser copy.
+
+## Connector workspace shell
+
+`index.html` now provides the connector list/search and detail editor, explicit
+save/test/use/delete actions, visible model candidates, optional model-list URL,
+and a save/discard/keep-editing dialog. Settings close/Escape is guarded by the
+editor's unsaved state. The model ID remains editable without remote suggestions.
+The right editor scrolls independently while its actions remain visible; narrow
+screens stack list and detail. `app.css` and loader query versions change together.
+
+The Agents graph toolbar is replaced by `open-agent-workspace`, a durable-workflow
+summary and the `agent-workspace-dialog` / `agent-workspace-unsaved` shells. The
+component owns their localized contents and unsaved-draft close guards.
+
+## Context inspector shell
+
+Tabs appear as Context / Calls / Compaction / Entity graph. `context-panel-prompt`
+is mounted by `createContextReader`, which owns its internal data-cr controls;
+app.js no longer relies on the former metadata-table/status element IDs. The
+near-viewport dialog retains bounded navigation/body scroll areas and stacks them
+on narrow screens. Empty entity graphs suppress the empty lower detail panels.
+
+Context tab labels bind to stable tab identities, independently of their visual
+order. The reader's raw-request disclosure includes an explicit complete-JSON copy
+button, localized status and permission-denied fallback. Loader/component/cache
+versions change together for this interaction update.
+
+## Call reader shell
+
+`context-panel-calls` is mounted by `createCallReader` and no longer contains the
+old primary/internal table IDs. Internal controls use data-cl attributes: execution
+selection and refresh, counts/usage, kind filters/search, navigation/detail panes,
+and a run-configuration disclosure. Shared reader geometry becomes stacked on
+narrow screens. Tab identity remains independent from translated labels.
+
+<!-- BEGIN GENERATED SYMBOL MAP -->
+
+## Function Map
+
+| Source | Function / method | Input types | Output type | Semantics |
+|---|---|---|---|---|
+| — | — | `None` | `None` | 本索引范围不直接拥有可执行函数；沿 Route Map 进入下级索引。 |
+
+## Class Map
+
+| Source | Class | Constructor / field input types | Base(s) | Semantics |
+|---|---|---|---|---|
+| — | — | `None` | `object` | 本索引范围不直接声明类；沿 Route Map 进入下级索引。 |
+
+<!-- END GENERATED SYMBOL MAP -->

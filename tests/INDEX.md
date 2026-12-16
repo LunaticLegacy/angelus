@@ -39,6 +39,63 @@ node --check frontend/static/app.js
 > 不会被 `unittest discover` 收集**，因此 CI 以 `python -m pytest tests -v` 为准；若只跑
 > `unittest discover` 会出现静默漏测。新增测试优先使用 `unittest.TestCase`，以便两种入口都能执行。
 
+## Model discovery and connection probes
+
+[test_model_discovery.py](test_model_discovery.py) covers endpoint resolution,
+OpenAI/Anthropic/DeepSeek authentication, cursor pagination, model normalization,
+empty/malformed responses, safe HTTP errors and timeouts. HTTP tests verify saved
+key reuse, explicit credentials for changed origins, draft non-persistence,
+connection probes and upstream error redaction. All provider I/O is mocked.
+
+Targeted backend checks:
+
+```bash
+python -m pytest -q tests/test_model_discovery.py tests/test_connector_api.py
+```
+
+Frontend model/Chromium acceptance checks are indexed under
+[scripts/INDEX.md](../scripts/INDEX.md). Cache IR v2 is not implemented; its
+[acceptance matrix](../.modular/cache-accounting-design.md) describes planned tests,
+not already passing coverage.
+
+## Workflow editor regression
+
+[test_workflow_editor.py](test_workflow_editor.py) covers durable configuration
+reads, content-hash revisions, If-Match conflicts, complete-draft validation,
+Mapper/Router default vs empty reset, all active lifecycle locks, rollback,
+context retention, historical graph isolation, start/commit exclusion and actual
+worker construction using fake endpoint configuration without model requests.
+Related swarm graph concurrency, single-gateway, console and executor suites
+remain part of the regression scope. Ten obsolete frontend tests in
+`test_session_console.py` retain their existing skip marker; the new UI has a real
+Chromium check instead.
+
+## Durable call-ledger regression
+
+`test_call_ledger_replay.py` covers identical primary/internal/config/content replay
+before and after restart; real completed attempt replay; read-only repeat queries;
+live-attempt precedence and explicit historical reads; newest manifest selection;
+empty/missing journals, Agent filtering and display-window stats; incremental
+journal updates; path/symlink confinement and mounted API identity/error behavior.
+It uses temporary state only and guards against model-start/recovery calls.
+
+## Canonical SQLite compaction regression
+
+`test_durable_compaction.py` verifies same-database summary/archive/head commits,
+multiple summary histories, failed parsing/raw replies, observable dispatcher
+retries, required-observation failure before I/O, rollback and CAS conflicts,
+stale JSON and initial publication failures, Graph restoration, mounted history
+API after restart, owner-only interruption coordination, idempotent notifications
+and cancellation. All use temporary state and scripted model handlers.
+
+`test_paged_context_storage.py` now distinguishes complete runtime active-context
+restoration from the unchanged maximum-200-record projection page. Full active
+messages are recovered for model continuity; archive history still stays out of
+the runtime prompt.
+
+test_all_agent_history.py verifies 20-per-Agent overview, dynamic persisted workers,
+message identity and the independent 200-entry single-Agent history cursor.
+
 <!-- BEGIN GENERATED SYMBOL MAP -->
 
 ## Function Map
@@ -51,6 +108,9 @@ node --check frontend/static/app.js
 | [test_agent_control.py](test_agent_control.py#L57) | `AgentControlTests.test_targeted_force_stop_cancels_only_target_resources` | `None` | `None` | Invoke only the selected Agent's registered resource canceller. |
 | [test_agent_control.py](test_agent_control.py#L75) | `AgentControlTests.test_effective_stop_request_prefers_force_across_scopes` | `None` | `None` | Expose the force request required by LLMFetcher cancellation checks. |
 | [test_agent_defaults.py](test_agent_defaults.py#L16) | `AgentDefaultTests.test_agents_stream_by_default` | `None` | `None` | The factory opts every Session-created Agent into streaming. |
+| [test_all_agent_history.py](test_all_agent_history.py#L9) | `AllAgentHistoryTests.test_overview_keeps_twenty_per_agent_and_single_view_keeps_two_hundred` | `None` | `Any` | Implement `AllAgentHistoryTests.test_overview_keeps_twenty_per_agent_and_single_view_keeps_two_hundred`. |
+| [test_api_error_reporting.py](test_api_error_reporting.py#L22) | `ApiErrorReportingTests.test_unhandled_exception_returns_json_detail_and_logs_traceback` | `None` | `None` | The answer names the exception; the state root keeps the traceback. |
+| [test_api_error_reporting.py](test_api_error_reporting.py#L42) | `ApiErrorReportingTests.test_a_successful_response_is_untouched` | `None` | `None` | The handler must not disturb ordinary routes. |
 | [test_attachment_locations.py](test_attachment_locations.py#L22) | `image_bytes` | `None` | `bytes` | Implement `image_bytes`. |
 | [test_attachment_locations.py](test_attachment_locations.py#L28) | `client_for` | `workspace: SimpleNamespace` | `tuple[TestClient, SimpleNamespace]` | Implement `client_for`. |
 | [test_attachment_locations.py](test_attachment_locations.py#L39) | `AttachmentLocationTests.test_images_are_stored_under_the_session_pics_directory` | `None` | `None` | Implement `AttachmentLocationTests.test_images_are_stored_under_the_session_pics_directory`. |
@@ -58,6 +118,20 @@ node --check frontend/static/app.js
 | [test_attachment_locations.py](test_attachment_locations.py#L78) | `AttachmentLocationTests.test_upload_rejects_a_session_without_a_project_directory` | `None` | `None` | Implement `AttachmentLocationTests.test_upload_rejects_a_session_without_a_project_directory`. |
 | [test_attachment_locations.py](test_attachment_locations.py#L90) | `AttachmentLocationTests.test_artifact_names_cannot_escape_their_hash_directory` | `None` | `None` | Implement `AttachmentLocationTests.test_artifact_names_cannot_escape_their_hash_directory`. |
 | [test_attachments_concurrency.py](test_attachments_concurrency.py#L27) | `ArtifactManifestConcurrencyTests.test_concurrent_uploads_keep_every_manifest_entry` | `None` | `None` | Eight parallel uploads leave eight entries and eight blobs. |
+| [test_call_ledger_replay.py](test_call_ledger_replay.py#L21) | `CallLedgerReplayTests.setUp` | `None` | `Any` | Implement `CallLedgerReplayTests.setUp`. |
+| [test_call_ledger_replay.py](test_call_ledger_replay.py#L30) | `CallLedgerReplayTests.tearDown` | `None` | `Any` | Implement `CallLedgerReplayTests.tearDown`. |
+| [test_call_ledger_replay.py](test_call_ledger_replay.py#L33) | `CallLedgerReplayTests.persisted` | `identity: Any, started: Any, agent: Any` | `Any` | Implement `CallLedgerReplayTests.persisted`. |
+| [test_call_ledger_replay.py](test_call_ledger_replay.py#L55) | `CallLedgerReplayTests.fingerprint` | `None` | `Any` | Implement `CallLedgerReplayTests.fingerprint`. |
+| [test_call_ledger_replay.py](test_call_ledger_replay.py#L59) | `CallLedgerReplayTests.test_restart_replays_identical_records_and_config_without_writes` | `None` | `Any` | Implement `CallLedgerReplayTests.test_restart_replays_identical_records_and_config_without_writes`. |
+| [test_call_ledger_replay.py](test_call_ledger_replay.py#L78) | `CallLedgerReplayTests.test_actual_live_attempt_survives_repeat_reads_then_replays_after_restart` | `None` | `Any` | Implement `CallLedgerReplayTests.test_actual_live_attempt_survives_repeat_reads_then_replays_after_restart`. |
+| [test_call_ledger_replay.py](test_call_ledger_replay.py#L90) | `CallLedgerReplayTests.test_newest_manifest_not_directory_name_selects_default` | `None` | `Any` | Implement `CallLedgerReplayTests.test_newest_manifest_not_directory_name_selects_default`. |
+| [test_call_ledger_replay.py](test_call_ledger_replay.py#L96) | `CallLedgerReplayTests.test_live_attempt_takes_precedence_and_explicit_history_does_not_replace_it` | `None` | `Any` | Implement `CallLedgerReplayTests.test_live_attempt_takes_precedence_and_explicit_history_does_not_replace_it`. |
+| [test_call_ledger_replay.py](test_call_ledger_replay.py#L105) | `CallLedgerReplayTests.test_missing_execution_is_empty_without_creating_files` | `None` | `Any` | Implement `CallLedgerReplayTests.test_missing_execution_is_empty_without_creating_files`. |
+| [test_call_ledger_replay.py](test_call_ledger_replay.py#L112) | `CallLedgerReplayTests.test_selected_attempt_without_journal_is_honest_empty` | `None` | `Any` | Implement `CallLedgerReplayTests.test_selected_attempt_without_journal_is_honest_empty`. |
+| [test_call_ledger_replay.py](test_call_ledger_replay.py#L120) | `CallLedgerReplayTests.test_agent_filter_and_window_stats_remain_intact` | `None` | `Any` | Implement `CallLedgerReplayTests.test_agent_filter_and_window_stats_remain_intact`. |
+| [test_call_ledger_replay.py](test_call_ledger_replay.py#L132) | `CallLedgerReplayTests.test_replayed_cache_observes_appended_events` | `None` | `Any` | Implement `CallLedgerReplayTests.test_replayed_cache_observes_appended_events`. |
+| [test_call_ledger_replay.py](test_call_ledger_replay.py#L138) | `CallLedgerReplayTests.test_invalid_and_cross_directory_execution_ids_are_rejected` | `None` | `Any` | Implement `CallLedgerReplayTests.test_invalid_and_cross_directory_execution_ids_are_rejected`. |
+| [test_call_ledger_replay.py](test_call_ledger_replay.py#L153) | `CallLedgerReplayTests.test_api_defaults_replays_and_honors_execution_query` | `None` | `Any` | Implement `CallLedgerReplayTests.test_api_defaults_replays_and_honors_execution_query`. |
 | [test_capability_migrations.py](test_capability_migrations.py#L21) | `CapabilityMigrationTests.test_nested_plan_is_atomic_and_derives_parent_status` | `None` | `None` | Implement `CapabilityMigrationTests.test_nested_plan_is_atomic_and_derives_parent_status`. |
 | [test_capability_migrations.py](test_capability_migrations.py#L42) | `CapabilityMigrationTests.test_flat_schema_one_plan_is_migrated_to_coordinator` | `None` | `None` | Implement `CapabilityMigrationTests.test_flat_schema_one_plan_is_migrated_to_coordinator`. |
 | [test_capability_migrations.py](test_capability_migrations.py#L48) | `CapabilityMigrationTests.test_context_edit_requires_revision_and_restore_is_forward_only` | `None` | `None` | Implement `CapabilityMigrationTests.test_context_edit_requires_revision_and_restore_is_forward_only`. |
@@ -79,21 +153,37 @@ node --check frontend/static/app.js
 | [test_codex_app_server_adapter.py](test_codex_app_server_adapter.py#L160) | `CodexAppServerAdapterTests.test_non_stdio_endpoint_is_explicitly_unavailable` | `None` | `None` | The first adapter release does not open experimental remote transports. |
 | [test_codex_app_server_adapter.py](test_codex_app_server_adapter.py#L174) | `CodexAppServerAdapterTests.test_read_context_uses_thread_read_without_resuming` | `None` | `None` | Read text items through the documented non-resuming thread endpoint. |
 | [test_codex_app_server_adapter.py](test_codex_app_server_adapter.py#L187) | `_definition` | `None` | `ExternalAgentDefinition` | Create the supported local Codex declaration shared by tests. |
-| [test_commercial_release.py](test_commercial_release.py#L15) | `_build_backend_module` | `None` | `Any` | Implement `_build_backend_module`. |
-| [test_commercial_release.py](test_commercial_release.py#L25) | `_backend_entry_module` | `None` | `Any` | Implement `_backend_entry_module`. |
-| [test_commercial_release.py](test_commercial_release.py#L35) | `test_pofp_desktop_version_is_1_0_4_and_frontend_uses_tauri_source` | `None` | `None` | Implement `test_pofp_desktop_version_is_1_0_4_and_frontend_uses_tauri_source`. |
-| [test_commercial_release.py](test_commercial_release.py#L53) | `test_installers_place_optional_gzctf_into_editable_state_tree` | `None` | `None` | Implement `test_installers_place_optional_gzctf_into_editable_state_tree`. |
-| [test_commercial_release.py](test_commercial_release.py#L58) | `test_required_protection_refuses_an_unprotected_sidecar` | `monkeypatch: Any, tmp_path: Path` | `None` | Implement `test_required_protection_refuses_an_unprotected_sidecar`. |
-| [test_commercial_release.py](test_commercial_release.py#L69) | `test_protection_command_must_create_its_declared_output` | `monkeypatch: Any, tmp_path: Path` | `None` | Implement `test_protection_command_must_create_its_declared_output`. |
-| [test_commercial_release.py](test_commercial_release.py#L89) | `test_desktop_build_encrypts_the_sidecar_and_bundles_the_guard` | `None` | `None` | Implement `test_desktop_build_encrypts_the_sidecar_and_bundles_the_guard`. |
-| [test_commercial_release.py](test_commercial_release.py#L101) | `test_desktop_sidecar_uses_nuitka_native_compilation` | `None` | `None` | Implement `test_desktop_sidecar_uses_nuitka_native_compilation`. |
-| [test_commercial_release.py](test_commercial_release.py#L114) | `test_windows_backend_encryption_script_packages_an_existing_vmprotected_exe` | `None` | `None` | Implement `test_windows_backend_encryption_script_packages_an_existing_vmprotected_exe`. |
-| [test_commercial_release.py](test_commercial_release.py#L125) | `test_portable_release_provisions_editable_gzctf_only_once` | `monkeypatch: Any, tmp_path: Path` | `None` | Implement `test_portable_release_provisions_editable_gzctf_only_once`. |
-| [test_commercial_release.py](test_commercial_release.py#L142) | `test_portable_release_requires_plugins_gzctf_resource` | `monkeypatch: Any, tmp_path: Path` | `None` | Implement `test_portable_release_requires_plugins_gzctf_resource`. |
-| [test_commercial_release.py](test_commercial_release.py#L156) | `test_portable_release_starts_without_optional_gzctf` | `monkeypatch: Any, tmp_path: Path, capsys: pytest.CaptureFixture[str]` | `None` | Implement `test_portable_release_starts_without_optional_gzctf`. |
-| [test_commercial_release.py](test_commercial_release.py#L168) | `test_compiled_sidecar_disables_development_plugin_source` | `monkeypatch: Any, tmp_path: Path` | `None` | Implement `test_compiled_sidecar_disables_development_plugin_source`. |
-| [test_commercial_release.py](test_commercial_release.py#L174) | `test_license_keyring_contains_only_non_test_production_keys` | `None` | `None` | Implement `test_license_keyring_contains_only_non_test_production_keys`. |
-| [test_commercial_release.py](test_commercial_release.py#L182) | `test_commercial_build_has_a_single_checked_release_entrypoint` | `None` | `None` | Implement `test_commercial_build_has_a_single_checked_release_entrypoint`. |
+| [test_compaction_stream.py](test_compaction_stream.py#L32) | `_NoopCompactor.fetch_stream` | `**_kwargs: object` | `Any` | Yield nothing; a real compactor call must not happen here. |
+| [test_compaction_stream.py](test_compaction_stream.py#L37) | `_collect` | `response: object` | `str` | Drain a streaming response body into one decoded string. |
+| [test_compaction_stream.py](test_compaction_stream.py#L45) | `_frames` | `response: object` | `list[dict]` | Parse a drained NDJSON body into its stage records. |
+| [test_compaction_stream.py](test_compaction_stream.py#L51) | `_summary` | `*chunks: str` | `list[str]` | Wrap scripted summary text in the envelope the compaction model emits. |
+| [test_compaction_stream.py](test_compaction_stream.py#L69) | `_StubCompactService.compact` | `session_id: str, agent_name: str, on_event: Any, on_delta: Any` | `Any` | Replay the scripted chunks through the caller's hooks. |
+| [test_compaction_stream.py](test_compaction_stream.py#L83) | `_request` | `core: object` | `SimpleNamespace` | Build the minimal request façade the route's ``_core`` lookup needs. |
+| [test_compaction_stream.py](test_compaction_stream.py#L91) | `CompactionStreamTests._run` | `service: _StubCompactService` | `list[dict]` | Implement `CompactionStreamTests._run`. |
+| [test_compaction_stream.py](test_compaction_stream.py#L99) | `CompactionStreamTests.test_streamed_chunks_survive_as_delta_frames` | `None` | `None` | Every compactor chunk reaches the wire in order. |
+| [test_compaction_stream.py](test_compaction_stream.py#L112) | `CompactionStreamTests.test_only_delta_events_become_delta_frames` | `None` | `None` | A started/success event must not masquerade as a streamed chunk. |
+| [test_compaction_stream.py](test_compaction_stream.py#L120) | `CompactionStreamTests.test_the_terminal_frame_reports_the_summary_accounting` | `None` | `None` | The done frame keeps the archive/abstract counts the card shows. |
+| [test_compaction_stream.py](test_compaction_stream.py#L131) | `CompactionStreamTests.test_a_failed_compaction_reports_the_error_frame` | `None` | `None` | A failing compaction ends with the error frame, never a done frame. |
+| [test_compaction_stream.py](test_compaction_stream.py#L158) | `_ObservingAgent.compact_context` | `control: object` | `bool` | Publish one streamed chunk to whichever hook is installed. |
+| [test_compaction_stream.py](test_compaction_stream.py#L168) | `_session` | `agent: _ObservingAgent` | `SimpleNamespace` | Build the session façade ``SessionService.compact`` reaches into. |
+| [test_compaction_stream.py](test_compaction_stream.py#L182) | `CompactionHookBorrowTests._recorder` | `seen: list[tuple[str, str, dict]]` | `Any` | Adapt the hook contract ``(event_type, message, data)`` onto a list. |
+| [test_compaction_stream.py](test_compaction_stream.py#L186) | `CompactionHookBorrowTests._compact` | `agent: _ObservingAgent, seen: list[tuple[str, str, dict]]` | `Any` | Run one explicit compaction against a stubbed coordinator factory. |
+| [test_compaction_stream.py](test_compaction_stream.py#L202) | `CompactionHookBorrowTests.test_the_hook_receives_the_streamed_chunk` | `None` | `None` | The borrowed hook sees what the compactor published. |
+| [test_compaction_stream.py](test_compaction_stream.py#L211) | `CompactionHookBorrowTests.test_the_borrowed_hook_chains_the_installed_hook` | `None` | `None` | An already-installed hook keeps receiving every event. |
+| [test_compaction_stream.py](test_compaction_stream.py#L223) | `CompactionHookBorrowTests.test_the_installed_hook_is_restored_afterwards` | `None` | `None` | A borrowed hook cannot outlive the call that asked for it. |
+| [test_compaction_stream.py](test_compaction_stream.py#L233) | `CompactionHookBorrowTests.test_a_failing_compaction_still_restores_the_installed_hook` | `None` | `None` | A raised compaction must not leave the borrowed hook attached. |
+| [test_computer_use_provider.py](test_computer_use_provider.py#L19) | `FakeBackend.screenshot` | `None` | `Any` | Implement `FakeBackend.screenshot`. |
+| [test_computer_use_provider.py](test_computer_use_provider.py#L24) | `FakeBackend.screen_size` | `None` | `Any` | Implement `FakeBackend.screen_size`. |
+| [test_computer_use_provider.py](test_computer_use_provider.py#L27) | `FakeBackend.click` | `x: Any, y: Any, button: Any` | `Any` | Implement `FakeBackend.click`. |
+| [test_computer_use_provider.py](test_computer_use_provider.py#L28) | `FakeBackend.double_click` | `x: Any, y: Any, button: Any` | `Any` | Implement `FakeBackend.double_click`. |
+| [test_computer_use_provider.py](test_computer_use_provider.py#L29) | `FakeBackend.type_text` | `text: Any` | `Any` | Implement `FakeBackend.type_text`. |
+| [test_computer_use_provider.py](test_computer_use_provider.py#L30) | `FakeBackend.press_key` | `key: Any` | `Any` | Implement `FakeBackend.press_key`. |
+| [test_computer_use_provider.py](test_computer_use_provider.py#L31) | `FakeBackend.scroll` | `dx: Any, dy: Any` | `Any` | Implement `FakeBackend.scroll`. |
+| [test_computer_use_provider.py](test_computer_use_provider.py#L35) | `ComputerUseProviderTests.setUp` | `None` | `Any` | Implement `ComputerUseProviderTests.setUp`. |
+| [test_computer_use_provider.py](test_computer_use_provider.py#L45) | `ComputerUseProviderTests.tearDown` | `None` | `Any` | Implement `ComputerUseProviderTests.tearDown`. |
+| [test_computer_use_provider.py](test_computer_use_provider.py#L48) | `ComputerUseProviderTests.test_requires_explicit_permission` | `None` | `Any` | Implement `ComputerUseProviderTests.test_requires_explicit_permission`. |
+| [test_computer_use_provider.py](test_computer_use_provider.py#L51) | `ComputerUseProviderTests.test_screenshot_is_stored_as_native_image_result` | `None` | `Any` | Implement `ComputerUseProviderTests.test_screenshot_is_stored_as_native_image_result`. |
+| [test_computer_use_provider.py](test_computer_use_provider.py#L57) | `ComputerUseProviderTests.test_actions_are_dispatched_and_coordinates_are_checked` | `None` | `Any` | Implement `ComputerUseProviderTests.test_actions_are_dispatched_and_coordinates_are_checked`. |
 | [test_connector_api.py](test_connector_api.py#L17) | `ConnectorApiSchemaTests.test_connector_routes_serialize_the_typed_view_without_secrets` | `None` | `None` | Implement `ConnectorApiSchemaTests.test_connector_routes_serialize_the_typed_view_without_secrets`. |
 | [test_console_blueprint_schema.py](test_console_blueprint_schema.py#L23) | `ConsoleBlueprintRoundTripTests.test_round_trip_preserves_every_written_field` | `None` | `None` | Implement `ConsoleBlueprintRoundTripTests.test_round_trip_preserves_every_written_field`. |
 | [test_console_blueprint_schema.py](test_console_blueprint_schema.py#L64) | `ConsoleBlueprintRoundTripTests.test_role_survives_a_real_disk_round_trip` | `None` | `None` | Implement `ConsoleBlueprintRoundTripTests.test_role_survives_a_real_disk_round_trip`. |
@@ -121,29 +211,82 @@ node --check frontend/static/app.js
 | [test_context_graph_projection.py](test_context_graph_projection.py#L80) | `ContextGraphProjectionTests.test_console_context_graph_survives_a_linear_agent` | `None` | `None` | The route that used to read ``handler.store`` now projects any handler. |
 | [test_context_graph_projection.py](test_context_graph_projection.py#L94) | `ContextGraphProjectionTests.test_graph_handler_projects_nodes_edges_and_staleness` | `None` | `None` | The graph handler maps its store without leaking embeddings. |
 | [test_context_graph_projection.py](test_context_graph_projection.py#L113) | `ContextGraphProjectionTests.test_persisted_generation_decodes_into_the_same_projection` | `None` | `None` | A role that cannot be materialised reads the committed companion. |
+| [test_context_handler_selection.py](test_context_handler_selection.py#L40) | `_StubFetcher.default_backend_config` | `None` | `LLMBackendConfig` | Report the first configured backend, as the real fetcher would. |
+| [test_context_handler_selection.py](test_context_handler_selection.py#L45) | `_backend` | `None` | `LLMBackendConfig` | Return one backend configuration for the stubbed fetcher. |
+| [test_context_handler_selection.py](test_context_handler_selection.py#L53) | `ContextHandlerSelectionTests.test_profile_defaults_to_the_registry_default` | `None` | `None` | An unconfigured profile keeps today's handler. |
+| [test_context_handler_selection.py](test_context_handler_selection.py#L60) | `ContextHandlerSelectionTests.test_profile_round_trips_a_selected_handler` | `None` | `None` | A saved choice survives a reload of the settings document. |
+| [test_context_handler_selection.py](test_context_handler_selection.py#L69) | `ContextHandlerSelectionTests.test_profile_rejects_a_non_string_handler` | `None` | `None` | The key must stay a non-empty string. |
+| [test_context_handler_selection.py](test_context_handler_selection.py#L77) | `ContextHandlerSelectionTests._build` | `**kwargs: object` | `Any` | Call ``create_agent`` with the provider client stubbed out. |
+| [test_context_handler_selection.py](test_context_handler_selection.py#L84) | `ContextHandlerSelectionTests.test_create_agent_builds_the_selected_handler` | `None` | `None` | Each registered id builds its own implementation. |
+| [test_context_handler_selection.py](test_context_handler_selection.py#L97) | `ContextHandlerSelectionTests.test_create_agent_defaults_to_the_registry_default` | `None` | `None` | Omitting the name keeps the standard persistent handler. |
+| [test_context_handler_selection.py](test_context_handler_selection.py#L103) | `ContextHandlerSelectionTests.test_explicit_handler_still_wins` | `None` | `None` | A specialised host may inject its own implementation. |
+| [test_context_handler_selection.py](test_context_handler_selection.py#L111) | `ContextHandlerSelectionTests.test_unknown_handler_name_is_rejected` | `None` | `None` | A bad profile value fails loudly when the Agent is built. |
+| [test_context_handler_selection.py](test_context_handler_selection.py#L119) | `ContextHandlerSelectionTests.test_profile_defaults_to_full_compaction` | `None` | `None` | The retention default preserves the original compaction behaviour. |
+| [test_context_handler_selection.py](test_context_handler_selection.py#L126) | `ContextHandlerSelectionTests.test_profile_round_trips_a_retention_count` | `None` | `None` | A saved retention count survives a reload of the document. |
+| [test_context_handler_selection.py](test_context_handler_selection.py#L135) | `ContextHandlerSelectionTests.test_profile_rejects_a_negative_retention_count` | `None` | `None` | The retention count is a non-negative integer. |
+| [test_context_handler_selection.py](test_context_handler_selection.py#L143) | `ContextHandlerSelectionTests.test_create_agent_forwards_the_retention_count` | `None` | `None` | The profile value reaches the composed context handler. |
+| [test_context_handler_selection.py](test_context_handler_selection.py#L159) | `ContextHandlerSelectionUiTests.test_settings_form_ships_the_handler_field` | `None` | `None` | The profile key needs a control carrying exactly this id. |
+| [test_context_handler_selection.py](test_context_handler_selection.py#L167) | `ContextHandlerSelectionUiTests.test_settings_form_ships_the_retention_field` | `None` | `None` | The retention setting needs a control carrying exactly this id. |
+| [test_context_handler_selection.py](test_context_handler_selection.py#L175) | `ContextHandlerSelectionUiTests.test_every_selectable_handler_has_a_localized_label` | `None` | `None` | A new registry entry must not ship as a raw i18n key. |
 | [test_context_package.py](test_context_package.py#L13) | `ContextPackageTests.test_package_decodes_historical_tool_record` | `None` | `None` | Decode a valid package without turning its tool call executable. |
 | [test_context_package.py](test_context_package.py#L42) | `ContextPackageTests.test_package_rejects_unknown_or_oversized_message_shape` | `None` | `None` | Reject uncontracted fields instead of forwarding arbitrary JSON. |
+| [test_context_storage_interface.py](test_context_storage_interface.py#L20) | `_payload` | `timeline: int, content: str` | `str` | Serialize one v2 active user item the way the linear handler does. |
+| [test_context_storage_interface.py](test_context_storage_interface.py#L37) | `ContextStorageInterfaceTests.test_replace_active_rewrites_active_rows_and_keeps_archive` | `None` | `None` | Replacing the active window must not touch archived rows. |
+| [test_context_storage_interface.py](test_context_storage_interface.py#L58) | `ContextStorageInterfaceTests.test_read_rows_returns_ascending_raw_pairs` | `None` | `None` | Raw rows expose timeline plus payload in ascending order. |
+| [test_context_storage_interface.py](test_context_storage_interface.py#L74) | `ContextStorageInterfaceTests.test_append_rows_moves_archived_timelines_out_of_active` | `None` | `None` | The archive invariant stays enforced inside the port. |
+| [test_context_storage_interface.py](test_context_storage_interface.py#L91) | `ContextStorageInterfaceTests.test_pointer_predicate_recognizes_only_v2_sqlite` | `None` | `None` | Format recognition lives in one place and rejects versioned pointers. |
+| [test_context_storage_interface.py](test_context_storage_interface.py#L100) | `ContextStorageInterfaceTests.test_linear_replace_active_context_renumbers_above_high_water` | `None` | `None` | The handler keeps in-memory state and durable rows consistent. |
 | [test_conversation_store.py](test_conversation_store.py#L16) | `ConversationStoreTests.test_pages_legacy_conversation_in_chronological_order` | `None` | `None` | The first page is newest but remains ordered for chat rendering. |
-| [test_ctf_knowledge_tree.py](test_ctf_knowledge_tree.py#L37) | `_tree` | `directory: str` | `CtfKnowledgeTree` | Implement `_tree`. |
-| [test_ctf_knowledge_tree.py](test_ctf_knowledge_tree.py#L46) | `CatalogTests.test_catalog_parses_title_summary_and_headings` | `None` | `None` | Implement `CatalogTests.test_catalog_parses_title_summary_and_headings`. |
-| [test_ctf_knowledge_tree.py](test_ctf_knowledge_tree.py#L59) | `CatalogTests.test_catalog_ignores_index_and_picks_up_external_edits` | `None` | `None` | Implement `CatalogTests.test_catalog_ignores_index_and_picks_up_external_edits`. |
-| [test_ctf_knowledge_tree.py](test_ctf_knowledge_tree.py#L72) | `WriteTests.test_write_updates_content_and_catalog` | `None` | `None` | Implement `WriteTests.test_write_updates_content_and_catalog`. |
-| [test_ctf_knowledge_tree.py](test_ctf_knowledge_tree.py#L85) | `WriteTests.test_write_rejects_every_invalid_target` | `None` | `None` | Implement `WriteTests.test_write_rejects_every_invalid_target`. |
-| [test_ctf_knowledge_tree.py](test_ctf_knowledge_tree.py#L99) | `WriteTests.test_index_is_not_editable` | `None` | `None` | Implement `WriteTests.test_index_is_not_editable`. |
-| [test_ctf_knowledge_tree.py](test_ctf_knowledge_tree.py#L108) | `WriteTests.test_write_drops_the_machine_bound_tlb_cache` | `None` | `None` | Implement `WriteTests.test_write_drops_the_machine_bound_tlb_cache`. |
-| [test_ctf_knowledge_tree.py](test_ctf_knowledge_tree.py#L118) | `WriteTests.test_concurrent_writes_leave_one_complete_document` | `None` | `None` | Implement `WriteTests.test_concurrent_writes_leave_one_complete_document`. |
-| [test_ctf_knowledge_tree.py](test_ctf_knowledge_tree.py#L145) | `HttpTests.test_catalog_and_edit_endpoints` | `None` | `None` | Implement `HttpTests.test_catalog_and_edit_endpoints`. |
-| [test_ctf_knowledge_tree.py](test_ctf_knowledge_tree.py#L179) | `HttpTests.test_unconfigured_root_reports_unavailable` | `None` | `None` | Implement `HttpTests.test_unconfigured_root_reports_unavailable`. |
+| [test_durable_compaction.py](test_durable_compaction.py#L27) | `Compactor.fetch_stream` | `**kwargs: Any` | `Any` | Implement `Compactor.fetch_stream`. |
+| [test_durable_compaction.py](test_durable_compaction.py#L39) | `StreamHandler.prepare_tools` | `tools: Any` | `Any` | Implement `StreamHandler.prepare_tools`. |
+| [test_durable_compaction.py](test_durable_compaction.py#L40) | `StreamHandler.create_completion` | `**kwargs: Any` | `Any` | Implement `StreamHandler.create_completion`. |
+| [test_durable_compaction.py](test_durable_compaction.py#L44) | `StreamHandler.iter_stream_text` | `raw: Any, **kwargs: Any` | `Any` | Implement `StreamHandler.iter_stream_text`. |
+| [test_durable_compaction.py](test_durable_compaction.py#L47) | `StreamHandler.normalize_usage` | `usage: Any` | `Any` | Implement `StreamHandler.normalize_usage`. |
+| [test_durable_compaction.py](test_durable_compaction.py#L48) | `StreamHandler.abort_active_request` | `None` | `Any` | Implement `StreamHandler.abort_active_request`. |
+| [test_durable_compaction.py](test_durable_compaction.py#L51) | `fetcher` | `handler: Any` | `Any` | Implement `fetcher`. |
+| [test_durable_compaction.py](test_durable_compaction.py#L60) | `DurableCompactionTests.setUp` | `None` | `Any` | Implement `DurableCompactionTests.setUp`. |
+| [test_durable_compaction.py](test_durable_compaction.py#L62) | `DurableCompactionTests.tearDown` | `None` | `Any` | Implement `DurableCompactionTests.tearDown`. |
+| [test_durable_compaction.py](test_durable_compaction.py#L63) | `DurableCompactionTests.handler` | `compactor: Any` | `Any` | Implement `DurableCompactionTests.handler`. |
+| [test_durable_compaction.py](test_durable_compaction.py#L67) | `DurableCompactionTests.history` | `handler: Any` | `Any` | Implement `DurableCompactionTests.history`. |
+| [test_durable_compaction.py](test_durable_compaction.py#L69) | `DurableCompactionTests.rows` | `table: Any` | `Any` | Implement `DurableCompactionTests.rows`. |
+| [test_durable_compaction.py](test_durable_compaction.py#L73) | `DurableCompactionTests.test_atomic_summary_archive_head_and_roundtrip` | `None` | `Any` | Implement `DurableCompactionTests.test_atomic_summary_archive_head_and_roundtrip`. |
+| [test_durable_compaction.py](test_durable_compaction.py#L90) | `DurableCompactionTests.test_two_summaries_keep_history_and_sources` | `None` | `Any` | Implement `DurableCompactionTests.test_two_summaries_keep_history_and_sources`. |
+| [test_durable_compaction.py](test_durable_compaction.py#L100) | `DurableCompactionTests.test_invalid_response_preserves_raw_and_active_context` | `None` | `Any` | Implement `DurableCompactionTests.test_invalid_response_preserves_raw_and_active_context`. |
+| [test_durable_compaction.py](test_durable_compaction.py#L108) | `DurableCompactionTests.test_network_failure_is_persisted_without_applying_summary` | `None` | `Any` | Implement `DurableCompactionTests.test_network_failure_is_persisted_without_applying_summary`. |
+| [test_durable_compaction.py](test_durable_compaction.py#L115) | `DurableCompactionTests.test_real_dispatcher_records_each_retry` | `None` | `Any` | Implement `DurableCompactionTests.test_real_dispatcher_records_each_retry`. |
+| [test_durable_compaction.py](test_durable_compaction.py#L125) | `DurableCompactionTests.test_observation_failure_does_not_send_provider_request` | `None` | `Any` | Implement `DurableCompactionTests.test_observation_failure_does_not_send_provider_request`. |
+| [test_durable_compaction.py](test_durable_compaction.py#L131) | `DurableCompactionTests.test_commit_failure_rolls_back_archive_and_current_summary` | `None` | `Any` | Implement `DurableCompactionTests.test_commit_failure_rolls_back_archive_and_current_summary`. |
+| [test_durable_compaction.py](test_durable_compaction.py#L141) | `DurableCompactionTests.test_concurrent_revision_cannot_be_overwritten` | `None` | `Any` | Implement `DurableCompactionTests.test_concurrent_revision_cannot_be_overwritten`. |
+| [test_durable_compaction.py](test_durable_compaction.py#L152) | `DurableCompactionTests.test_stale_json_does_not_roll_back_committed_database` | `None` | `Any` | Implement `DurableCompactionTests.test_stale_json_does_not_roll_back_committed_database`. |
+| [test_durable_compaction.py](test_durable_compaction.py#L162) | `DurableCompactionTests.test_first_json_publish_failure_keeps_recoverable_database` | `None` | `Any` | Implement `DurableCompactionTests.test_first_json_publish_failure_keeps_recoverable_database`. |
+| [test_durable_compaction.py](test_durable_compaction.py#L170) | `DurableCompactionTests.test_bad_identity_or_missing_database_does_not_erase_retained_memory` | `None` | `Any` | Implement `DurableCompactionTests.test_bad_identity_or_missing_database_does_not_erase_retained_memory`. |
+| [test_durable_compaction.py](test_durable_compaction.py#L178) | `DurableCompactionTests.test_graph_compaction_loads_canonical_graph_reference` | `None` | `Any` | Implement `DurableCompactionTests.test_graph_compaction_loads_canonical_graph_reference`. |
+| [test_durable_compaction.py](test_durable_compaction.py#L189) | `DurableCompactionTests.test_api_history_survives_restart_and_reads_do_not_write` | `None` | `Any` | Implement `DurableCompactionTests.test_api_history_survives_restart_and_reads_do_not_write`. |
+| [test_durable_compaction.py](test_durable_compaction.py#L206) | `DurableCompactionTests.test_dead_execution_reconciliation_is_owned_by_startup_not_readers` | `None` | `Any` | Implement `DurableCompactionTests.test_dead_execution_reconciliation_is_owned_by_startup_not_readers`. |
+| [test_durable_compaction.py](test_durable_compaction.py#L226) | `DurableCompactionTests.test_repeated_generated_and_commit_notifications_are_idempotent` | `None` | `Any` | Implement `DurableCompactionTests.test_repeated_generated_and_commit_notifications_are_idempotent`. |
+| [test_durable_compaction.py](test_durable_compaction.py#L236) | `DurableCompactionTests.test_prepare_publish_failure_does_not_leave_open_compaction` | `None` | `Any` | Implement `DurableCompactionTests.test_prepare_publish_failure_does_not_leave_open_compaction`. |
+| [test_durable_compaction.py](test_durable_compaction.py#L247) | `DurableCompactionTests.test_force_cancel_records_cancellation_without_archiving` | `None` | `Any` | Implement `DurableCompactionTests.test_force_cancel_records_cancellation_without_archiving`. |
 | [test_entry_agent_routing.py](test_entry_agent_routing.py#L14) | `_RecordingAgent.add_hook` | `hook: object` | `None` | Implement `_RecordingAgent.add_hook`. |
 | [test_entry_agent_routing.py](test_entry_agent_routing.py#L17) | `_RecordingAgent.run` | `message: object, **_kwargs: object` | `str` | Implement `_RecordingAgent.run`. |
 | [test_entry_agent_routing.py](test_entry_agent_routing.py#L23) | `EntryAgentRoutingTests.test_entry_agent_does_not_seed_unconnected_workers` | `None` | `None` | Implement `EntryAgentRoutingTests.test_entry_agent_does_not_seed_unconnected_workers`. |
 | [test_entry_agent_routing.py](test_entry_agent_routing.py#L36) | `EntryAgentRoutingTests.test_entry_agent_still_activates_connected_successors` | `None` | `None` | Implement `EntryAgentRoutingTests.test_entry_agent_still_activates_connected_successors`. |
 | [test_execution_attempt.py](test_execution_attempt.py#L19) | `ExecutionAttemptTests.test_force_stop_is_journaled_and_reaches_stopped` | `None` | `None` | A forced request is one event before the cooperative worker exits. |
 | [test_execution_attempt.py](test_execution_attempt.py#L39) | `ExecutionAttemptTests.test_checkpoint_is_retained_when_execution_reaches_terminal_state` | `None` | `None` | Terminal manifest updates preserve the last journal-committed generation. |
-| [test_execution_attempt.py](test_execution_attempt.py#L56) | `ExecutionAttemptTests.test_context_only_checkpoint_does_not_create_a_legacy_graph_file` | `None` | `None` | A non-swarm execution must not touch execution-graph storage. |
-| [test_execution_attempt.py](test_execution_attempt.py#L71) | `ExecutionAttemptTests.test_sigint_drain_force_stops_live_attempt_without_signal_handler_io` | `None` | `None` | The signal receiver only marks pending work; drain performs shutdown. |
-| [test_execution_attempt.py](test_execution_attempt.py#L85) | `ExecutionAttemptTests.test_host_shutdown_force_stops_live_attempt` | `None` | `None` | An ASGI shutdown hook can persist termination without owning SIGINT. |
-| [test_execution_attempt.py](test_execution_attempt.py#L99) | `ExecutionAttemptTests.test_sigint_announces_and_requests_force_stop_before_host_shutdown` | `None` | `None` | SIGINT requests force-stop even when a worker exits immediately. |
+| [test_execution_attempt.py](test_execution_attempt.py#L56) | `ExecutionAttemptTests.test_checkpoint_without_payload_writes_no_generation_directory` | `None` | `None` | A checkpoint with no payload must not create any generation directory. |
+| [test_execution_attempt.py](test_execution_attempt.py#L73) | `ExecutionAttemptTests.test_sigint_drain_force_stops_live_attempt_without_signal_handler_io` | `None` | `None` | The signal receiver only marks pending work; drain performs shutdown. |
+| [test_execution_attempt.py](test_execution_attempt.py#L87) | `ExecutionAttemptTests.test_host_shutdown_force_stops_live_attempt` | `None` | `None` | An ASGI shutdown hook can persist termination without owning SIGINT. |
+| [test_execution_attempt.py](test_execution_attempt.py#L101) | `ExecutionAttemptTests.test_sigint_announces_and_requests_force_stop_before_host_shutdown` | `None` | `None` | SIGINT requests force-stop even when a worker exits immediately. |
+| [test_execution_graph_target_dynamic.py](test_execution_graph_target_dynamic.py#L30) | `_CountingAgent.add_hook` | `hook: object` | `None` | Implement `_CountingAgent.add_hook`. |
+| [test_execution_graph_target_dynamic.py](test_execution_graph_target_dynamic.py#L33) | `_CountingAgent.run` | `message: object, **_kwargs: object` | `str` | Implement `_CountingAgent.run`. |
+| [test_execution_graph_target_dynamic.py](test_execution_graph_target_dynamic.py#L46) | `_StopControl.should_stop` | `agent_id: str` | `bool` | Implement `_StopControl.should_stop`. |
+| [test_execution_graph_target_dynamic.py](test_execution_graph_target_dynamic.py#L49) | `_StopControl.drain_steers` | `None` | `list[str]` | Implement `_StopControl.drain_steers`. |
+| [test_execution_graph_target_dynamic.py](test_execution_graph_target_dynamic.py#L56) | `TargetTurnDynamicDispatchTests.test_target_turn_runs_dispatched_worker` | `None` | `None` | Implement `TargetTurnDynamicDispatchTests.test_target_turn_runs_dispatched_worker`. |
+| [test_execution_graph_target_dynamic.py](test_execution_graph_target_dynamic.py#L81) | `TargetTurnDynamicDispatchTests.test_target_turn_runs_revived_worker` | `None` | `None` | Implement `TargetTurnDynamicDispatchTests.test_target_turn_runs_revived_worker`. |
+| [test_execution_graph_target_dynamic.py](test_execution_graph_target_dynamic.py#L115) | `TargetTurnDynamicDispatchTests.test_target_turn_drops_unschedulable_dynamic_entry` | `None` | `None` | An undrainable queue entry must not become a busy-spin loop. |
+| [test_execution_graph_target_dynamic.py](test_execution_graph_target_dynamic.py#L130) | `TargetTurnDynamicDispatchTests.test_target_turn_does_not_run_worker_after_stop` | `None` | `None` | Implement `TargetTurnDynamicDispatchTests.test_target_turn_does_not_run_worker_after_stop`. |
+| [test_execution_graph_target_dynamic.py](test_execution_graph_target_dynamic.py#L156) | `TargetTurnDynamicDispatchTests.test_target_turn_still_skips_connected_successors` | `None` | `None` | Implement `TargetTurnDynamicDispatchTests.test_target_turn_still_skips_connected_successors`. |
+| [test_execution_graph_target_dynamic.py](test_execution_graph_target_dynamic.py#L169) | `TargetTurnDynamicDispatchTests.test_entry_agent_turn_keeps_dynamic_dispatch` | `None` | `None` | The non-target dynamic path must stay intact after the refactor. |
+| [test_execution_graph_target_dynamic.py](test_execution_graph_target_dynamic.py#L191) | `TargetTurnDynamicDispatchTests.test_target_turn_returns_while_stop_arrives_from_other_thread` | `None` | `None` | A stop raised from another thread must not leave the turn spinning. |
 | [test_execution_service.py](test_execution_service.py#L33) | `_FailingSwarm.add_hook` | `hook: object` | `None` | Retain a hook supplied by the execution service. |
 | [test_execution_service.py](test_execution_service.py#L44) | `_FailingSwarm.remove_hook` | `hook: object` | `bool` | Remove one retained hook. |
 | [test_execution_service.py](test_execution_service.py#L58) | `_FailingSwarm.view_snapshot` | `None` | `SwarmViewSnapshot` | Return an empty live graph for failure-path snapshots. |
@@ -188,30 +331,6 @@ node --check frontend/static/app.js
 | [test_external_agent_hub_read_only_adapters.py](test_external_agent_hub_read_only_adapters.py#L111) | `ReadOnlyExternalAgentAdapterTests.test_session_discovery_propagates_safe_transport_errors` | `None` | `None` | A failed discovery is not misreported as a successful empty listing. |
 | [test_external_agent_hub_read_only_adapters.py](test_external_agent_hub_read_only_adapters.py#L123) | `ReadOnlyExternalAgentAdapterTests.test_vendor_capabilities_are_declared_without_facade_network_calls` | `None` | `None` | Capability discovery remains deterministic and does not invoke transport. |
 | [test_file_service_concurrency.py](test_file_service_concurrency.py#L14) | `FileServiceConcurrencyTests.test_concurrent_appends_preserve_both_writes` | `None` | `None` | Implement `FileServiceConcurrencyTests.test_concurrent_appends_preserve_both_writes`. |
-| [test_frontend_routing.py](test_frontend_routing.py#L9) | `test_browser_build_uses_origin_rooted_assets_for_session_deep_links` | `None` | `None` | Refreshing `/sessions/<id>/chat` must still load the JS entry point. |
-| [test_frontend_routing.py](test_frontend_routing.py#L19) | `test_replayed_terminal_sse_events_are_reconciled_with_run_status` | `None` | `None` | An old error event must not turn a restarted run back into idle. |
-| [test_frontend_routing.py](test_frontend_routing.py#L30) | `test_chat_restores_an_accepted_draft_only_after_a_confirmed_runtime_error` | `None` | `None` | Implement `test_chat_restores_an_accepted_draft_only_after_a_confirmed_runtime_error`. |
-| [test_gzctf_plugin.py](test_gzctf_plugin.py#L27) | `GzctfPluginBase.setUp` | `None` | `Any` | Implement `GzctfPluginBase.setUp`. |
-| [test_gzctf_plugin.py](test_gzctf_plugin.py#L32) | `GzctfPluginBase.tearDown` | `None` | `Any` | Implement `GzctfPluginBase.tearDown`. |
-| [test_gzctf_plugin.py](test_gzctf_plugin.py#L35) | `GzctfPluginBase._plugin` | `settings: Any` | `Any` | Implement `GzctfPluginBase._plugin`. |
-| [test_gzctf_plugin.py](test_gzctf_plugin.py#L61) | `SettingsFallbackTests.test_base_url_param_omitted_falls_back_to_settings` | `None` | `Any` | Implement `SettingsFallbackTests.test_base_url_param_omitted_falls_back_to_settings`. |
-| [test_gzctf_plugin.py](test_gzctf_plugin.py#L74) | `SettingsFallbackTests.test_explicit_param_beats_settings` | `None` | `Any` | Implement `SettingsFallbackTests.test_explicit_param_beats_settings`. |
-| [test_gzctf_plugin.py](test_gzctf_plugin.py#L85) | `SettingsFallbackTests.test_game_url_key_also_falls_back` | `None` | `Any` | Implement `SettingsFallbackTests.test_game_url_key_also_falls_back`. |
-| [test_gzctf_plugin.py](test_gzctf_plugin.py#L92) | `SettingsFallbackTests.test_username_falls_back_to_settings` | `None` | `Any` | Implement `SettingsFallbackTests.test_username_falls_back_to_settings`. |
-| [test_gzctf_plugin.py](test_gzctf_plugin.py#L96) | `SettingsFallbackTests.test_base_url_removed_from_required_across_schemas` | `None` | `Any` | Implement `SettingsFallbackTests.test_base_url_removed_from_required_across_schemas`. |
-| [test_gzctf_plugin.py](test_gzctf_plugin.py#L124) | `DownloadTests._run_download` | `plugin: Any, session: Any, **kwargs: Any` | `Any` | Implement `DownloadTests._run_download`. |
-| [test_gzctf_plugin.py](test_gzctf_plugin.py#L130) | `DownloadTests.test_download_writes_into_state_dir_with_cookie_session` | `None` | `Any` | Implement `DownloadTests.test_download_writes_into_state_dir_with_cookie_session`. |
-| [test_gzctf_plugin.py](test_gzctf_plugin.py#L148) | `DownloadTests.test_download_base_url_from_settings` | `None` | `Any` | Implement `DownloadTests.test_download_base_url_from_settings`. |
-| [test_gzctf_plugin.py](test_gzctf_plugin.py#L158) | `DownloadTests.test_download_accepts_absolute_url` | `None` | `Any` | Implement `DownloadTests.test_download_accepts_absolute_url`. |
-| [test_gzctf_plugin.py](test_gzctf_plugin.py#L173) | `DownloadTests.test_download_rejects_parent_traversal` | `None` | `Any` | Implement `DownloadTests.test_download_rejects_parent_traversal`. |
-| [test_gzctf_plugin.py](test_gzctf_plugin.py#L187) | `DownloadTests.test_download_rejects_subdirectory_dest` | `None` | `Any` | Implement `DownloadTests.test_download_rejects_subdirectory_dest`. |
-| [test_gzctf_plugin.py](test_gzctf_plugin.py#L199) | `DownloadTests.test_download_rejects_absolute_dest` | `None` | `Any` | Implement `DownloadTests.test_download_rejects_absolute_dest`. |
-| [test_gzctf_plugin.py](test_gzctf_plugin.py#L211) | `DownloadTests.test_download_raises_on_http_error` | `None` | `Any` | Implement `DownloadTests.test_download_raises_on_http_error`. |
-| [test_gzctf_plugin.py](test_gzctf_plugin.py#L224) | `StartInstanceTests._run_start` | `plugin: Any, session: Any, **kwargs: Any` | `Any` | Implement `StartInstanceTests._run_start`. |
-| [test_gzctf_plugin.py](test_gzctf_plugin.py#L228) | `StartInstanceTests.test_instance_uses_game_level_container_endpoint` | `None` | `Any` | Implement `StartInstanceTests.test_instance_uses_game_level_container_endpoint`. |
-| [test_gzctf_plugin.py](test_gzctf_plugin.py#L257) | `StartInstanceTests.test_instance_succeeds_via_container_endpoint` | `None` | `Any` | Implement `StartInstanceTests.test_instance_succeeds_via_container_endpoint`. |
-| [test_gzctf_plugin.py](test_gzctf_plugin.py#L274) | `StartInstanceTests.test_instance_raises_when_container_endpoint_missing` | `None` | `Any` | Implement `StartInstanceTests.test_instance_raises_when_container_endpoint_missing`. |
-| [test_gzctf_plugin.py](test_gzctf_plugin.py#L293) | `ManifestTests.test_manifest_declares_download_scope_and_settings` | `None` | `Any` | Implement `ManifestTests.test_manifest_declares_download_scope_and_settings`. |
 | [test_image_attachments.py](test_image_attachments.py#L20) | `image_bytes` | `fmt: Any, size: Any` | `Any` | Implement `image_bytes`. |
 | [test_image_attachments.py](test_image_attachments.py#L27) | `ImageAttachmentStoreTests.setUp` | `None` | `Any` | Implement `ImageAttachmentStoreTests.setUp`. |
 | [test_image_attachments.py](test_image_attachments.py#L30) | `ImageAttachmentStoreTests.tearDown` | `None` | `Any` | Implement `ImageAttachmentStoreTests.tearDown`. |
@@ -246,11 +365,13 @@ node --check frontend/static/app.js
 | [test_json_schema_codec.py](test_json_schema_codec.py#L140) | `CodecRejectionTests.test_non_json_passthrough_value_is_rejected_on_write` | `None` | `None` | Implement `CodecRejectionTests.test_non_json_passthrough_value_is_rejected_on_write`. |
 | [test_json_schema_codec.py](test_json_schema_codec.py#L149) | `CodecRejectionTests.test_any_annotation_is_rejected` | `None` | `None` | Implement `CodecRejectionTests.test_any_annotation_is_rejected`. |
 | [test_json_schema_codec.py](test_json_schema_codec.py#L159) | `CodecRejectionTests.test_init_false_field_is_rejected` | `None` | `None` | Implement `CodecRejectionTests.test_init_false_field_is_rejected`. |
-| [test_knowledge_injection.py](test_knowledge_injection.py#L13) | `first_leaf` | `None` | `str` | Implement `first_leaf`. |
-| [test_knowledge_injection.py](test_knowledge_injection.py#L24) | `KnowledgeInjectionTests.test_pins_round_trip_per_agent` | `None` | `None` | Implement `KnowledgeInjectionTests.test_pins_round_trip_per_agent`. |
-| [test_knowledge_injection.py](test_knowledge_injection.py#L35) | `KnowledgeInjectionTests.test_add_and_remove_compose_the_full_list` | `None` | `None` | Implement `KnowledgeInjectionTests.test_add_and_remove_compose_the_full_list`. |
-| [test_knowledge_injection.py](test_knowledge_injection.py#L45) | `KnowledgeInjectionTests.test_unknown_or_escaping_paths_are_rejected` | `None` | `None` | Implement `KnowledgeInjectionTests.test_unknown_or_escaping_paths_are_rejected`. |
-| [test_knowledge_injection.py](test_knowledge_injection.py#L53) | `KnowledgeInjectionTests.test_blank_agent_scope_is_rejected` | `None` | `None` | Implement `KnowledgeInjectionTests.test_blank_agent_scope_is_rejected`. |
+| [test_knowledge_injection.py](test_knowledge_injection.py#L28) | `_Corpus.directions` | `None` | `dict[str, int]` | Implement `_Corpus.directions`. |
+| [test_knowledge_injection.py](test_knowledge_injection.py#L31) | `_Corpus.read` | `path: str` | `_Document` | Implement `_Corpus.read`. |
+| [test_knowledge_injection.py](test_knowledge_injection.py#L43) | `KnowledgeInjectionTests.test_pins_round_trip_per_agent` | `None` | `None` | Implement `KnowledgeInjectionTests.test_pins_round_trip_per_agent`. |
+| [test_knowledge_injection.py](test_knowledge_injection.py#L53) | `KnowledgeInjectionTests.test_add_and_remove_compose_the_full_list` | `None` | `None` | Implement `KnowledgeInjectionTests.test_add_and_remove_compose_the_full_list`. |
+| [test_knowledge_injection.py](test_knowledge_injection.py#L62) | `KnowledgeInjectionTests.test_unknown_or_escaping_paths_are_rejected` | `None` | `None` | Implement `KnowledgeInjectionTests.test_unknown_or_escaping_paths_are_rejected`. |
+| [test_knowledge_injection.py](test_knowledge_injection.py#L70) | `KnowledgeInjectionTests.test_blank_agent_scope_is_rejected` | `None` | `None` | Implement `KnowledgeInjectionTests.test_blank_agent_scope_is_rejected`. |
+| [test_knowledge_injection.py](test_knowledge_injection.py#L76) | `KnowledgeInjectionTests.test_pins_require_a_bound_corpus` | `None` | `None` | Implement `KnowledgeInjectionTests.test_pins_require_a_bound_corpus`. |
 | [test_knowledge_tools.py](test_knowledge_tools.py#L16) | `KnowledgeStoreTests.test_upsert_search_read_delete_are_session_local` | `None` | `None` | Implement `KnowledgeStoreTests.test_upsert_search_read_delete_are_session_local`. |
 | [test_knowledge_tools.py](test_knowledge_tools.py#L31) | `KnowledgeStoreTests.test_registry_requires_explicit_knowledge_grants` | `None` | `None` | Implement `KnowledgeStoreTests.test_registry_requires_explicit_knowledge_grants`. |
 | [test_lifecycle_event_stream.py](test_lifecycle_event_stream.py#L38) | `_StubService.ephemeral_cursor` | `_session_id: str` | `int` | Expose a pending backlog instead of the new-subscriber skip. |
@@ -284,6 +405,20 @@ node --check frontend/static/app.js
 | [test_message_usage_metadata.py](test_message_usage_metadata.py#L94) | `MessageUsageMetadataTests.test_graph_handler_forwards_usage_metadata_to_its_linear_store` | `None` | `None` | The default graph wrapper must not discard message observability. |
 | [test_message_usage_metadata.py](test_message_usage_metadata.py#L111) | `MessageUsageMetadataTests.test_chat_projection_keeps_metadata_across_restart_and_page` | `None` | `None` | History API returns per-message data after Session reconstruction. |
 | [test_message_usage_metadata.py](test_message_usage_metadata.py#L146) | `MessageUsageMetadataTests.test_usage_projection_includes_each_agent_not_only_session_total` | `None` | `None` | Usage inspector can distinguish a cache hit made by each Agent. |
+| [test_model_discovery.py](test_model_discovery.py#L19) | `ModelDiscoveryTests.test_endpoints` | `None` | `Any` | Implement `ModelDiscoveryTests.test_endpoints`. |
+| [test_model_discovery.py](test_model_discovery.py#L31) | `ModelDiscoveryTests.test_pagination_names_and_auth` | `build: Any` | `Any` | Implement `ModelDiscoveryTests.test_pagination_names_and_auth`. |
+| [test_model_discovery.py](test_model_discovery.py#L46) | `ModelDiscoveryTests.test_openai_auth_and_empty_list` | `build: Any` | `Any` | Implement `ModelDiscoveryTests.test_openai_auth_and_empty_list`. |
+| [test_model_discovery.py](test_model_discovery.py#L53) | `ModelDiscoveryTests.test_deepseek_discovery_uses_bearer_despite_messages_protocol` | `build: Any` | `Any` | Implement `ModelDiscoveryTests.test_deepseek_discovery_uses_bearer_despite_messages_protocol`. |
+| [test_model_discovery.py](test_model_discovery.py#L62) | `ModelDiscoveryTests.test_invalid_results` | `build: Any` | `Any` | Implement `ModelDiscoveryTests.test_invalid_results`. |
+| [test_model_discovery.py](test_model_discovery.py#L70) | `ModelDiscoveryTests.test_safe_http_errors_and_timeout` | `build: Any` | `Any` | Implement `ModelDiscoveryTests.test_safe_http_errors_and_timeout`. |
+| [test_model_discovery.py](test_model_discovery.py#L84) | `DiscoveryApiTests.setUp` | `None` | `Any` | Implement `DiscoveryApiTests.setUp`. |
+| [test_model_discovery.py](test_model_discovery.py#L95) | `DiscoveryApiTests.tearDown` | `None` | `Any` | Implement `DiscoveryApiTests.tearDown`. |
+| [test_model_discovery.py](test_model_discovery.py#L100) | `DiscoveryApiTests.test_saved_key_and_no_mutation` | `discovery: Any` | `Any` | Implement `DiscoveryApiTests.test_saved_key_and_no_mutation`. |
+| [test_model_discovery.py](test_model_discovery.py#L110) | `DiscoveryApiTests.test_changed_target_requires_explicit_key` | `discovery: Any` | `Any` | Implement `DiscoveryApiTests.test_changed_target_requires_explicit_key`. |
+| [test_model_discovery.py](test_model_discovery.py#L119) | `DiscoveryApiTests.test_discovery_override_origin` | `discovery: Any` | `Any` | Implement `DiscoveryApiTests.test_discovery_override_origin`. |
+| [test_model_discovery.py](test_model_discovery.py#L126) | `DiscoveryApiTests.test_draft_error` | `discovery: Any` | `Any` | Implement `DiscoveryApiTests.test_draft_error`. |
+| [test_model_discovery.py](test_model_discovery.py#L132) | `DiscoveryApiTests.test_connection_probe_uses_draft_and_keeps_binding` | `fetch: Any` | `Any` | Implement `DiscoveryApiTests.test_connection_probe_uses_draft_and_keeps_binding`. |
+| [test_model_discovery.py](test_model_discovery.py#L144) | `DiscoveryApiTests.test_connection_probe_does_not_expose_upstream_error` | `fetch: Any` | `Any` | Implement `DiscoveryApiTests.test_connection_probe_does_not_expose_upstream_error`. |
 | [test_module_context_registration.py](test_module_context_registration.py#L42) | `_Source.source_id` | `None` | `str` | Implement `_Source.source_id`. |
 | [test_module_context_registration.py](test_module_context_registration.py#L45) | `_Source.build_blocks` | `snapshot: ContextSnapshot` | `tuple[ContextBlock, ...]` | Implement `_Source.build_blocks`. |
 | [test_module_context_registration.py](test_module_context_registration.py#L55) | `_Factory.build` | `request: ContextProviderRequest` | `tuple[_Source, ...]` | Implement `_Factory.build`. |
@@ -308,14 +443,14 @@ node --check frontend/static/app.js
 | [test_native_vision_payload.py](test_native_vision_payload.py#L111) | `NativeVisionPayloadTests.test_anthropic_wire_carries_durable_bytes` | `None` | `None` | Anthropic receives a native base64 image source block. |
 | [test_native_vision_payload.py](test_native_vision_payload.py#L131) | `NativeVisionPayloadTests.test_request_snapshot_stays_byte_free` | `None` | `None` | The prepared request snapshot keeps references and never bytes. |
 | [test_native_vision_payload.py](test_native_vision_payload.py#L149) | `NativeVisionPayloadTests.test_text_only_turn_never_resolves_bytes` | `None` | `None` | A text-only turn keeps a plain string content and calls no resolver. |
-| [test_notes_concurrency.py](test_notes_concurrency.py#L14) | `NoteConcurrencyTests.test_concurrent_updates_of_different_fields_keep_both` | `None` | `None` | Implement `NoteConcurrencyTests.test_concurrent_updates_of_different_fields_keep_both`. |
-| [test_notes_concurrency.py](test_notes_concurrency.py#L50) | `NoteConcurrencyTests.test_revision_guard_lets_exactly_one_writer_win` | `None` | `None` | Implement `NoteConcurrencyTests.test_revision_guard_lets_exactly_one_writer_win`. |
-| [test_notes_concurrency.py](test_notes_concurrency.py#L86) | `NoteConcurrencyTests.test_delete_is_not_undone_by_a_concurrent_update` | `None` | `None` | Implement `NoteConcurrencyTests.test_delete_is_not_undone_by_a_concurrent_update`. |
-| [test_notes_concurrency.py](test_notes_concurrency.py#L116) | `NoteConcurrencyTests.test_rejected_validation_leaves_the_row_untouched` | `None` | `None` | Implement `NoteConcurrencyTests.test_rejected_validation_leaves_the_row_untouched`. |
-| [test_notes_concurrency.py](test_notes_concurrency.py#L128) | `NoteConcurrencyTests.test_contended_writers_apply_every_update_once` | `None` | `None` | Implement `NoteConcurrencyTests.test_contended_writers_apply_every_update_once`. |
-| [test_paged_context_storage.py](test_paged_context_storage.py#L23) | `PagedContextStorageTests.test_save_load_and_page_without_full_context` | `None` | `None` | Store 205 entries then restore and page the newest 200 entries. |
-| [test_paged_context_storage.py](test_paged_context_storage.py#L51) | `PagedContextStorageTests.test_history_page_includes_compacted_archive_but_agent_load_does_not` | `None` | `None` | Archived rounds remain pageable without becoming active context. |
-| [test_paged_context_storage.py](test_paged_context_storage.py#L82) | `PagedContextStorageTests.test_archive_page_is_bounded_and_uses_timeline_cursor` | `None` | `None` | Page archive-only rows by cursor without reading the active table. |
+| [test_notes_concurrency.py](test_notes_concurrency.py#L14) | `NoteConcurrencyTests.test_pins_are_isolated_per_agent_and_scope` | `None` | `None` | Implement `NoteConcurrencyTests.test_pins_are_isolated_per_agent_and_scope`. |
+| [test_notes_concurrency.py](test_notes_concurrency.py#L35) | `NoteConcurrencyTests.test_concurrent_updates_of_different_fields_keep_both` | `None` | `None` | Implement `NoteConcurrencyTests.test_concurrent_updates_of_different_fields_keep_both`. |
+| [test_notes_concurrency.py](test_notes_concurrency.py#L71) | `NoteConcurrencyTests.test_revision_guard_lets_exactly_one_writer_win` | `None` | `None` | Implement `NoteConcurrencyTests.test_revision_guard_lets_exactly_one_writer_win`. |
+| [test_notes_concurrency.py](test_notes_concurrency.py#L107) | `NoteConcurrencyTests.test_delete_is_not_undone_by_a_concurrent_update` | `None` | `None` | Implement `NoteConcurrencyTests.test_delete_is_not_undone_by_a_concurrent_update`. |
+| [test_notes_concurrency.py](test_notes_concurrency.py#L137) | `NoteConcurrencyTests.test_rejected_validation_leaves_the_row_untouched` | `None` | `None` | Implement `NoteConcurrencyTests.test_rejected_validation_leaves_the_row_untouched`. |
+| [test_notes_concurrency.py](test_notes_concurrency.py#L149) | `NoteConcurrencyTests.test_contended_writers_apply_every_update_once` | `None` | `None` | Implement `NoteConcurrencyTests.test_contended_writers_apply_every_update_once`. |
+| [test_paged_context_storage.py](test_paged_context_storage.py#L20) | `PagedContextStorageTests.test_save_load_and_page_without_full_context` | `None` | `None` | Restore all active entries for model continuity, but page at most 200. |
+| [test_paged_context_storage.py](test_paged_context_storage.py#L48) | `PagedContextStorageTests.test_history_page_includes_compacted_archive_but_agent_load_does_not` | `None` | `None` | Archived rounds remain pageable without becoming active context. |
 | [test_persistence_symmetry.py](test_persistence_symmetry.py#L49) | `_documents` | `None` | `list[tuple[type, object]]` | Return one maximal fixture per persisted document. |
 | [test_persistence_symmetry.py](test_persistence_symmetry.py#L121) | `DocumentSchemaTests.test_every_document_is_its_own_schema` | `None` | `None` | Encoded keys are exactly the dataclass fields, in both directions. |
 | [test_persistence_symmetry.py](test_persistence_symmetry.py#L132) | `DocumentSchemaTests.test_a_field_the_reader_does_not_know_is_rejected` | `None` | `None` | Implement `DocumentSchemaTests.test_a_field_the_reader_does_not_know_is_rejected`. |
@@ -326,24 +461,20 @@ node --check frontend/static/app.js
 | [test_persistence_symmetry.py](test_persistence_symmetry.py#L207) | `StoreRoundTripTests.test_knowledge_document_round_trips_through_disk` | `None` | `None` | Implement `StoreRoundTripTests.test_knowledge_document_round_trips_through_disk`. |
 | [test_persistence_symmetry.py](test_persistence_symmetry.py#L219) | `StoreRoundTripTests.test_session_preference_round_trips_through_disk` | `None` | `None` | Implement `StoreRoundTripTests.test_session_preference_round_trips_through_disk`. |
 | [test_persistence_symmetry.py](test_persistence_symmetry.py#L230) | `StoreRoundTripTests.test_console_blueprint_round_trips_through_disk` | `None` | `None` | Implement `StoreRoundTripTests.test_console_blueprint_round_trips_through_disk`. |
-| [test_plugin_manager.py](test_plugin_manager.py#L20) | `PluginManagerTests.test_compiled_sidecar_plugin_root_override_is_used` | `None` | `None` | Packaged sidecars discover plugins from their extracted data root. |
-| [test_plugin_manager.py](test_plugin_manager.py#L28) | `PluginManagerTests.test_release_sidecar_does_not_scan_repository_plugins` | `None` | `None` | Implement `PluginManagerTests.test_release_sidecar_does_not_scan_repository_plugins`. |
-| [test_plugin_manager.py](test_plugin_manager.py#L32) | `PluginManagerTests.test_stale_onefile_path_is_rebound_to_current_bundle` | `None` | `None` | A registry from an earlier onefile extraction remains loadable. |
-| [test_plugin_manager.py](test_plugin_manager.py#L55) | `PluginManagerTests.test_portable_managed_root_contains_all_plugin_state` | `None` | `None` | Portable packages, registry, and runtime data share one state tree. |
-| [test_plugin_manager.py](test_plugin_manager.py#L66) | `PluginManagerTests.test_theme_pack_registers_settings_and_serves_only_whitelisted_css` | `None` | `None` | A theme pack exposes multiple skins without executable entry code. |
-| [test_plugin_manager.py](test_plugin_manager.py#L104) | `PluginManagerTests.test_tool_plugin_registers_only_namespaced_provider_after_explicit_load` | `None` | `None` | A tool plugin executes only at load and publishes host namespaced tools. |
-| [test_plugin_manager.py](test_plugin_manager.py#L138) | `PluginManagerTests.test_settings_schema_exposes_user_parameters_to_runtime` | `None` | `None` | Persist declared user parameters and expose them through runtime access. |
-| [test_plugin_manager.py](test_plugin_manager.py#L172) | `PluginManagerTests.test_declarative_panel_validates_inputs_and_invokes_registered_action` | `None` | `None` | Render-safe panel declarations dispatch only matching plugin actions. |
-| [test_plugin_manager.py](test_plugin_manager.py#L208) | `PluginManagerTests.test_sensitive_panel_field_is_transient_and_settings_remain_secret_free` | `None` | `None` | Allow a password panel field without permitting persisted secrets. |
-| [test_plugin_manager.py](test_plugin_manager.py#L241) | `PluginManagerTests.test_gzctf_migration_loads_provider_and_sensitive_login_panel` | `None` | `None` | Load the migrated bundled GZCTF plugin through the v1 runtime. |
-| [test_plugin_manager.py](test_plugin_manager.py#L258) | `PluginManagerTests.test_development_packages_are_discovered_and_can_be_loaded` | `None` | `None` | Repository-style development packages remain inert until enabled. |
-| [test_plugin_manager.py](test_plugin_manager.py#L288) | `PluginManagerTests.test_repository_plugin_manifests_match_current_contract` | `None` | `None` | Every bundled source plugin is valid and POFP tools can publish. |
-| [test_plugin_manager.py](test_plugin_manager.py#L309) | `_json` | `path: Path, value: object` | `None` | Write a test fixture manifest. |
-| [test_react_run_state_sync.py](test_react_run_state_sync.py#L9) | `test_quick_run_projects_running_before_chat_navigation` | `None` | `None` | Implement `test_quick_run_projects_running_before_chat_navigation`. |
-| [test_react_run_state_sync.py](test_react_run_state_sync.py#L17) | `test_session_registry_refresh_uses_generation_guard` | `None` | `None` | Implement `test_session_registry_refresh_uses_generation_guard`. |
-| [test_react_run_state_sync.py](test_react_run_state_sync.py#L25) | `test_chat_hydrates_authoritative_run_status_and_self_heals_conflict` | `None` | `None` | Implement `test_chat_hydrates_authoritative_run_status_and_self_heals_conflict`. |
-| [test_react_run_state_sync.py](test_react_run_state_sync.py#L39) | `test_quick_run_exposes_message_tool_permissions` | `None` | `None` | The workbench sends its selected policy with every newly launched message. |
-| [test_react_run_state_sync.py](test_react_run_state_sync.py#L46) | `test_backend_opens_admission_gate_after_terminal_commit` | `None` | `None` | The terminal journal + manifest commit precedes the admission gate. |
+| [test_plugin_manager.py](test_plugin_manager.py#L21) | `PluginManagerTests.test_compiled_sidecar_plugin_root_override_is_used` | `None` | `None` | Packaged sidecars discover plugins from their extracted data root. |
+| [test_plugin_manager.py](test_plugin_manager.py#L29) | `PluginManagerTests.test_release_sidecar_does_not_scan_repository_plugins` | `None` | `None` | Implement `PluginManagerTests.test_release_sidecar_does_not_scan_repository_plugins`. |
+| [test_plugin_manager.py](test_plugin_manager.py#L33) | `PluginManagerTests.test_stale_onefile_path_is_rebound_to_current_bundle` | `None` | `None` | A registry from an earlier onefile extraction remains loadable. |
+| [test_plugin_manager.py](test_plugin_manager.py#L56) | `PluginManagerTests.test_portable_managed_root_contains_all_plugin_state` | `None` | `None` | Portable packages, registry, and runtime data share one state tree. |
+| [test_plugin_manager.py](test_plugin_manager.py#L67) | `PluginManagerTests.test_theme_pack_registers_settings_and_serves_only_whitelisted_css` | `None` | `None` | A theme pack exposes multiple skins without executable entry code. |
+| [test_plugin_manager.py](test_plugin_manager.py#L105) | `PluginManagerTests.test_tool_plugin_registers_only_namespaced_provider_after_explicit_load` | `None` | `None` | A tool plugin executes only at load and publishes host namespaced tools. |
+| [test_plugin_manager.py](test_plugin_manager.py#L139) | `PluginManagerTests.test_plugin_tools_obey_the_session_policy` | `None` | `None` | Revoking a plugin category must remove its Tools from the Agent. |
+| [test_plugin_manager.py](test_plugin_manager.py#L181) | `PluginManagerTests.test_settings_schema_exposes_user_parameters_to_runtime` | `None` | `None` | Persist declared user parameters and expose them through runtime access. |
+| [test_plugin_manager.py](test_plugin_manager.py#L215) | `PluginManagerTests.test_declarative_panel_validates_inputs_and_invokes_registered_action` | `None` | `None` | Render-safe panel declarations dispatch only matching plugin actions. |
+| [test_plugin_manager.py](test_plugin_manager.py#L251) | `PluginManagerTests.test_sensitive_panel_field_is_transient_and_settings_remain_secret_free` | `None` | `None` | Allow a password panel field without permitting persisted secrets. |
+| [test_plugin_manager.py](test_plugin_manager.py#L284) | `PluginManagerTests.test_gzctf_migration_loads_provider_and_sensitive_login_panel` | `None` | `None` | Load the migrated bundled GZCTF plugin through the v1 runtime. |
+| [test_plugin_manager.py](test_plugin_manager.py#L304) | `PluginManagerTests.test_development_packages_are_discovered_and_can_be_loaded` | `None` | `None` | Repository-style development packages remain inert until enabled. |
+| [test_plugin_manager.py](test_plugin_manager.py#L334) | `PluginManagerTests.test_repository_plugin_manifests_match_current_contract` | `None` | `None` | Every bundled source plugin is valid and POFP tools can publish. |
+| [test_plugin_manager.py](test_plugin_manager.py#L355) | `_json` | `path: Path, value: object` | `None` | Write a test fixture manifest. |
 | [test_run_graph_projection.py](test_run_graph_projection.py#L20) | `RunGraphProjectionTests.test_projects_checkpoint_and_journal_into_normalized_states` | `None` | `None` | Implement `RunGraphProjectionTests.test_projects_checkpoint_and_journal_into_normalized_states`. |
 | [test_run_graph_projection.py](test_run_graph_projection.py#L55) | `RunGraphProjectionTests.test_live_snapshot_overlays_latest_attempt_without_changing_history_source` | `None` | `None` | Implement `RunGraphProjectionTests.test_live_snapshot_overlays_latest_attempt_without_changing_history_source`. |
 | [test_run_graph_projection.py](test_run_graph_projection.py#L78) | `RunGraphProjectionTests.test_recovery_requires_verified_run_graph_checkpoint` | `None` | `None` | Implement `RunGraphProjectionTests.test_recovery_requires_verified_run_graph_checkpoint`. |
@@ -358,11 +489,24 @@ node --check frontend/static/app.js
 | [test_run_stop_routes.py](test_run_stop_routes.py#L31) | `_BlockingSwarm.add_hook` | `hook: object` | `None` | Retain the attempt journal hook supplied by the service. |
 | [test_run_stop_routes.py](test_run_stop_routes.py#L35) | `_BlockingSwarm.remove_hook` | `hook: object` | `bool` | Remove one retained hook, reporting whether it was registered. |
 | [test_run_stop_routes.py](test_run_stop_routes.py#L42) | `_BlockingSwarm.view_snapshot` | `None` | `dict[str, object]` | Return a minimal live topology so control resolves a target Agent. |
-| [test_run_stop_routes.py](test_run_stop_routes.py#L46) | `_BlockingSwarm.run` | `_message: object, control: object` | `dict[str, object]` | Signal entry and block until the test releases the attempt. |
+| [test_run_stop_routes.py](test_run_stop_routes.py#L46) | `_BlockingSwarm.run` | `_message: object, control: object, entry_agent: str \| None` | `dict[str, object]` | Signal entry and block until the test releases the attempt. |
 | [test_run_stop_routes.py](test_run_stop_routes.py#L53) | `_install_active` | `directory: str` | `tuple[AngelusCore, object, _BlockingSwarm]` | Create one Session with a live, blocking execution attempt. |
 | [test_run_stop_routes.py](test_run_stop_routes.py#L76) | `_client` | `core: AngelusCore` | `TestClient` | Build a route client bound to one already-constructed core. |
 | [test_run_stop_routes.py](test_run_stop_routes.py#L83) | `test_cooperative_stop_uses_shared_control_without_short_circuiting_graph` | `None` | `None` | Graceful stop routes through the attempt controller and never forces the graph. |
 | [test_run_stop_routes.py](test_run_stop_routes.py#L103) | `test_force_stop_uses_control_and_persists_force_stopping` | `None` | `None` | Forced stop sets the cancellation event and persists ``force_stopping``. |
+| [test_run_stream_active_states.py](test_run_stream_active_states.py#L44) | `_stop_polling` | `*_args: object, **_kwargs: object` | `None` | Implement `_stop_polling`. |
+| [test_run_stream_active_states.py](test_run_stream_active_states.py#L48) | `_lifetime` | `response: object` | `str` | Drive one SSE generator until its first poll or its early return. |
+| [test_run_stream_active_states.py](test_run_stream_active_states.py#L70) | `_status` | `state: ExecutionState` | `SimpleNamespace` | Build the minimal snapshot the routes and the wire flag both read. |
+| [test_run_stream_active_states.py](test_run_stream_active_states.py#L78) | `_request` | `service: object, status: object` | `SimpleNamespace` | Wrap a fake projection service in the request shape the routes expect. |
+| [test_run_stream_active_states.py](test_run_stream_active_states.py#L87) | `_graph_lifetime` | `state: ExecutionState` | `str` | Return whether ``/graph/events`` keeps following an attempt in ``state``. |
+| [test_run_stream_active_states.py](test_run_stream_active_states.py#L102) | `_lifecycle_lifetime` | `state: ExecutionState` | `str` | Return whether ``/events/stream`` keeps following an attempt in ``state``. |
+| [test_run_stream_active_states.py](test_run_stream_active_states.py#L120) | `ActiveStateTableTests.test_active_states_are_the_non_terminal_states` | `None` | `None` | Every non-terminal state is active; idle and terminals are not. |
+| [test_run_stream_active_states.py](test_run_stream_active_states.py#L126) | `ActiveStateTableTests.test_active_table_matches_every_declared_state` | `None` | `None` | The table is exhaustive: no state is silently missing or extra. |
+| [test_run_stream_active_states.py](test_run_stream_active_states.py#L132) | `ActiveStateTableTests.test_accepts_wire_strings_and_enum_members` | `None` | `None` | Both the canonical enum and its lowercase wire string are understood. |
+| [test_run_stream_active_states.py](test_run_stream_active_states.py#L138) | `ActiveStateTableTests.test_run_status_wire_flag_uses_the_same_table` | `None` | `None` | ``/api/runs/{id}/status`` reports ``active`` from the same contract. |
+| [test_run_stream_active_states.py](test_run_stream_active_states.py#L154) | `StreamFollowsActiveStatesTests.test_graph_events_follows_exactly_the_active_states` | `None` | `None` | ``/graph/events`` survives every active state and closes on terminals. |
+| [test_run_stream_active_states.py](test_run_stream_active_states.py#L161) | `StreamFollowsActiveStatesTests.test_events_stream_follows_exactly_the_active_states` | `None` | `None` | ``/events/stream`` survives every active state and closes on terminals. |
+| [test_run_stream_active_states.py](test_run_stream_active_states.py#L168) | `StreamFollowsActiveStatesTests.test_swarm_startup_states_do_not_close_either_stream` | `None` | `None` | The preparation phases a swarm passes through keep both streams open. |
 | [test_session_artifacts.py](test_session_artifacts.py#L16) | `SessionArtifactStoreTests._store` | `root: Path` | `tuple[SessionArtifactStore, SessionExecutor[object]]` | Implement `SessionArtifactStoreTests._store`. |
 | [test_session_artifacts.py](test_session_artifacts.py#L24) | `SessionArtifactStoreTests.test_large_result_is_complete_on_disk_and_history_gets_a_reference` | `None` | `None` | Implement `SessionArtifactStoreTests.test_large_result_is_complete_on_disk_and_history_gets_a_reference`. |
 | [test_session_artifacts.py](test_session_artifacts.py#L39) | `SessionArtifactStoreTests.test_read_rejects_oversized_range_instead_of_clipping_it` | `None` | `None` | Implement `SessionArtifactStoreTests.test_read_rejects_oversized_range_instead_of_clipping_it`. |
@@ -464,10 +608,11 @@ node --check frontend/static/app.js
 | [test_system_resource_manager.py](test_system_resource_manager.py#L55) | `SystemResourceManagerTests.test_non_directory_result_is_rejected` | `None` | `None` | Implement `SystemResourceManagerTests.test_non_directory_result_is_rejected`. |
 | [test_system_resource_manager.py](test_system_resource_manager.py#L67) | `SystemResourceManagerTests.test_macos_picker_handles_cancel_inside_system_script` | `None` | `None` | Implement `SystemResourceManagerTests.test_macos_picker_handles_cancel_inside_system_script`. |
 | [test_system_resource_manager.py](test_system_resource_manager.py#L78) | `SystemResourceManagerTests.test_windows_uses_explorer_shell_com_picker` | `None` | `None` | Implement `SystemResourceManagerTests.test_windows_uses_explorer_shell_com_picker`. |
+| [test_template_workbench.py](test_template_workbench.py#L19) | `TemplateWorkbenchTests.test_root_serves_templates_and_static_assets` | `None` | `None` | ``/`` returns the template shell and ``/static`` serves its scripts. |
 | [test_tool_permissions.py](test_tool_permissions.py#L10) | `_tool` | `name: str` | `Tool` | Create one inert native tool for permission-filter assertions. |
 | [test_tool_permissions.py](test_tool_permissions.py#L22) | `test_message_policy_requires_category_and_exact_tool` | `None` | `None` | A category alone never exposes an unrelated or disabled native tool. |
 | [test_tool_permissions.py](test_tool_permissions.py#L34) | `test_mcp_category_toggle_can_authorize_discovered_tools` | `None` | `None` | The synthetic MCP switch is represented in the policy for discovered names. |
-| [test_tool_result_prompt_budget.py](test_tool_result_prompt_budget.py#L13) | `ToolResultPromptBudgetTests.test_tool_results_are_not_truncated_or_rewritten` | `None` | `None` | Context reconstruction preserves a host-supplied result verbatim. |
+| [test_tool_result_prompt_budget.py](test_tool_result_prompt_budget.py#L18) | `ToolResultPromptBudgetTests.test_tool_results_are_not_truncated_or_rewritten` | `None` | `None` | Context reconstruction preserves a host-supplied result verbatim. |
 | [test_trace_events_page.py](test_trace_events_page.py#L15) | `_write_attempt` | `state_path: Path, execution_id: str, count: int` | `Path` | Create one durable attempt with ``count`` journal facts. |
 | [test_trace_events_page.py](test_trace_events_page.py#L55) | `JournalTailTests.test_pages_backwards_until_the_file_start` | `None` | `None` | A page holds the newest records and the cursor walks backwards. |
 | [test_trace_events_page.py](test_trace_events_page.py#L74) | `JournalTailTests.test_ignores_a_torn_trailing_line` | `None` | `None` | A crash-truncated last line is skipped, never invented. |
@@ -478,15 +623,23 @@ node --check frontend/static/app.js
 | [test_trace_stream_buffer.py](test_trace_stream_buffer.py#L21) | `TraceBufferTests.test_flush_writes_one_durable_record_per_append` | `None` | `None` | A synchronous flush commits every buffered delta before returning. |
 | [test_trace_stream_buffer.py](test_trace_stream_buffer.py#L38) | `TraceBufferTests.test_close_flushes_the_tail` | `None` | `None` | Closing flushes records that never reached the batch threshold. |
 | [test_trace_stream_buffer.py](test_trace_stream_buffer.py#L50) | `TraceBufferTests.test_concurrent_appends_keep_every_record` | `None` | `None` | Concurrent delta publishers lose no record and keep unique sequences. |
-| [test_typing_discipline.py](test_typing_discipline.py#L35) | `_is_violation` | `node: ast.AST` | `tuple[str, int] \| None` | Classify one AST node as a ``getattr`` call or a ``typing.Any`` use. |
-| [test_typing_discipline.py](test_typing_discipline.py#L55) | `_source_files` | `None` | `Iterator[Path]` | Yield every in-scope Python file in a stable order. |
-| [test_typing_discipline.py](test_typing_discipline.py#L70) | `scan` | `None` | `dict[str, dict[str, list[int]]]` | Return ``{relative path: {"getattr": [line], "any": [line]}}``. |
-| [test_typing_discipline.py](test_typing_discipline.py#L96) | `load_baseline` | `None` | `dict[str, dict[str, int]]` | Return the frozen per-file counts, or an empty baseline if absent. |
-| [test_typing_discipline.py](test_typing_discipline.py#L111) | `_counts` | `hits: dict[str, list[int]]` | `dict[str, int]` | Implement `_counts`. |
-| [test_typing_discipline.py](test_typing_discipline.py#L115) | `_describe` | `relative: str, hits: dict[str, list[int]]` | `str` | Implement `_describe`. |
-| [test_typing_discipline.py](test_typing_discipline.py#L125) | `write_baseline` | `found: dict[str, dict[str, list[int]]]` | `None` | Freeze the current violations as the new ceiling. |
-| [test_typing_discipline.py](test_typing_discipline.py#L141) | `test_no_growth_against_baseline` | `None` | `None` | A file may not gain a violation, and the baseline may not go stale. |
-| [test_typing_discipline.py](test_typing_discipline.py#L172) | `test_baseline_files_still_exist` | `None` | `None` | A renamed or deleted file must not leave an invisible allowance. |
+| [test_workflow_editor.py](test_workflow_editor.py#L17) | `body` | `workflow: Any` | `Any` | Implement `body`. |
+| [test_workflow_editor.py](test_workflow_editor.py#L24) | `WorkflowEditorTests.setUp` | `None` | `Any` | Implement `WorkflowEditorTests.setUp`. |
+| [test_workflow_editor.py](test_workflow_editor.py#L32) | `WorkflowEditorTests.tearDown` | `None` | `Any` | Implement `WorkflowEditorTests.tearDown`. |
+| [test_workflow_editor.py](test_workflow_editor.py#L35) | `WorkflowEditorTests.get` | `None` | `Any` | Implement `WorkflowEditorTests.get`. |
+| [test_workflow_editor.py](test_workflow_editor.py#L38) | `WorkflowEditorTests.put` | `draft: Any, revision: Any` | `Any` | Implement `WorkflowEditorTests.put`. |
+| [test_workflow_editor.py](test_workflow_editor.py#L41) | `WorkflowEditorTests.two_nodes` | `None` | `Any` | Implement `WorkflowEditorTests.two_nodes`. |
+| [test_workflow_editor.py](test_workflow_editor.py#L45) | `WorkflowEditorTests.test_read_is_durable_configuration_not_runtime_projection` | `None` | `Any` | Implement `WorkflowEditorTests.test_read_is_durable_configuration_not_runtime_projection`. |
+| [test_workflow_editor.py](test_workflow_editor.py#L51) | `WorkflowEditorTests.test_atomic_create_update_reset_and_restart_projection` | `None` | `Any` | Implement `WorkflowEditorTests.test_atomic_create_update_reset_and_restart_projection`. |
+| [test_workflow_editor.py](test_workflow_editor.py#L67) | `WorkflowEditorTests.test_missing_precondition_and_conflict_preserve_current` | `None` | `Any` | Implement `WorkflowEditorTests.test_missing_precondition_and_conflict_preserve_current`. |
+| [test_workflow_editor.py](test_workflow_editor.py#L76) | `WorkflowEditorTests.test_legacy_single_operation_changes_revision_and_plan_does_not` | `None` | `Any` | Implement `WorkflowEditorTests.test_legacy_single_operation_changes_revision_and_plan_does_not`. |
+| [test_workflow_editor.py](test_workflow_editor.py#L83) | `WorkflowEditorTests.test_invalid_complete_drafts_never_partially_write` | `None` | `Any` | Implement `WorkflowEditorTests.test_invalid_complete_drafts_never_partially_write`. |
+| [test_workflow_editor.py](test_workflow_editor.py#L99) | `WorkflowEditorTests.test_all_active_execution_phases_lock_commits` | `None` | `Any` | Implement `WorkflowEditorTests.test_all_active_execution_phases_lock_commits`. |
+| [test_workflow_editor.py](test_workflow_editor.py#L108) | `WorkflowEditorTests.test_materialization_failure_restores_persistence_and_instances` | `None` | `Any` | Implement `WorkflowEditorTests.test_materialization_failure_restores_persistence_and_instances`. |
+| [test_workflow_editor.py](test_workflow_editor.py#L119) | `WorkflowEditorTests.test_delete_keeps_context_and_execution_history` | `None` | `Any` | Implement `WorkflowEditorTests.test_delete_keeps_context_and_execution_history`. |
+| [test_workflow_editor.py](test_workflow_editor.py#L125) | `WorkflowEditorTests.test_execution_only_projection_does_not_overlay_current_workflow` | `None` | `Any` | Implement `WorkflowEditorTests.test_execution_only_projection_does_not_overlay_current_workflow`. |
+| [test_workflow_editor.py](test_workflow_editor.py#L134) | `WorkflowEditorTests.test_idle_edit_serializes_attempt_start` | `None` | `Any` | Implement `WorkflowEditorTests.test_idle_edit_serializes_attempt_start`. |
+| [test_workflow_editor.py](test_workflow_editor.py#L151) | `WorkflowEditorTests.test_commit_materializes_workers_with_saved_instructions` | `None` | `Any` | Implement `WorkflowEditorTests.test_commit_materializes_workers_with_saved_instructions`. |
 | [test_workspace_service.py](test_workspace_service.py#L16) | `WorkspaceServiceTests.test_create_is_durable_and_core_rehydrates_empty_session` | `None` | `None` | A subsequent host sees the workspace and can address its session. |
 | [test_workspace_service.py](test_workspace_service.py#L31) | `WorkspaceServiceTests.test_rename_updates_only_the_display_name_and_survives_restart` | `None` | `None` | Renaming persists the display name without touching session state. |
 | [test_workspace_service.py](test_workspace_service.py#L53) | `WorkspaceServiceTests.test_legacy_session_index_is_imported_without_inventing_project_paths` | `None` | `None` | Old session identities remain selectable after the storage redesign. |
@@ -498,8 +651,11 @@ node --check frontend/static/app.js
 |---|---|---|---|---|
 | [test_agent_control.py](test_agent_control.py#L10) | `AgentControlTests` | `None` | `unittest.TestCase` | Verify scope isolation while preserving Session-wide cancellation. |
 | [test_agent_defaults.py](test_agent_defaults.py#L13) | `AgentDefaultTests` | `None` | `unittest.TestCase` | Ensure product defaults reach llmfetcher instead of remaining UI-only. |
+| [test_all_agent_history.py](test_all_agent_history.py#L8) | `AllAgentHistoryTests` | `None` | `unittest.TestCase` | Provide `AllAgentHistoryTests` behavior. |
+| [test_api_error_reporting.py](test_api_error_reporting.py#L19) | `ApiErrorReportingTests` | `None` | `unittest.TestCase` | One raising route must produce reportable detail and a log entry. |
 | [test_attachment_locations.py](test_attachment_locations.py#L38) | `AttachmentLocationTests` | `None` | `unittest.TestCase` | Provide `AttachmentLocationTests` behavior. |
 | [test_attachments_concurrency.py](test_attachments_concurrency.py#L26) | `ArtifactManifestConcurrencyTests` | `None` | `unittest.TestCase` | Provide `ArtifactManifestConcurrencyTests` behavior. |
+| [test_call_ledger_replay.py](test_call_ledger_replay.py#L20) | `CallLedgerReplayTests` | `None` | `unittest.TestCase` | Provide `CallLedgerReplayTests` behavior. |
 | [test_capability_migrations.py](test_capability_migrations.py#L20) | `CapabilityMigrationTests` | `None` | `unittest.TestCase` | Provide `CapabilityMigrationTests` behavior. |
 | [test_claude_sdk_adapter.py](test_claude_sdk_adapter.py#L19) | `FakeClaudeDiscovery` | `ready: bool, records: tuple[ClaudeSdkSessionRecord, ...]` | `object` | Injected Claude facade that records read-only discovery calls. |
 | [test_claude_sdk_adapter.py](test_claude_sdk_adapter.py#L50) | `ClaudeSdkAdapterTests` | `None` | `unittest.TestCase` | Verify Claude SDK adapter availability and non-executing discovery. |
@@ -507,6 +663,14 @@ node --check frontend/static/app.js
 | [test_codex_app_server_adapter.py](test_codex_app_server_adapter.py#L31) | `RecordedNotification` | `method: str, params: Mapping[str, object]` | `object` | One JSON-RPC notification captured by the deterministic transport. |
 | [test_codex_app_server_adapter.py](test_codex_app_server_adapter.py#L44) | `FakeCodexTransport` | `thread_result: Mapping[str, object], thread_read_result: Mapping[str, object], fail_initialize: bool, requests: list[RecordedRequest], notifications: list[RecordedNotification], closed: bool` | `CodexAppServerTransport` | In-memory App Server transport which never starts a process. |
 | [test_codex_app_server_adapter.py](test_codex_app_server_adapter.py#L105) | `CodexAppServerAdapterTests` | `None` | `unittest.TestCase` | Verify the fixed App Server inspection exchange without a Codex binary. |
+| [test_compaction_stream.py](test_compaction_stream.py#L29) | `_NoopCompactor` | `None` | `object` | Minimal compactor placeholder because these tests never summarise. |
+| [test_compaction_stream.py](test_compaction_stream.py#L56) | `_StubCompactService` | `deltas: list[str], error: Exception \| None` | `object` | Session service whose compaction publishes a scripted chunk sequence. |
+| [test_compaction_stream.py](test_compaction_stream.py#L88) | `CompactionStreamTests` | `None` | `unittest.TestCase` | The explicit-compaction route must relay the compactor's chunks. |
+| [test_compaction_stream.py](test_compaction_stream.py#L144) | `_FakeAgentBase` | `None` | `object` | Stand-in for llmfetcher's Agent so the service's isinstance guard passes. |
+| [test_compaction_stream.py](test_compaction_stream.py#L148) | `_ObservingAgent` | `handler: ContextHandlerLinear, error: Exception \| None` | `_FakeAgentBase` | Agent façade whose compaction publishes through the handler's hook. |
+| [test_compaction_stream.py](test_compaction_stream.py#L178) | `CompactionHookBorrowTests` | `None` | `unittest.TestCase` | Borrowing the hook must add a listener, never replace one. |
+| [test_computer_use_provider.py](test_computer_use_provider.py#L15) | `FakeBackend` | `None` | `object` | Provide `FakeBackend` behavior. |
+| [test_computer_use_provider.py](test_computer_use_provider.py#L34) | `ComputerUseProviderTests` | `None` | `unittest.TestCase` | Provide `ComputerUseProviderTests` behavior. |
 | [test_connector_api.py](test_connector_api.py#L16) | `ConnectorApiSchemaTests` | `None` | `unittest.TestCase` | Provide `ConnectorApiSchemaTests` behavior. |
 | [test_console_blueprint_schema.py](test_console_blueprint_schema.py#L22) | `ConsoleBlueprintRoundTripTests` | `None` | `unittest.TestCase` | Provide `ConsoleBlueprintRoundTripTests` behavior. |
 | [test_console_blueprint_schema.py](test_console_blueprint_schema.py#L103) | `ConsoleBlueprintRejectionTests` | `None` | `unittest.TestCase` | Provide `ConsoleBlueprintRejectionTests` behavior. |
@@ -518,14 +682,22 @@ node --check frontend/static/app.js
 | [test_context_graph_projection.py](test_context_graph_projection.py#L50) | `_Workspaces` | `state_path: Path` | `object` | Provide `_Workspaces` behavior. |
 | [test_context_graph_projection.py](test_context_graph_projection.py#L58) | `_Core` | `session: object, state_path: Path` | `object` | Provide `_Core` behavior. |
 | [test_context_graph_projection.py](test_context_graph_projection.py#L69) | `ContextGraphProjectionTests` | `None` | `unittest.TestCase` | Provide `ContextGraphProjectionTests` behavior. |
+| [test_context_handler_selection.py](test_context_handler_selection.py#L27) | `_StubFetcher` | `configs: list[LLMBackendConfig]` | `object` | Minimal fetcher so these tests never build a provider client. |
+| [test_context_handler_selection.py](test_context_handler_selection.py#L50) | `ContextHandlerSelectionTests` | `None` | `unittest.TestCase` | The profile picks the handler; the registry supplies the choices. |
+| [test_context_handler_selection.py](test_context_handler_selection.py#L154) | `ContextHandlerSelectionUiTests` | `None` | `unittest.TestCase` | The settings form and its labels must cover the selectable set. |
 | [test_context_package.py](test_context_package.py#L10) | `ContextPackageTests` | `None` | `unittest.TestCase` | Verify context exchange input stays bounded and non-executable. |
+| [test_context_storage_interface.py](test_context_storage_interface.py#L16) | `_NoopCompactor` | `None` | `object` | Minimal compactor placeholder because these tests do not compact. |
+| [test_context_storage_interface.py](test_context_storage_interface.py#L34) | `ContextStorageInterfaceTests` | `None` | `unittest.TestCase` | Verify the port owns every SQL read and write callers need. |
 | [test_conversation_store.py](test_conversation_store.py#L13) | `ConversationStoreTests` | `None` | `unittest.TestCase` | Ensure session selection can recover its historical messages. |
-| [test_ctf_knowledge_tree.py](test_ctf_knowledge_tree.py#L45) | `CatalogTests` | `None` | `unittest.TestCase` | Provide `CatalogTests` behavior. |
-| [test_ctf_knowledge_tree.py](test_ctf_knowledge_tree.py#L71) | `WriteTests` | `None` | `unittest.TestCase` | Provide `WriteTests` behavior. |
-| [test_ctf_knowledge_tree.py](test_ctf_knowledge_tree.py#L144) | `HttpTests` | `None` | `unittest.TestCase` | Provide `HttpTests` behavior. |
+| [test_durable_compaction.py](test_durable_compaction.py#L23) | `Compactor` | `raw: Any, callback: Any` | `object` | Provide `Compactor` behavior. |
+| [test_durable_compaction.py](test_durable_compaction.py#L37) | `StreamHandler` | `failures: Any` | `object` | Provide `StreamHandler` behavior. |
+| [test_durable_compaction.py](test_durable_compaction.py#L59) | `DurableCompactionTests` | `None` | `unittest.TestCase` | Provide `DurableCompactionTests` behavior. |
 | [test_entry_agent_routing.py](test_entry_agent_routing.py#L9) | `_RecordingAgent` | `None` | `object` | Provide `_RecordingAgent` behavior. |
 | [test_entry_agent_routing.py](test_entry_agent_routing.py#L22) | `EntryAgentRoutingTests` | `None` | `unittest.TestCase` | Provide `EntryAgentRoutingTests` behavior. |
 | [test_execution_attempt.py](test_execution_attempt.py#L16) | `ExecutionAttemptTests` | `None` | `unittest.TestCase` | Verify one controller, journal, and committed checkpoint generation. |
+| [test_execution_graph_target_dynamic.py](test_execution_graph_target_dynamic.py#L20) | `_CountingAgent` | `name: str, work: Any` | `object` | Minimal graph node that records its inputs and can run extra work. |
+| [test_execution_graph_target_dynamic.py](test_execution_graph_target_dynamic.py#L40) | `_StopControl` | `None` | `object` | Cooperative control whose Session-wide stop can be flipped. |
+| [test_execution_graph_target_dynamic.py](test_execution_graph_target_dynamic.py#L53) | `TargetTurnDynamicDispatchTests` | `None` | `unittest.TestCase` | A targeted turn must still run the workers it dispatches or revives. |
 | [test_execution_service.py](test_execution_service.py#L26) | `_FailingSwarm` | `None` | `object` | Minimal graph facade that reports an unsuccessful root Agent. |
 | [test_execution_service.py](test_execution_service.py#L86) | `ExecutionServiceTests` | `None` | `unittest.TestCase` | Ensure graph-level root failures become terminal attempt failures. |
 | [test_execution_service.py](test_execution_service.py#L155) | `_RecordingSwarm` | `None` | `object` | Swarm facade that captures the validated initial user input. |
@@ -542,11 +714,6 @@ node --check frontend/static/app.js
 | [test_external_agent_hub_read_only_adapters.py](test_external_agent_hub_read_only_adapters.py#L20) | `FakeReadOnlyFacade` | `probe_result: ExternalAgentProbe, session_records: tuple[RemoteSessionSummary, ...], fail_sessions: bool, requested_limits: list[int]` | `object` | Deterministic injected transport implementation for adapter tests. |
 | [test_external_agent_hub_read_only_adapters.py](test_external_agent_hub_read_only_adapters.py#L69) | `ReadOnlyExternalAgentAdapterTests` | `None` | `unittest.TestCase` | Assert typed facade boundaries and session normalization for adapters. |
 | [test_file_service_concurrency.py](test_file_service_concurrency.py#L13) | `FileServiceConcurrencyTests` | `None` | `unittest.TestCase` | Provide `FileServiceConcurrencyTests` behavior. |
-| [test_gzctf_plugin.py](test_gzctf_plugin.py#L24) | `GzctfPluginBase` | `None` | `unittest.TestCase` | 构造注入 settings 的插件实例（state_dir 指向临时目录）。 |
-| [test_gzctf_plugin.py](test_gzctf_plugin.py#L58) | `SettingsFallbackTests` | `None` | `GzctfPluginBase` | base_url/username 缺省时回落插件 settings（_config 兜底链路）。 |
-| [test_gzctf_plugin.py](test_gzctf_plugin.py#L121) | `DownloadTests` | `None` | `GzctfPluginBase` | gzctf_download：写盘、settings base_url、路径穿越防护、HTTP 错误。 |
-| [test_gzctf_plugin.py](test_gzctf_plugin.py#L221) | `StartInstanceTests` | `None` | `GzctfPluginBase` | gzctf_start_instance：使用当前 game-level container API。 |
-| [test_gzctf_plugin.py](test_gzctf_plugin.py#L292) | `ManifestTests` | `None` | `unittest.TestCase` | Provide `ManifestTests` behavior. |
 | [test_image_attachments.py](test_image_attachments.py#L26) | `ImageAttachmentStoreTests` | `None` | `unittest.TestCase` | Provide `ImageAttachmentStoreTests` behavior. |
 | [test_image_tool_provider.py](test_image_tool_provider.py#L43) | `ImageToolProviderTests` | `None` | `unittest.TestCase` | Provide `ImageToolProviderTests` behavior. |
 | [test_journal_concurrency.py](test_journal_concurrency.py#L19) | `ExecutionJournalConcurrencyTests` | `None` | `unittest.TestCase` | Provide `ExecutionJournalConcurrencyTests` behavior. |
@@ -555,7 +722,9 @@ node --check frontend/static/app.js
 | [test_json_schema_codec.py](test_json_schema_codec.py#L33) | `Outer` | `id: str, inner: Inner, mode: Mode, ratio: float, enabled: bool, note: str \| None, items: tuple[int, ...], labels: dict[str, str], kind: Literal['a', 'b'], payload: dict[str, object]` | `object` | Provide `Outer` behavior. |
 | [test_json_schema_codec.py](test_json_schema_codec.py#L61) | `CodecRoundTripTests` | `None` | `unittest.TestCase` | Provide `CodecRoundTripTests` behavior. |
 | [test_json_schema_codec.py](test_json_schema_codec.py#L89) | `CodecRejectionTests` | `None` | `unittest.TestCase` | Provide `CodecRejectionTests` behavior. |
-| [test_knowledge_injection.py](test_knowledge_injection.py#L23) | `KnowledgeInjectionTests` | `None` | `unittest.TestCase` | Provide `KnowledgeInjectionTests` behavior. |
+| [test_knowledge_injection.py](test_knowledge_injection.py#L15) | `_Document` | `path: str` | `object` | Provide `_Document` behavior. |
+| [test_knowledge_injection.py](test_knowledge_injection.py#L22) | `_Corpus` | `paths: set[str]` | `object` | Minimal host corpus: one direction, explicit path validation. |
+| [test_knowledge_injection.py](test_knowledge_injection.py#L42) | `KnowledgeInjectionTests` | `None` | `unittest.TestCase` | Provide `KnowledgeInjectionTests` behavior. |
 | [test_knowledge_tools.py](test_knowledge_tools.py#L13) | `KnowledgeStoreTests` | `None` | `unittest.TestCase` | Verify durable retrieval stays outside Agent context and task state. |
 | [test_lifecycle_event_stream.py](test_lifecycle_event_stream.py#L21) | `_StubService` | `None` | `object` | Serve one pending live frame and one durable round-closing fact. |
 | [test_lifecycle_event_stream.py](test_lifecycle_event_stream.py#L64) | `LifecycleEventStreamOrderTests` | `None` | `unittest.TestCase` | Pin the frame order the browser's live rendering depends on. |
@@ -567,6 +736,8 @@ node --check frontend/static/app.js
 | [test_message_usage_metadata.py](test_message_usage_metadata.py#L19) | `_NoopCompactor` | `None` | `object` | Offline placeholder; these tests deliberately never compact. |
 | [test_message_usage_metadata.py](test_message_usage_metadata.py#L24) | `_UsageSwarm` | `None` | `object` | Minimal aggregate exposing distinct Coordinator/Worker accounting. |
 | [test_message_usage_metadata.py](test_message_usage_metadata.py#L56) | `MessageUsageMetadataTests` | `None` | `unittest.TestCase` | Ensure message detail cards survive checkpoint, paging, and restart. |
+| [test_model_discovery.py](test_model_discovery.py#L18) | `ModelDiscoveryTests` | `None` | `unittest.TestCase` | Provide `ModelDiscoveryTests` behavior. |
+| [test_model_discovery.py](test_model_discovery.py#L83) | `DiscoveryApiTests` | `None` | `unittest.TestCase` | Provide `DiscoveryApiTests` behavior. |
 | [test_module_context_registration.py](test_module_context_registration.py#L35) | `_Source` | `source_id: str` | `object` | Minimal provider used to observe registry filtering. |
 | [test_module_context_registration.py](test_module_context_registration.py#L49) | `_Factory` | `source_id: str` | `object` | Materialize one named source, whatever the request contains. |
 | [test_module_context_registration.py](test_module_context_registration.py#L59) | `_HistorySource` | `None` | `object` | Stand-in for the transcript source the Agent registers first. |
@@ -574,14 +745,17 @@ node --check frontend/static/app.js
 | [test_module_context_registration.py](test_module_context_registration.py#L161) | `ContextProviderRegistryTests` | `None` | `unittest.TestCase` | Provide `ContextProviderRegistryTests` behavior. |
 | [test_native_vision_payload.py](test_native_vision_payload.py#L38) | `NativeVisionPayloadTests` | `None` | `unittest.TestCase` | Provider wire conversion happens from durable references, not history. |
 | [test_notes_concurrency.py](test_notes_concurrency.py#L13) | `NoteConcurrencyTests` | `None` | `unittest.TestCase` | Provide `NoteConcurrencyTests` behavior. |
-| [test_paged_context_storage.py](test_paged_context_storage.py#L16) | `_NoopCompactor` | `None` | `object` | Minimal compactor placeholder because this test does not compact. |
-| [test_paged_context_storage.py](test_paged_context_storage.py#L20) | `PagedContextStorageTests` | `None` | `unittest.TestCase` | Verify the durable reader returns bounded newest-first windows. |
+| [test_paged_context_storage.py](test_paged_context_storage.py#L13) | `_NoopCompactor` | `None` | `object` | Minimal compactor placeholder because this test does not compact. |
+| [test_paged_context_storage.py](test_paged_context_storage.py#L17) | `PagedContextStorageTests` | `None` | `unittest.TestCase` | Verify the durable reader returns bounded newest-first windows. |
 | [test_persistence_symmetry.py](test_persistence_symmetry.py#L120) | `DocumentSchemaTests` | `None` | `unittest.TestCase` | Provide `DocumentSchemaTests` behavior. |
 | [test_persistence_symmetry.py](test_persistence_symmetry.py#L142) | `StoreRoundTripTests` | `None` | `unittest.TestCase` | Provide `StoreRoundTripTests` behavior. |
-| [test_plugin_manager.py](test_plugin_manager.py#L17) | `PluginManagerTests` | `None` | `unittest.TestCase` | Assert discovery never executes code and loaded packages stay bounded. |
+| [test_plugin_manager.py](test_plugin_manager.py#L18) | `PluginManagerTests` | `None` | `unittest.TestCase` | Assert discovery never executes code and loaded packages stay bounded. |
 | [test_run_graph_projection.py](test_run_graph_projection.py#L19) | `RunGraphProjectionTests` | `None` | `unittest.TestCase` | Provide `RunGraphProjectionTests` behavior. |
 | [test_run_graph_projection.py](test_run_graph_projection.py#L130) | `RunGraphCheckpointReplayTests` | `None` | `unittest.TestCase` | Bounded replay must resume from the checkpoint cursor exactly. |
 | [test_run_stop_routes.py](test_run_stop_routes.py#L17) | `_BlockingSwarm` | `None` | `object` | Swarm facade holding one attempt open while recording legacy shutdown calls. |
+| [test_run_stream_active_states.py](test_run_stream_active_states.py#L40) | `_StillFollowing` | `None` | `Exception` | Raised from the faked ``time.sleep``: the stream kept polling. |
+| [test_run_stream_active_states.py](test_run_stream_active_states.py#L117) | `ActiveStateTableTests` | `None` | `unittest.TestCase` | The shared table must match the literal lifecycle contract exactly. |
+| [test_run_stream_active_states.py](test_run_stream_active_states.py#L147) | `StreamFollowsActiveStatesTests` | `None` | `unittest.TestCase` | Neither route may close while the status wire still says active. |
 | [test_session_artifacts.py](test_session_artifacts.py#L13) | `SessionArtifactStoreTests` | `None` | `unittest.TestCase` | Ensure artifact refs replace long history without dropping evidence. |
 | [test_session_console.py](test_session_console.py#L44) | `_Journal` | `None` | `object` | Capture secret-free console events emitted by a test tool call. |
 | [test_session_console.py](test_session_console.py#L50) | `_Attempt` | `None` | `object` | Minimal attempt façade exposing the journal used by console tools. |
@@ -609,11 +783,13 @@ node --check frontend/static/app.js
 | [test_swarm_graph_live_concurrency.py](test_swarm_graph_live_concurrency.py#L69) | `SwarmGraphLiveConcurrencyTests` | `None` | `unittest.TestCase` | Provide `SwarmGraphLiveConcurrencyTests` behavior. |
 | [test_swarm_graph_single_path.py](test_swarm_graph_single_path.py#L9) | `SwarmGraphSinglePathTests` | `None` | `unittest.TestCase` | Ensure console and execution adapters never bypass the gateway. |
 | [test_system_resource_manager.py](test_system_resource_manager.py#L17) | `SystemResourceManagerTests` | `None` | `unittest.TestCase` | Keep folder selection out of browser and Tauri runtimes. |
-| [test_tool_result_prompt_budget.py](test_tool_result_prompt_budget.py#L10) | `ToolResultPromptBudgetTests` | `None` | `unittest.TestCase` | Ensure historical tool output remains cache-stable across rounds. |
+| [test_template_workbench.py](test_template_workbench.py#L16) | `TemplateWorkbenchTests` | `None` | `unittest.TestCase` | A checkout without a built React bundle still serves its UI. |
+| [test_tool_result_prompt_budget.py](test_tool_result_prompt_budget.py#L15) | `ToolResultPromptBudgetTests` | `None` | `unittest.TestCase` | Ensure historical tool output remains cache-stable across rounds. |
 | [test_trace_events_page.py](test_trace_events_page.py#L54) | `JournalTailTests` | `None` | `unittest.TestCase` | Provide `JournalTailTests` behavior. |
 | [test_trace_events_page.py](test_trace_events_page.py#L87) | `TraceEventsPageTests` | `None` | `unittest.TestCase` | Provide `TraceEventsPageTests` behavior. |
 | [test_trace_events_page.py](test_trace_events_page.py#L129) | `ReconcileTests` | `None` | `unittest.TestCase` | Provide `ReconcileTests` behavior. |
 | [test_trace_stream_buffer.py](test_trace_stream_buffer.py#L20) | `TraceBufferTests` | `None` | `unittest.TestCase` | Provide `TraceBufferTests` behavior. |
+| [test_workflow_editor.py](test_workflow_editor.py#L23) | `WorkflowEditorTests` | `None` | `unittest.TestCase` | Provide `WorkflowEditorTests` behavior. |
 | [test_workspace_service.py](test_workspace_service.py#L13) | `WorkspaceServiceTests` | `None` | `unittest.TestCase` | Ensure durable workspace records do not create a second session owner. |
 
 <!-- END GENERATED SYMBOL MAP -->

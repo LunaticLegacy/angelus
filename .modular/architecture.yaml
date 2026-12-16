@@ -30,3 +30,16 @@ forbidden_edges:
   - frontend -> provider_sdk
   - frontend -> execution_service
 validation: PASS
+
+# Model discovery uses frontend -> api -> application_services -> llmfetcher.
+# Discovery transport/normalization belongs to llmfetcher; credentials stay in connector store.
+
+# Cache accounting v2 design: .modular/cache-accounting-design.md (design PASS; not implemented).
+# Handler owns raw provider mapping; llmfetcher owns IR/aggregation; frontend consumes API only.
+
+# Agent workspace proposal: .modular/agent-workspace-design.md. Design PASS, runtime not implemented.
+# Editor draft/UI graph are presentation; durable workflow belongs to ConsoleState/SwarmGraphService.
+
+# Durable context storage implemented: context_handlers owns canonical SQLite head/summaries/compactions.
+# Existing handler -> storage / Agent -> fetcher / host -> llmfetcher directions remain unchanged.
+# DB commits are authoritative; JSON/journal are mirrors/notifications. No automatic legacy conversion.

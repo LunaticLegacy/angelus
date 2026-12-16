@@ -53,3 +53,52 @@
   RunGraph projection.
 - `frontend` owns the selected-Agent UI state and opens two read-only streams:
   graph state for topology and lifecycle events for chat, trace, and deltas.
+
+
+## Remote model discovery — 2026-12-16
+
+Model discovery extension: LLMFetcher owns endpoint resolution, authenticated HTTP, pagination and normalized model descriptions. SettingsService owns connector credential resolution and draft policy. HTTP settings adapter validates the request and maps errors. Frontend model picker owns transient list, search and request invalidation; it owns no credentials persisted separately from the existing editor. Removing discovery disables only model suggestions; manual input remains. Each boundary can be mocked or replaced independently.
+
+
+## Connector workspace correction — 2026-12-16
+
+Frontend connector-workspace owns editor identity, unsaved draft, filter, and save/discard/cancel lifecycle. Session connector identity remains in app state. Editing and saving never bind a session; only explicit Use updates its preference. Inference reads saved connector or the session’s explicitly applied temporary snapshot, never an unrelated editor draft. Model-picker owns visible, filterable suggestions; it does not save or activate models. SettingsService owns credential resolution and minimal model connection test, using LLMFetcher.
+Contract: workspace.refresh(), choose(id), newDraft(), save(), remove(), canLeave(), discoveryDraft(), markDirty(); callbacks save/remove/reload/use/test, existing REST writes and new POST /api/connectors/test. Tests cover save vs activate, unsaved transitions, temporary snapshot and discovery UI. Allowed files: connector-workspace.js, model-picker.js, app.js, connector-api.js, template/CSS/locales, SettingsService/settings API, targeted tests/check scripts and indexes. No new dependency directions; validate before implementation.
+
+
+## 缓存统计 IR v2 设计 — 2026-12-16
+
+TokenUsage/accounting 统一语义与聚合；handler 处理厂商响应；Agent/Angelus 选择调用事实；前端只展示。
+
+完整设计：[cache-accounting-design.md](cache-accounting-design.md)。
+
+
+## Agent 执行图面板设计 — 2026-12-16
+
+UI workspace拥有草稿/选中态；graph-view只渲染；ConsoleState拥有配置，SwarmGraphService拥有原子提交和物化；执行记录保持独立。
+
+详见 [agent-workspace-design.md](agent-workspace-design.md)。
+
+## Context reader layout
+The frontend context-reader component owns request navigation, text search, selected
+content and reading positions. app.js owns selected Session/Agent and API loading.
+It consumes the existing credential-free request preview; no backend or persistence changes.
+
+## Durable call-ledger reads
+ConsoleProjectionService resolves a read-only journal source for the live/latest
+in-process attempt or a persisted attempt directory. SessionExecutor remains the
+sole runtime owner; historical reads never install attempts or start recovery.
+
+## Calls reader presentation
+The frontend call-reader owns selected execution, call-kind/search filters, selected
+record/detail pane and reading position. app.js supplies Session/Agent-bound data
+through runtime API clients. Existing durable calls and attempt listing are reused.
+
+## 上下文存储 schema 提案（未实施）
+Storage 拥有 summaries/compactions/compaction_attempts/context_state 事务；handler
+拥有边界与摘要语义；dispatcher 提供可观测请求快照；JSON 和 journal 不再是当前摘要权威。
+保留现有依赖方向；详见 context-storage-schema-design.md。
+
+## 摘要存储实施完成
+新事务所有者 DurableContextStore 与 row storage 同属 context_handlers；无 API/Agent
+反向依赖。宿主仅关联执行身份及确认已死执行，详见专项设计第 10 节。

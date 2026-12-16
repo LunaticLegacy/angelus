@@ -1,0 +1,23 @@
+
+
+## Remote model discovery — 2026-12-16
+
+Goal: discover models from the current connector draft without saving it. Keep manual model IDs available. No live API calls using user credentials during development. Existing connector persistence and conversation data are protected. Support OpenAI-compatible and Anthropic discovery, including DeepSeek’s separate discovery endpoint. Bound latency, pagination and response size; do not expose credentials or raw upstream errors.
+
+
+## 缓存统计 IR v2 设计 — 2026-12-16
+
+目标：修复缓存统计语义，不支持旧会话迁移；本阶段只设计。
+
+完整设计：[cache-accounting-design.md](cache-accounting-design.md)。
+
+
+## Agent 执行图面板设计 — 2026-12-16
+
+Agent 执行图面板首版设计：替换六按钮区为入口，提供图/详情工作区；本阶段只设计和内存原型。
+
+详见 [agent-workspace-design.md](agent-workspace-design.md)。
+
+## 上下文摘要入库 schema 设计
+用户已确认摘要进入原 context.json.sqlite3，同一 JSON 入口；本轮只设计，不实施。
+目标是完整压缩历史与摘要/归档的原子提交；详见 context-storage-schema-design.md。

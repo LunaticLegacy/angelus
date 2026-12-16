@@ -15,6 +15,76 @@
 
 `npm run build:backend` 不依赖 Bash、Git Bash 或 WSL。若需指定解释器，可设置 `ANGELUS_PYTHON` 为 Python 3 可执行文件路径。
 
+`check_agent_workspace_browser.py` also verifies real Escape key handling: floating
+dialogs, nested unsaved confirmation, composer popovers, and the slash palette
+retain the Inspector; Escape collapses it when no upper surface is open.
+
+## Connector UI checks
+
+| File | Purpose / prerequisites |
+|---|---|
+| [check-model-picker.mjs](check-model-picker.mjs) | Node-based deferred-response checks: locale key parity, stale results, all candidates retained after selection, explicit filtering, manual IDs, empty/error states. |
+| [check_connector_workspace_browser.py](check_connector_workspace_browser.py) | Real Chromium/ChromeDriver acceptance using a temporary backend, Session, dummy keys and mocked model discovery. Covers visible suggestions, save vs binding, unsaved save/discard/cancel, desktop/narrow layout. Requires `chromium` and `chromedriver`; writes a screenshot under `/tmp`. No real model service is called. |
+
+Run from repository root:
+
+```bash
+node scripts/check-model-picker.mjs
+python scripts/check_connector_workspace_browser.py
+```
+
+The legacy migration scripts above remain historical tooling; old Session
+compatibility/migration is cancelled, and their schema-3 output does not match
+current unversioned SQLite pointers. Do not treat them as the current recovery procedure.
+
+## Agent workspace acceptance
+
+[check_agent_workspace_browser.py](check_agent_workspace_browser.py) launches a
+temporary backend and Chromium/ChromeDriver. It checks the new sidebar entry,
+node/dependency draft edits, atomic save, Mapper/Router reset, stale revisions,
+active startup locks, unsaved choices, execution-only history/delegation,
+branch/merge DAG display, dependency removal and narrow layout. It records a
+small non-model execution to exercise history; no LLM service is called. The
+screenshot is written to `/tmp/angelus-agent-workspace.png`.
+
+```bash
+python scripts/check_agent_workspace_browser.py
+```
+
+## Context reader browser verification
+
+`check_context_reader_browser.py` uses a temporary backend/session and mocked
+preview endpoints with Chromium/ChromeDriver. It checks default/remembered tabs,
+search and message/tool selection, safe text, multimodal descriptors, raw request
+and parameters, independent durable metadata, preserved scroll, refresh failures
+and recovery, stale responses after close/reopen, and narrow layout. No remote
+model calls or real session writes. Screenshots: `/tmp/angelus-context-reader.png`
+and `/tmp/angelus-context-reader-narrow.png`.
+
+Context-reader verification also serves a simulated cached positional translator,
+checks all four tab/panel identities and both locales, and verifies the real
+Chromium clipboard against the entire displayed request JSON. It exercises the
+in-dialog copy fallback and explicit failure feedback without real session data.
+
+## Call reader browser verification
+
+`check_call_reader_browser.py` seeds real journals/manifests under a temporary
+Session root and checks durable execution selection, newest-first order, kind/search
+filters, input/output/tools/details, truncation and missing-content labels, config,
+scroll retention, error/retry, stale responses, refresh, locale, reopen and narrow
+layout. Fault injection wraps the actual disk projection. No model call or real
+Session write occurs. Screenshots: `/tmp/angelus-call-reader.png` and
+`/tmp/angelus-call-reader-narrow.png`.
+
+Agent-workspace Chromium acceptance includes native pointer presses at an off-center
+node position, 0/250ms/650ms/2.2s holds, bounding-box stability, queued graph refreshes
+between down/up, and exactly one successful selection on release. Temporary data
+only; it also retains the existing editor/Escape regression checks.
+
+check-agent-identity.mjs covers role/source independence and explicit reporting;
+Chromium workspace checks verify ordinary dependencies remain unindented and
+dispatched nodes expose Subagent role, task ID and report recipient.
+
 <!-- BEGIN GENERATED SYMBOL MAP -->
 
 ## Function Map
@@ -23,6 +93,33 @@
 |---|---|---|---|---|
 | [build_backend.py](build_backend.py#L19) | `add_data` | `source: Path, destination: str` | `str` | Return PyInstaller's platform-native source/destination argument. |
 | [build_backend.py](build_backend.py#L24) | `main` | `None` | `None` | Package the backend and install the resulting sidecar for Tauri. |
+| [check-model-picker.mjs](check-model-picker.mjs#L7) | `element` | `None` | `unknown` | Perform the browser runtime operation: element. |
+| [check_agent_workspace_browser.py](check_agent_workspace_browser.py#L15) | `freeport` | `None` | `Any` | Implement `freeport`. |
+| [check_agent_workspace_browser.py](check_agent_workspace_browser.py#L20) | `req` | `url: Any, data: Any, method: Any` | `Any` | Implement `req`. |
+| [check_call_reader_browser.py](check_call_reader_browser.py#L20) | `freeport` | `None` | `Any` | Implement `freeport`. |
+| [check_call_reader_browser.py](check_call_reader_browser.py#L25) | `req` | `url: Any, data: Any, method: Any` | `Any` | Implement `req`. |
+| [check_connector_workspace_browser.py](check_connector_workspace_browser.py#L17) | `freeport` | `None` | `Any` | Implement `freeport`. |
+| [check_connector_workspace_browser.py](check_connector_workspace_browser.py#L19) | `req` | `url: Any, data: Any, method: Any` | `Any` | Implement `req`. |
+| [check_context_reader_browser.py](check_context_reader_browser.py#L20) | `freeport` | `None` | `Any` | Implement `freeport`. |
+| [check_context_reader_browser.py](check_context_reader_browser.py#L26) | `req` | `url: Any, data: Any, method: Any` | `Any` | Implement `req`. |
+| [check_sql_binding.py](check_sql_binding.py#L98) | `_strip_noise` | `sql: str` | `str` | Remove comments and string literals so scanning sees code only. |
+| [check_sql_binding.py](check_sql_binding.py#L125) | `Violation.render` | `None` | `str` | Format this violation as a single reportable line. |
+| [check_sql_binding.py](check_sql_binding.py#L145) | `_Scope.lookup` | `name: str, lineno: int` | `ast.expr \| None` | Return the last binding of ``name`` assigned at or before ``lineno``. |
+| [check_sql_binding.py](check_sql_binding.py#L159) | `_collect_assignments` | `nodes: list[ast.stmt]` | `dict[str, list[tuple[int, ast.expr]]]` | Collect ``name = value`` bindings that live directly in ``nodes``. |
+| [check_sql_binding.py](check_sql_binding.py#L186) | `_fstring_source` | `node: ast.JoinedStr` | `str` | Return the literal text of an f-string, keeping its interpolation slots. |
+| [check_sql_binding.py](check_sql_binding.py#L209) | `_FileChecker._fail` | `node: ast.AST, rule: int, message: str` | `None` | Record one violation against the line of ``node``. |
+| [check_sql_binding.py](check_sql_binding.py#L220) | `_FileChecker._resolve` | `node: ast.expr, scope: _Scope, seen: frozenset[str]` | `tuple[list[str], list[str]]` | Resolve a SQL argument into literal texts plus interpolation reasons. |
+| [check_sql_binding.py](check_sql_binding.py#L291) | `_FileChecker._param_kind` | `node: ast.expr \| None, scope: _Scope, seen: frozenset[str]` | `str` | Classify a binding argument as ``dict``, ``sequence`` or ``unknown``. |
+| [check_sql_binding.py](check_sql_binding.py#L336) | `_FileChecker._apply_sql_rules` | `node: ast.AST, sql: str, params: ast.expr \| None, scope: _Scope` | `None` | Apply rules 1 and 3 to one statically known statement. |
+| [check_sql_binding.py](check_sql_binding.py#L408) | `_FileChecker._inspect_call` | `node: ast.Call, scope: _Scope` | `None` | Apply the rules to one ```execute``-family call. |
+| [check_sql_binding.py](check_sql_binding.py#L451) | `_FileChecker._walk_body` | `body: list[ast.stmt], scope: _Scope` | `None` | Walk a statement list in ``scope``. |
+| [check_sql_binding.py](check_sql_binding.py#L456) | `_FileChecker._walk` | `node: ast.AST, scope: _Scope` | `None` | Walk ``node``, opening a nested scope at every function definition. |
+| [check_sql_binding.py](check_sql_binding.py#L480) | `_FileChecker._walk_signature` | `node: ast.FunctionDef \| ast.AsyncFunctionDef \| ast.ClassDef, scope: _Scope` | `None` | Walk the decorators, defaults and annotations evaluated in ``scope``. |
+| [check_sql_binding.py](check_sql_binding.py#L500) | `_FileChecker.run` | `None` | `None` | Check the whole module. |
+| [check_sql_binding.py](check_sql_binding.py#L505) | `_iter_sources` | `root: Path, bases: tuple[str, ...]` | `list[Path]` | Return every ``.py`` file under ``bases``, skipping build artefacts. |
+| [check_sql_binding.py](check_sql_binding.py#L527) | `check_file` | `path: Path` | `_FileChecker` | Parse and check one file, recording an unparsable file as a violation. |
+| [check_sql_binding.py](check_sql_binding.py#L654) | `_self_test` | `None` | `int` | Check the planted cases and return a process exit status. |
+| [check_sql_binding.py](check_sql_binding.py#L689) | `main` | `argv: list[str] \| None` | `int` | Run the checker over the repository and return a process exit status. |
 | [check_versions.py](check_versions.py#L16) | `npm_version` | `pepit: str` | `str` | Convert the supported PEP 440 release-candidate form to SemVer. |
 | [check_versions.py](check_versions.py#L35) | `check_versions` | `None` | `list[str]` | Return one mismatch description for every stale version manifest. |
 | [check_versions.py](check_versions.py#L63) | `main` | `None` | `int` | Print version drift and return a conventional process status. |
@@ -40,8 +137,8 @@
 | [eval/manifest.py](eval/manifest.py#L33) | `load_manifest` | `path: str \| Path` | `dict[str, Any]` | Load and structurally validate one run manifest. |
 | [eval/manifest.py](eval/manifest.py#L50) | `require` | `manifest: dict[str, Any], section: str, field: str` | `Any` | Return a manifest field or raise with the section/field name. |
 | [eval/manifest.py](eval/manifest.py#L58) | `resolve` | `root: str \| Path, value: str` | `Path` | Resolve a manifest path against the repo root when relative. |
-| [migrate_context_checkpoints.py](migrate_context_checkpoints.py#L10) | `migrate_context` | `path: Path, raw: object \| None` | `Path` | Migrate one legacy checkpoint without loading it more than once. |
-| [migrate_context_checkpoints.py](migrate_context_checkpoints.py#L66) | `main` | `None` | `int` | Migrate one file or recursively migrate a context directory. |
+| [migrate_context_checkpoints.py](migrate_context_checkpoints.py#L18) | `migrate_context` | `path: Path, raw: object \| None` | `Path` | Migrate one legacy checkpoint without loading it more than once. |
+| [migrate_context_checkpoints.py](migrate_context_checkpoints.py#L74) | `main` | `None` | `int` | Migrate one file or recursively migrate a context directory. |
 | [migrate_legacy_session.py](migrate_legacy_session.py#L21) | `migrate_legacy_session` | `legacy_root: Path, state_root: Path, session_id: str` | `Path` | Copy durable legacy coordinator context and task plan to one Session. |
 | [migrate_legacy_session.py](migrate_legacy_session.py#L72) | `_bind_legacy_project` | `legacy_root: Path, state_root: Path, session_id: str` | `None` | Bind a recovered Session to its old project tree when it exists. |
 | [migrate_legacy_session.py](migrate_legacy_session.py#L95) | `main` | `None` | `int` | Parse migration arguments, execute the copy, and print its target. |
@@ -71,6 +168,9 @@
 
 | Source | Class | Constructor / field input types | Base(s) | Semantics |
 |---|---|---|---|---|
+| [check_sql_binding.py](check_sql_binding.py#L117) | `Violation` | `path: str, line: int, rule: int, message: str` | `object` | One rule breach, located by file and line. |
+| [check_sql_binding.py](check_sql_binding.py#L130) | `_Scope` | `assignments: dict[str, list[tuple[int, ast.expr]]] \| None, parent: '_Scope \| None'` | `object` | Name bindings visible at a line, chained to the enclosing scope. |
+| [check_sql_binding.py](check_sql_binding.py#L197) | `_FileChecker` | `path: Path, tree: ast.Module` | `object` | Walk one module and apply the four rules to every SQL call site. |
 | [eval/manifest.py](eval/manifest.py#L29) | `ManifestError` | `None` | `ValueError` | Raised when a run-manifest is missing or malformed. |
 | [spike_product_adapters/adapters.py](spike_product_adapters/adapters.py#L61) | `ClaudeAdapter` | `None` | `object` | Parse `~/.claude/projects/<cwd-hash>/<session>.jsonl` transcript lines. |
 | [spike_product_adapters/adapters.py](spike_product_adapters/adapters.py#L152) | `CodexAdapter` | `None` | `object` | Parse `~/.codex/sessions/<date>/rollout-*.jsonl` transcript lines. |

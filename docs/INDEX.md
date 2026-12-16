@@ -59,6 +59,12 @@
 请求边界，journal/checkpoint/preview/snapshot/summary 仅保留持久引用与
 `[image: <attachment_id> (<mime>)]` marker。
 
+## Agent 执行图面板首版设计（2026-12-16）
+
+- [交互、模块边界与拟议后端契约](../.modular/agent-workspace-design.md)：设计和首版实现完成；整图原子保存接口已接入，待用户验收。
+- [独立可点击原型](redesign/mockups/agent-workspace.html)：直接用浏览器打开，只有内存示例，不连接真实会话。
+- [任务与验收进度](../TASK.md)：Agents 六按钮工具栏已替换为面板入口。
+
 <!-- BEGIN GENERATED SYMBOL MAP -->
 
 ## Function Map

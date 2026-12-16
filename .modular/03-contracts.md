@@ -51,3 +51,64 @@ committed journal record after `N` is emitted exactly once as a JSON event with
 an increasing `id`; while the selected attempt is active it follows the file
 and sends SSE keep-alives.  The endpoint ends once the attempt is terminal.
 The RunGraph SSE contract remains topology-only.
+
+
+## Remote model discovery — 2026-12-16
+
+LLMFetcher.list_models(provider, api_key, api_url="", models_url="", timeout=10) -> ModelList(models: tuple[ModelInfo(id,name)], has_more: bool). ModelDiscoveryError carries safe message and status_code. POST /api/connectors/models accepts connector_id?, provider, api_url?, api_key?, models_url? and returns {models:[{id,name}],has_more}. No secret in responses. Supported discovery families: openai, anthropic, compatible litellm/kimi-code/codex with appropriate endpoint. Unsupported runtimes return 422. UI fetchModels(payload) uses backend only. Explicit URL override lives in the editor; no persistence schema change.
+
+
+## Connector workspace correction — 2026-12-16
+
+Frontend connector-workspace owns editor identity, unsaved draft, filter, and save/discard/cancel lifecycle. Session connector identity remains in app state. Editing and saving never bind a session; only explicit Use updates its preference. Inference reads saved connector or the session’s explicitly applied temporary snapshot, never an unrelated editor draft. Model-picker owns visible, filterable suggestions; it does not save or activate models. SettingsService owns credential resolution and minimal model connection test, using LLMFetcher.
+Contract: workspace.refresh(), choose(id), newDraft(), save(), remove(), canLeave(), discoveryDraft(), markDirty(); callbacks save/remove/reload/use/test, existing REST writes and new POST /api/connectors/test. Tests cover save vs activate, unsaved transitions, temporary snapshot and discovery UI. Allowed files: connector-workspace.js, model-picker.js, app.js, connector-api.js, template/CSS/locales, SettingsService/settings API, targeted tests/check scripts and indexes. No new dependency directions; validate before implementation.
+
+
+## 缓存统计 IR v2 设计 — 2026-12-16
+
+TokenUsage v2 增加 cache_read_tokens/cache_write_tokens，移除 cached_tokens；可空计数保留未知。聚合包含已知值与覆盖数；序列化和HTTP契约详见专项设计。
+
+完整设计：[cache-accounting-design.md](cache-accounting-design.md)。
+
+
+## Agent 执行图面板设计 — 2026-12-16
+
+拟议GET/PUT workflow加真实revision/If-Match及原子保存；现有schema_version不能当配置revision；接口尚未实现。
+
+详见 [agent-workspace-design.md](agent-workspace-design.md)。
+
+
+## 缓存统计实施范围调整 — 2026-12-16
+
+用户决定保留现有 TokenUsage，仅补完 AnthropicHandler.normalize_usage：input = uncached + cache_read + cache_creation；cached = cache_read；total = input + output。不改基类、OpenAI、聚合或存储接口；IR v2 扩展设计暂缓。已修正 WIP 方法的包内导入。定向测试 42 项、3 个子用例通过，覆盖 SDK/属性/Mapping 对象、缓存写入、TTL明细、流式快照和 OpenAI 回归。只影响后续调用，旧记录不重算。
+
+## Context reader contract
+createContextReader({root, load}) exposes reset(), refresh(), markUpdated(),
+localeChanged(). load() returns {request, stats, metadata, message_metadata?}.
+Only explicit initial/manual refresh replaces content; stale responses after reset
+are ignored. Search and selection never mutate the request. Durable timeline metadata
+is displayed separately and never joined by array index to request messages.
+
+## Durable calls contract
+GET /api/sessions/{id}/agents/{agent}/calls accepts optional execution_id and
+existing limit. Default: in-process attempt when present, otherwise newest durable
+attempt. Response adds execution_id (null if no attempt exists). Explicit unknown
+IDs return 404; invalid/escaping IDs fail closed. Stats/filter/window semantics
+remain unchanged. Read-only replay reuses the existing journal reducer and cache.
+
+## Calls reader interface
+createCallReader({root, load}) exposes reset(), refresh(), markUpdated(),
+localeChanged(). load(executionId) returns {ledger, attempts}; empty ID selects
+backend current/latest semantics. Execution changes invalidate pending responses;
+filter/search never alter aggregate stats. Content remains capped journal previews
+and internal records never imply unavailable per-call input/output was recorded.
+
+## 摘要与压缩历史 schema 提案
+七表同库，JSON 仅入口/镜像；新入口 format_version 与数据库 user_version 独立。
+接口和状态机、DDL 见 context-storage-schema-design.md / context-storage-schema.sql。
+输入计划/替代边界/真实可观测尝试分开；保持现有 TokenUsage，不引入缓存 IR。
+
+## 摘要存储已接入契约
+新入口 format_version=1，SQLite user_version=1，DB head 为权威；既有当前格式不自动
+转换。压缩历史列表/详情 API 已挂载，available=false 区分未建立新格式历史。
+实现/限制及 API 路径见 context-storage-schema-design.md 第 10 节。

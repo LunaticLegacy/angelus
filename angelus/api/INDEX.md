@@ -51,6 +51,40 @@ replaced solely by `settings.py`.
 | `settings.py` | `ConnectorPayload`, `ProfilePayload` | Typed connector and future-run profile input. |
 | `external_agent_hub.py` | `ExternalAgentInput` | Typed non-secret HTTP definition body for one external Agent runtime. |
 
+## Remote model discovery
+
+`POST /api/connectors/models`: draft fields `{connector_id?, provider, api_url?, api_key?, models_url?}`; returns `{models:[{id,name}],has_more}`. Blank API key may reuse an unchanged saved connector. Errors: 401/403 credentials, 404 unknown connector, 422 invalid/unsupported endpoint, 429 rate limit, 502 upstream, 504 timeout.
+
+
+## Connector workspace
+
+`POST /api/connectors/test`: connector_id?, name?, provider, model, api_url?, api_key?. Performs an explicit small model request (32 output tokens, dispatcher retries disabled; SDK retry policy remains handler-owned), returning `{ok:true}`; neither saves nor binds. Error text is sanitized.
+
+## Atomic workflow workspace API
+
+- `GET /api/sessions/{id}/workflow`: pure persisted configuration with content-hash `revision`, `editable`, `lock_reason` and current execution identity. No runtime nodes are injected.
+- `PUT /api/sessions/{id}/workflow`, `If-Match: "<revision>"`: complete `{nodes,edges,mappers,routers}` replacement. Node ID/instructions and direct-successor routes are validated; missing map entries reset defaults, while an empty router target list remains explicitly empty.
+- Missing precondition returns 428; invalid draft returns 422; stale revision or active execution returns 409 with a structured code. Materialization failure returns 500 after restoring previous configuration and instances; drafts remain client-owned.
+- `GET /api/sessions/{id}/graph?execution_only=true&execution_id=…`: execution evidence without filling nodes/edges from current configuration. The existing default graph projection remains available to current consumers.
+- Existing `/events/attempts` supplies the read-only execution selector. This workspace exposes no historical-context write or replay operation.
+
+## Persisted call ledger
+
+`GET /api/sessions/{id}/agents/{agent}/calls` accepts `limit` and optional
+`execution_id`. Omitted identity selects the in-process attempt or the latest
+persisted attempt after restart. The additive response `execution_id` identifies
+the source (null when none exists); unknown explicit executions return 404 and
+invalid/out-of-session identities fail closed. No recovery/model dispatch occurs.
+
+## Durable compaction history
+
+GET `/api/sessions/{id}/agents/{agent}/context/compactions` accepts before/limit
+and returns bounded metadata plus available/next_before/has_more. GET the same
+path with `/{compaction_id}` returns the frozen plan/boundary, generated summary,
+status and request attempts/raw replies/usage. Missing IDs return 404; storage
+errors are visible domain failures. Reads neither resume models nor reconcile
+unfinished records. No new-format history is reported as available=false.
+
 <!-- BEGIN GENERATED SYMBOL MAP -->
 
 ## Function Map
@@ -68,10 +102,14 @@ replaced solely by `settings.py`.
 | [attachments.py](attachments.py#L132) | `_read_manifest` | `path: Path` | `dict` | Implement `_read_manifest`. |
 | [attachments.py](attachments.py#L143) | `upload_artifact` | `session_id: str, payload: ArtifactUpload, request: Request` | `dict` | Register a bounded user file for the Session memory/artifact tools. |
 | [attachments.py](attachments.py#L180) | `download_artifact` | `session_id: str, artifact_id: str, request: Request` | `FileResponse` | Download one user artifact by its content hash. |
-| [compact.py](compact.py#L26) | `_core` | `request: Request` | `AngelusCore` | Implement `_core`. |
-| [compact.py](compact.py#L30) | `_frame` | `stage: str, detail: str, kind: str, **extra: Any` | `str` | Implement `_frame`. |
-| [compact.py](compact.py#L35) | `compact_session` | `session_id: str, payload: CompactRequest, request: Request` | `StreamingResponse` | Run compaction through the live Session Agent and stream lifecycle frames. |
+| [compact.py](compact.py#L65) | `_AbstractText.characters` | `None` | `int` | Number of characters already returned by :meth:`feed`. |
+| [compact.py](compact.py#L69) | `_AbstractText.feed` | `chunk: str` | `str` | Return the text made displayable by ``chunk`` (empty when nothing yet). |
+| [compact.py](compact.py#L107) | `_core` | `request: Request` | `AngelusCore` | Implement `_core`. |
+| [compact.py](compact.py#L111) | `_frame` | `stage: str, detail: str, kind: str, **extra: Any` | `str` | Implement `_frame`. |
+| [compact.py](compact.py#L116) | `compact_session` | `session_id: str, payload: CompactRequest, request: Request` | `StreamingResponse` | Run compaction through the live Session Agent and stream delta frames. |
 | [dependencies.py](dependencies.py#L10) | `get_core` | `request: Request` | `AngelusCore` | Return the installed composition root or fail explicitly. |
+| [error_reporting.py](error_reporting.py#L20) | `write_failure` | `state_root: Path, request: Request, exc: Exception` | `Path` | Append one failure and its traceback to the state-root log. |
+| [error_reporting.py](error_reporting.py#L44) | `install_error_reporting` | `app: FastAPI, state_root: Path` | `None` | Answer unhandled exceptions with JSON detail and log their traceback. |
 | [external_agent_hub.py](external_agent_hub.py#L42) | `_core` | `request: Request` | `AngelusCore` | Resolve the application composition root from FastAPI state. |
 | [external_agent_hub.py](external_agent_hub.py#L58) | `list_external_agents` | `request: Request` | `dict[str, object]` | List all durable external Agent definitions. |
 | [external_agent_hub.py](external_agent_hub.py#L71) | `discover_external_agent_processes` | `request: Request` | `dict[str, object]` | Read local known Agent processes without attaching or persisting one. |
@@ -113,28 +151,25 @@ replaced solely by `settings.py`.
 | [external_agents.py](external_agents.py#L253) | `list_external_links` | `None` | `dict[str, Any]` | List external links excluding ephemeral control lease tokens. |
 | [external_agents.py](external_agents.py#L259) | `heartbeat_external_lease` | `link_id: str, payload: dict[str, Any]` | `dict[str, Any]` | Acquire or renew a tab-scoped exclusive external control lease. |
 | [external_agents.py](external_agents.py#L269) | `external_link_action` | `link_id: str, payload: dict[str, Any]` | `dict[str, Any]` | Validate a capability-gated action and require the controller lease. |
-| [knowledge.py](knowledge.py#L19) | `_tree` | `None` | `CtfKnowledgeTree` | Resolve the one live tree shared by the page and the Agent. |
-| [knowledge.py](knowledge.py#L27) | `_injection` | `request: Request, session_id: str` | `Any` | Return the Session's injection service, rejecting unknown Sessions. |
-| [knowledge.py](knowledge.py#L36) | `knowledge_catalog` | `None` | `KnowledgeCatalog` | Return every Markdown leaf of the live knowledge tree. |
-| [knowledge.py](knowledge.py#L42) | `update_knowledge_document` | `payload: dict[str, object]` | `KnowledgeEntry` | Replace one existing leaf's content and return its parsed entry. |
-| [knowledge.py](knowledge.py#L68) | `read_knowledge_injection` | `session_id: str, request: Request, agent: str` | `dict[str, object]` | Return the knowledge paths one Agent keeps in every request. |
-| [knowledge.py](knowledge.py#L88) | `write_knowledge_injection` | `session_id: str, request: Request, payload: dict[str, object]` | `dict[str, object]` | Replace one Agent's pin list; the Agent tools call the same service. |
-| [mcp.py](mcp.py#L21) | `_service` | `request: Request` | `Any` | Implement `_service`. |
-| [mcp.py](mcp.py#L22) | `_pending` | `request: Request` | `MCPOAuthPendingDocument` | Read the in-flight OAuth transaction document. |
-| [mcp.py](mcp.py#L25) | `_write_pending` | `request: Request, value: MCPOAuthPendingDocument` | `None` | Persist the in-flight OAuth transaction document. |
-| [mcp.py](mcp.py#L28) | `_call` | `operation: Any` | `Any` | Implement `_call`. |
-| [mcp.py](mcp.py#L35) | `list_servers` | `request: Request` | `Any` | Implement `list_servers`. |
-| [mcp.py](mcp.py#L38) | `create_server` | `request: Request, payload: dict[str, Any]` | `Any` | Implement `create_server`. |
-| [mcp.py](mcp.py#L41) | `replace_server` | `server_id: str, request: Request, payload: dict[str, Any]` | `Any` | Implement `replace_server`. |
-| [mcp.py](mcp.py#L44) | `remove_server` | `server_id: str, request: Request` | `Any` | Implement `remove_server`. |
-| [mcp.py](mcp.py#L47) | `probe_server` | `server_id: str, request: Request` | `Any` | Implement `probe_server`. |
-| [mcp.py](mcp.py#L50) | `capabilities` | `server_id: str, request: Request` | `Any` | Implement `capabilities`. |
-| [mcp.py](mcp.py#L54) | `get_bindings` | `session_id: str, request: Request` | `Any` | Implement `get_bindings`. |
-| [mcp.py](mcp.py#L57) | `put_bindings` | `session_id: str, request: Request, payload: dict[str, Any]` | `Any` | Implement `put_bindings`. |
-| [mcp.py](mcp.py#L65) | `oauth_connect` | `server_id: str, request: Request, payload: dict[str, Any]` | `Any` | Implement `oauth_connect`. |
-| [mcp.py](mcp.py#L75) | `oauth_callback` | `state: str, code: str, request: Request` | `Any` | Implement `oauth_callback`. |
-| [mcp.py](mcp.py#L90) | `oauth_disconnect` | `server_id: str, request: Request` | `Any` | Implement `oauth_disconnect`. |
-| [mcp.py](mcp.py#L94) | `oauth_refresh` | `server_id: str, request: Request` | `Any` | Implement `oauth_refresh`. |
+| [mcp.py](mcp.py#L22) | `_service` | `request: Request` | `Any` | Implement `_service`. |
+| [mcp.py](mcp.py#L23) | `_pending` | `request: Request` | `MCPOAuthPendingDocument` | Read the in-flight OAuth transaction document. |
+| [mcp.py](mcp.py#L26) | `_write_pending` | `request: Request, value: MCPOAuthPendingDocument` | `None` | Persist the in-flight OAuth transaction document. |
+| [mcp.py](mcp.py#L29) | `_call` | `operation: Any` | `Any` | Implement `_call`. |
+| [mcp.py](mcp.py#L36) | `list_servers` | `request: Request` | `Any` | Implement `list_servers`. |
+| [mcp.py](mcp.py#L39) | `create_server` | `request: Request, payload: dict[str, Any]` | `Any` | Implement `create_server`. |
+| [mcp.py](mcp.py#L42) | `register_server_async` | `request: Request, payload: dict[str, Any]` | `Any` | Implement `register_server_async`. |
+| [mcp.py](mcp.py#L46) | `operation_status` | `operation_id: str, request: Request` | `Any` | Implement `operation_status`. |
+| [mcp.py](mcp.py#L50) | `replace_server` | `server_id: str, request: Request, payload: dict[str, Any]` | `Any` | Implement `replace_server`. |
+| [mcp.py](mcp.py#L53) | `remove_server` | `server_id: str, request: Request` | `Any` | Implement `remove_server`. |
+| [mcp.py](mcp.py#L56) | `remove_server_async` | `server_id: str, request: Request` | `Any` | Implement `remove_server_async`. |
+| [mcp.py](mcp.py#L60) | `probe_server` | `server_id: str, request: Request` | `Any` | Implement `probe_server`. |
+| [mcp.py](mcp.py#L63) | `capabilities` | `server_id: str, request: Request` | `Any` | Implement `capabilities`. |
+| [mcp.py](mcp.py#L67) | `get_bindings` | `session_id: str, request: Request` | `Any` | Implement `get_bindings`. |
+| [mcp.py](mcp.py#L70) | `put_bindings` | `session_id: str, request: Request, payload: dict[str, Any]` | `Any` | Implement `put_bindings`. |
+| [mcp.py](mcp.py#L78) | `oauth_connect` | `server_id: str, request: Request, payload: dict[str, Any]` | `Any` | Implement `oauth_connect`. |
+| [mcp.py](mcp.py#L88) | `oauth_callback` | `state: str, code: str, request: Request` | `Any` | Implement `oauth_callback`. |
+| [mcp.py](mcp.py#L103) | `oauth_disconnect` | `server_id: str, request: Request` | `Any` | Implement `oauth_disconnect`. |
+| [mcp.py](mcp.py#L107) | `oauth_refresh` | `server_id: str, request: Request` | `Any` | Implement `oauth_refresh`. |
 | [memory.py](memory.py#L17) | `_store` | `request: Request` | `SessionMemoryStore` | Implement `_store`. |
 | [memory.py](memory.py#L23) | `_known` | `request: Request, session_id: str` | `None` | Implement `_known`. |
 | [memory.py](memory.py#L30) | `memory_capabilities` | `session_id: str, request: Request` | `dict[str, object]` | Implement `memory_capabilities`. |
@@ -171,66 +206,73 @@ replaced solely by `settings.py`.
 | [runs.py](runs.py#L137) | `stop_run` | `session_id: str, payload: StopRequest, request: Request` | `dict[str, Any]` | Request graceful stop through the attempt's only controller. |
 | [runs.py](runs.py#L143) | `force_stop_run` | `session_id: str, payload: StopRequest, request: Request` | `dict[str, Any]` | Escalate the same request and close every registered live resource. |
 | [runs.py](runs.py#L149) | `control_run` | `session_id: str, payload: AgentControlRequest, request: Request` | `dict[str, object]` | Apply one control command to every Agent or one selected Agent. |
-| [session_console.py](session_console.py#L92) | `_service` | `request: Request` | `Any` | Resolve the installed console projection service. |
-| [session_console.py](session_console.py#L105) | `_call` | `fn: Any` | `Any` | Map console-domain failures raised by one deferred route action. |
-| [session_console.py](session_console.py#L120) | `agents` | `session_id: str, request: Request` | `Any` | Return safe metadata for all Session Agents. |
-| [session_console.py](session_console.py#L132) | `graph` | `session_id: str, request: Request, execution_id: str \| None` | `Any` | Return the selected/latest execution graph for this Session. |
-| [session_console.py](session_console.py#L144) | `graph_events` | `session_id: str, request: Request, cursor: int, execution_id: str \| None, last_event_id: str \| None` | `StreamingResponse` | Replay and follow standardized RunGraph events for one execution. |
-| [session_console.py](session_console.py#L179) | `workflow` | `session_id: str, request: Request` | `Any` | Return the persisted, editable Session workflow blueprint. |
-| [session_console.py](session_console.py#L183) | `recover_graph` | `session_id: str, body: RecoveryRequest, request: Request` | `Any` | Create a new guided attempt from a verified RunGraph checkpoint. |
-| [session_console.py](session_console.py#L193) | `graph_info` | `session_id: str, request: Request` | `Any` | Return compact graph counts and editability. |
-| [session_console.py](session_console.py#L205) | `add_agent` | `session_id: str, body: AgentEdit, request: Request` | `Any` | Persist one worker and rebuild the idle graph. |
-| [session_console.py](session_console.py#L218) | `delete_agent` | `session_id: str, name: str, request: Request` | `Any` | Implement `delete_agent`. |
-| [session_console.py](session_console.py#L220) | `delete_agent_body` | `session_id: str, body: AgentEdit, request: Request` | `Any` | Implement `delete_agent_body`. |
-| [session_console.py](session_console.py#L222) | `add_connection` | `session_id: str, body: ConnectionEdit, request: Request` | `Any` | Implement `add_connection`. |
-| [session_console.py](session_console.py#L224) | `delete_connection` | `session_id: str, body: ConnectionEdit, request: Request` | `Any` | Implement `delete_connection`. |
-| [session_console.py](session_console.py#L226) | `mapper` | `session_id: str, body: MapperEdit, request: Request` | `Any` | Implement `mapper`. |
-| [session_console.py](session_console.py#L228) | `router_edit` | `session_id: str, body: RouterEdit, request: Request` | `Any` | Implement `router_edit`. |
-| [session_console.py](session_console.py#L230) | `plan` | `session_id: str, request: Request, agent: str \| None` | `Any` | Implement `plan`. |
-| [session_console.py](session_console.py#L234) | `replace_plan` | `session_id: str, body: PlanPayload, request: Request, agent: str` | `Any` | Implement `replace_plan`. |
-| [session_console.py](session_console.py#L239) | `update_plan_task` | `session_id: str, task_id: str, body: TaskStatusPayload, request: Request, agent: str` | `Any` | Implement `update_plan_task`. |
-| [session_console.py](session_console.py#L242) | `events` | `session_id: str, request: Request, execution_id: str \| None, before: int \| None, limit: int` | `Any` | Implement `events`. |
-| [session_console.py](session_console.py#L247) | `event_attempts` | `session_id: str, request: Request` | `Any` | Implement `event_attempts`. |
-| [session_console.py](session_console.py#L252) | `steers` | `session_id: str, request: Request, agent: str \| None` | `Any` | Implement `steers`. |
-| [session_console.py](session_console.py#L256) | `events_stream` | `session_id: str, request: Request, cursor: int, ephemeral_cursor: int \| None, last_event_id: str \| None` | `StreamingResponse` | Follow durable lifecycle facts so the browser renders live deltas. |
-| [session_console.py](session_console.py#L299) | `usage` | `session_id: str, request: Request` | `Any` | Implement `usage`. |
-| [session_console.py](session_console.py#L301) | `usage_series` | `session_id: str, request: Request` | `Any` | Implement `usage_series`. |
-| [session_console.py](session_console.py#L303) | `context` | `session_id: str, agent: str, request: Request, before: int \| None, limit: int` | `Any` | Return the newest context page or one older cursor page. |
-| [session_console.py](session_console.py#L320) | `archive_context` | `session_id: str, agent: str, request: Request, before: int \| None, limit: int` | `Any` | Return one archive-only page of one Agent's compacted-out context. |
-| [session_console.py](session_console.py#L338) | `export_context` | `session_id: str, agent: str, request: Request, before: int \| None, limit: int` | `dict[str, object]` | Export one bounded durable context page without reading all history. |
-| [session_console.py](session_console.py#L371) | `import_context` | `session_id: str, agent: str, request: Request, payload: object` | `Any` | Append a selected portable package to one idle Session Agent. |
-| [session_console.py](session_console.py#L398) | `context_graph` | `session_id: str, agent: str, request: Request` | `Any` | Implement `context_graph`. |
-| [session_console.py](session_console.py#L400) | `request_preview` | `session_id: str, agent: str, body: RequestPreviewInput, request: Request` | `Any` | Compose the next dispatch-ready model request without sending it. |
-| [session_console.py](session_console.py#L414) | `compaction_input` | `session_id: str, agent: str, request: Request` | `Any` | Implement `compaction_input`. |
-| [session_console.py](session_console.py#L417) | `agent_calls` | `session_id: str, agent: str, request: Request, limit: int` | `Any` | Return the journal-derived LLM call ledger for one Agent. |
-| [session_console.py](session_console.py#L434) | `_core_context_exchange` | `request: Request` | `Any` | Resolve the application-owned portable context exchange service. |
-| [session_console.py](session_console.py#L449) | `_package` | `value: ContextPackage` | `dict[str, object]` | Serialize one portable package without exposing executable tool data. |
-| [sessions.py](sessions.py#L27) | `_session_status` | `snapshot: Any` | `str` | Implement `_session_status`. |
-| [sessions.py](sessions.py#L52) | `_core` | `request: Request` | `AngelusCore` | Resolve the app-owned core without manufacturing application state. |
-| [sessions.py](sessions.py#L57) | `_open_directory` | `path: Path` | `None` | Ask the host desktop to open an existing directory. |
-| [sessions.py](sessions.py#L84) | `list_sessions` | `request: Request` | `dict[str, list[dict[str, Any]]]` | List durable workspace identities, not process-local execution state. |
-| [sessions.py](sessions.py#L101) | `list_workspaces` | `request: Request` | `dict[str, list[dict[str, Any]]]` | Compatibility alias during the session/workspace naming migration. |
-| [sessions.py](sessions.py#L112) | `create_session` | `payload: CreateSessionRequest, request: Request` | `dict[str, Any]` | Create an empty session; Agent and graph configuration come afterwards. |
-| [sessions.py](sessions.py#L131) | `create_workspace` | `payload: CreateSessionRequest, request: Request` | `dict[str, Any]` | Compatibility alias for clients that still call a workspace a workspace. |
-| [sessions.py](sessions.py#L137) | `open_session_folder` | `session_id: str, request: Request` | `dict[str, str]` | Open the session project directory in the host file manager. |
-| [sessions.py](sessions.py#L152) | `delete_session` | `session_id: str, payload: DeleteSessionRequest, request: Request` | `dict[str, str]` | Delete one confirmed Session after its active execution has stopped. |
-| [sessions.py](sessions.py#L166) | `rename_session` | `session_id: str, payload: RenameSessionRequest, request: Request` | `dict[str, str]` | Rename one Session without changing its state or execution history. |
-| [sessions.py](sessions.py#L178) | `get_session_messages` | `session_id: str, request: Request, before: int \| None, limit: int, agent: str \| None` | `dict[str, Any]` | Return one Agent's durable context as a chronological chat page. |
-| [settings.py](settings.py#L55) | `_core` | `request: Request` | `AngelusCore` | Resolve host-owned core without creating a second settings store. |
-| [settings.py](settings.py#L65) | `tool_registry` | `request: Request` | `ToolCatalog` | Return categories and tools actually registered by backend providers. |
-| [settings.py](settings.py#L78) | `context_handlers` | `None` | `dict[str, Any]` | Return the context strategies available to future Session runs. |
-| [settings.py](settings.py#L107) | `version` | `None` | `RuntimeVersions` | Return independent Angelus and llmfetcher runtime versions. |
-| [settings.py](settings.py#L117) | `list_connectors` | `request: Request` | `dict[str, list[ConnectorView]]` | List global connectors without serializing credentials in HTTP output. |
-| [settings.py](settings.py#L123) | `create_connector` | `payload: ConnectorPayload, request: Request` | `ConnectorView` | Create one globally reusable connector and return its public projection. |
-| [settings.py](settings.py#L132) | `replace_connector` | `connector_id: str, payload: ConnectorPayload, request: Request` | `ConnectorView` | Replace metadata, retaining a secret when the supplied API key is blank. |
-| [settings.py](settings.py#L143) | `delete_connector` | `connector_id: str, request: Request` | `None` | Delete connector metadata and clear optional Session defaults. |
-| [settings.py](settings.py#L156) | `get_global_profile` | `request: Request` | `dict[str, Any]` | Return global defaults for future Session attempts, not a live config. |
-| [settings.py](settings.py#L162) | `put_global_profile` | `payload: ProfilePayload, request: Request` | `dict[str, Any]` | Validate then atomically replace global defaults for later attempts. |
-| [settings.py](settings.py#L171) | `get_session_profile` | `session_id: str, request: Request` | `dict[str, Any]` | Return one Session's effective future-attempt profile and inheritance. |
-| [settings.py](settings.py#L180) | `put_session_profile` | `session_id: str, payload: ProfilePayload, request: Request` | `dict[str, Any]` | Validate then atomically replace one Session's future-run override. |
-| [settings.py](settings.py#L191) | `delete_session_profile` | `session_id: str, request: Request` | `dict[str, Any]` | Discard a Session override and return its now-inherited effective profile. |
-| [settings.py](settings.py#L200) | `get_session_preferences` | `session_id: str, request: Request` | `SessionPreference` | Return optional UI preferences, including the default connector. |
-| [settings.py](settings.py#L215) | `put_session_preferences` | `session_id: str, payload: SessionPreferencesPayload, request: Request` | `SessionPreference` | Implement `put_session_preferences`. |
+| [session_console.py](session_console.py#L119) | `_service` | `request: Request` | `Any` | Resolve the installed console projection service. |
+| [session_console.py](session_console.py#L132) | `_call` | `fn: Any` | `Any` | Map console-domain failures raised by one deferred route action. |
+| [session_console.py](session_console.py#L147) | `agents` | `session_id: str, request: Request` | `Any` | Return safe metadata for all Session Agents. |
+| [session_console.py](session_console.py#L159) | `graph` | `session_id: str, request: Request, execution_id: str \| None, execution_only: bool` | `Any` | Return the selected/latest execution graph for this Session. |
+| [session_console.py](session_console.py#L171) | `graph_events` | `session_id: str, request: Request, cursor: int, execution_id: str \| None, last_event_id: str \| None` | `StreamingResponse` | Replay and follow standardized RunGraph events for one execution. |
+| [session_console.py](session_console.py#L206) | `workflow` | `session_id: str, request: Request` | `Any` | Return the persisted, editable Session workflow blueprint. |
+| [session_console.py](session_console.py#L210) | `save_workflow` | `session_id: str, body: WorkflowPayload, request: Request, if_match: str \| None` | `Any` | Replace a complete idle workflow with optimistic concurrency. |
+| [session_console.py](session_console.py#L227) | `recover_graph` | `session_id: str, body: RecoveryRequest, request: Request` | `Any` | Create a new guided attempt from a verified RunGraph checkpoint. |
+| [session_console.py](session_console.py#L237) | `graph_info` | `session_id: str, request: Request` | `Any` | Return compact graph counts and editability. |
+| [session_console.py](session_console.py#L249) | `add_agent` | `session_id: str, body: AgentEdit, request: Request` | `Any` | Persist one worker and rebuild the idle graph. |
+| [session_console.py](session_console.py#L262) | `delete_agent` | `session_id: str, name: str, request: Request` | `Any` | Implement `delete_agent`. |
+| [session_console.py](session_console.py#L264) | `delete_agent_body` | `session_id: str, body: AgentEdit, request: Request` | `Any` | Implement `delete_agent_body`. |
+| [session_console.py](session_console.py#L266) | `add_connection` | `session_id: str, body: ConnectionEdit, request: Request` | `Any` | Implement `add_connection`. |
+| [session_console.py](session_console.py#L268) | `delete_connection` | `session_id: str, body: ConnectionEdit, request: Request` | `Any` | Implement `delete_connection`. |
+| [session_console.py](session_console.py#L270) | `mapper` | `session_id: str, body: MapperEdit, request: Request` | `Any` | Implement `mapper`. |
+| [session_console.py](session_console.py#L272) | `router_edit` | `session_id: str, body: RouterEdit, request: Request` | `Any` | Implement `router_edit`. |
+| [session_console.py](session_console.py#L274) | `plan` | `session_id: str, request: Request, agent: str \| None` | `Any` | Implement `plan`. |
+| [session_console.py](session_console.py#L278) | `replace_plan` | `session_id: str, body: PlanPayload, request: Request, agent: str` | `Any` | Implement `replace_plan`. |
+| [session_console.py](session_console.py#L283) | `update_plan_task` | `session_id: str, task_id: str, body: TaskStatusPayload, request: Request, agent: str` | `Any` | Implement `update_plan_task`. |
+| [session_console.py](session_console.py#L286) | `events` | `session_id: str, request: Request, execution_id: str \| None, before: int \| None, limit: int` | `Any` | Implement `events`. |
+| [session_console.py](session_console.py#L291) | `event_attempts` | `session_id: str, request: Request` | `Any` | Implement `event_attempts`. |
+| [session_console.py](session_console.py#L296) | `steers` | `session_id: str, request: Request, agent: str \| None` | `Any` | Implement `steers`. |
+| [session_console.py](session_console.py#L300) | `events_stream` | `session_id: str, request: Request, cursor: int, ephemeral_cursor: int \| None, last_event_id: str \| None` | `StreamingResponse` | Follow durable lifecycle facts so the browser renders live deltas. |
+| [session_console.py](session_console.py#L347) | `usage` | `session_id: str, request: Request` | `Any` | Implement `usage`. |
+| [session_console.py](session_console.py#L349) | `usage_series` | `session_id: str, request: Request` | `Any` | Implement `usage_series`. |
+| [session_console.py](session_console.py#L351) | `context` | `session_id: str, agent: str, request: Request, before: int \| None, limit: int` | `Any` | Return the newest context page or one older cursor page. |
+| [session_console.py](session_console.py#L368) | `archive_context` | `session_id: str, agent: str, request: Request, before: int \| None, limit: int` | `Any` | Return one archive-only page of one Agent's compacted-out context. |
+| [session_console.py](session_console.py#L386) | `export_context` | `session_id: str, agent: str, request: Request, before: int \| None, limit: int` | `dict[str, object]` | Export one bounded durable context page without reading all history. |
+| [session_console.py](session_console.py#L419) | `import_context` | `session_id: str, agent: str, request: Request, payload: object` | `Any` | Append a selected portable package to one idle Session Agent. |
+| [session_console.py](session_console.py#L446) | `context_graph` | `session_id: str, agent: str, request: Request` | `Any` | Implement `context_graph`. |
+| [session_console.py](session_console.py#L448) | `request_preview` | `session_id: str, agent: str, body: RequestPreviewInput, request: Request` | `Any` | Compose the next dispatch-ready model request without sending it. |
+| [session_console.py](session_console.py#L463) | `compaction_input` | `session_id: str, agent: str, request: Request` | `Any` | Implement `compaction_input`. |
+| [session_console.py](session_console.py#L466) | `agent_calls` | `session_id: str, agent: str, request: Request, limit: int, execution_id: str \| None` | `Any` | Return the journal-derived LLM call ledger for one Agent. |
+| [session_console.py](session_console.py#L485) | `_core_context_exchange` | `request: Request` | `Any` | Resolve the application-owned portable context exchange service. |
+| [session_console.py](session_console.py#L500) | `_package` | `value: ContextPackage` | `dict[str, object]` | Serialize one portable package without exposing executable tool data. |
+| [session_console.py](session_console.py#L515) | `compaction_history` | `session_id: str, agent: str, request: Request, before: int \| None, limit: int` | `Any` | Implement `compaction_history`. |
+| [session_console.py](session_console.py#L520) | `compaction_record` | `session_id: str, agent: str, compaction_id: str, request: Request` | `Any` | Implement `compaction_record`. |
+| [sessions.py](sessions.py#L28) | `_session_status` | `snapshot: Any` | `str` | Implement `_session_status`. |
+| [sessions.py](sessions.py#L53) | `_core` | `request: Request` | `AngelusCore` | Resolve the app-owned core without manufacturing application state. |
+| [sessions.py](sessions.py#L58) | `_open_directory` | `path: Path` | `None` | Ask the host desktop to open an existing directory. |
+| [sessions.py](sessions.py#L85) | `list_sessions` | `request: Request` | `dict[str, list[dict[str, Any]]]` | List durable workspace identities, not process-local execution state. |
+| [sessions.py](sessions.py#L105) | `list_workspaces` | `request: Request` | `dict[str, list[dict[str, Any]]]` | Compatibility alias during the session/workspace naming migration. |
+| [sessions.py](sessions.py#L116) | `create_session` | `payload: CreateSessionRequest, request: Request` | `dict[str, Any]` | Create an empty session; Agent and graph configuration come afterwards. |
+| [sessions.py](sessions.py#L135) | `create_workspace` | `payload: CreateSessionRequest, request: Request` | `dict[str, Any]` | Compatibility alias for clients that still call a workspace a workspace. |
+| [sessions.py](sessions.py#L141) | `open_session_folder` | `session_id: str, request: Request` | `dict[str, str]` | Open the session project directory in the host file manager. |
+| [sessions.py](sessions.py#L156) | `delete_session` | `session_id: str, payload: DeleteSessionRequest, request: Request` | `dict[str, str]` | Delete one confirmed Session after its active execution has stopped. |
+| [sessions.py](sessions.py#L169) | `delete_session_async` | `session_id: str, payload: DeleteSessionRequest, request: Request` | `dict[str, Any]` | Implement `delete_session_async`. |
+| [sessions.py](sessions.py#L179) | `delete_operation_status` | `operation_id: str, request: Request` | `dict[str, Any]` | Implement `delete_operation_status`. |
+| [sessions.py](sessions.py#L187) | `rename_session` | `session_id: str, payload: RenameSessionRequest, request: Request` | `dict[str, str]` | Rename one Session without changing its state or execution history. |
+| [sessions.py](sessions.py#L199) | `get_session_messages` | `session_id: str, request: Request, before: int \| None, limit: int, agent: str \| None` | `dict[str, Any]` | Return one Agent's durable context as a chronological chat page. |
+| [settings.py](settings.py#L74) | `_core` | `request: Request` | `AngelusCore` | Resolve host-owned core without creating a second settings store. |
+| [settings.py](settings.py#L84) | `tool_registry` | `request: Request` | `ToolCatalog` | Return categories and tools actually registered by backend providers. |
+| [settings.py](settings.py#L97) | `context_handlers` | `None` | `dict[str, Any]` | Return the context strategies available to future Session runs. |
+| [settings.py](settings.py#L126) | `version` | `None` | `RuntimeVersions` | Return independent Angelus and llmfetcher runtime versions. |
+| [settings.py](settings.py#L136) | `list_connectors` | `request: Request` | `dict[str, list[ConnectorView]]` | List global connectors without serializing credentials in HTTP output. |
+| [settings.py](settings.py#L142) | `test_connector` | `payload: ConnectorTestPayload, request: Request` | `Any` | Probe the draft model without saving or binding a connector. |
+| [settings.py](settings.py#L156) | `discover_models` | `payload: ModelDiscoveryPayload, request: Request` | `Any` | Return remote model metadata; never save drafts or serialize secrets. |
+| [settings.py](settings.py#L170) | `create_connector` | `payload: ConnectorPayload, request: Request` | `ConnectorView` | Create one globally reusable connector and return its public projection. |
+| [settings.py](settings.py#L179) | `replace_connector` | `connector_id: str, payload: ConnectorPayload, request: Request` | `ConnectorView` | Replace metadata, retaining a secret when the supplied API key is blank. |
+| [settings.py](settings.py#L190) | `delete_connector` | `connector_id: str, request: Request` | `None` | Delete connector metadata and clear optional Session defaults. |
+| [settings.py](settings.py#L203) | `get_global_profile` | `request: Request` | `dict[str, Any]` | Return global defaults for future Session attempts, not a live config. |
+| [settings.py](settings.py#L209) | `put_global_profile` | `payload: ProfilePayload, request: Request` | `dict[str, Any]` | Validate then atomically replace global defaults for later attempts. |
+| [settings.py](settings.py#L218) | `get_session_profile` | `session_id: str, request: Request` | `dict[str, Any]` | Return one Session's effective future-attempt profile and inheritance. |
+| [settings.py](settings.py#L227) | `put_session_profile` | `session_id: str, payload: ProfilePayload, request: Request` | `dict[str, Any]` | Validate then atomically replace one Session's future-run override. |
+| [settings.py](settings.py#L238) | `delete_session_profile` | `session_id: str, request: Request` | `dict[str, Any]` | Discard a Session override and return its now-inherited effective profile. |
+| [settings.py](settings.py#L247) | `get_session_preferences` | `session_id: str, request: Request` | `SessionPreference` | Return optional UI preferences, including the default connector. |
+| [settings.py](settings.py#L262) | `put_session_preferences` | `session_id: str, payload: SessionPreferencesPayload, request: Request` | `SessionPreference` | Implement `put_session_preferences`. |
 | [workspace_directory.py](workspace_directory.py#L19) | `pick_workspace_directory` | `None` | `dict[str, bool \| str \| None]` | Ask the system resource manager to select one absolute directory. |
 
 ## Class Map
@@ -238,26 +280,32 @@ replaced solely by `settings.py`.
 | Source | Class | Constructor / field input types | Base(s) | Semantics |
 |---|---|---|---|---|
 | [attachments.py](attachments.py#L38) | `ArtifactUpload` | `data_base64: str, logical_name: str, mime_type: str` | `BaseModel` | JSON upload contract for non-image Session artifacts. |
-| [compact.py](compact.py#L22) | `CompactRequest` | `agent: str` | `BaseModel` | Provide `CompactRequest` behavior. |
+| [compact.py](compact.py#L43) | `CompactRequest` | `agent: str` | `BaseModel` | Provide `CompactRequest` behavior. |
+| [compact.py](compact.py#L47) | `_AbstractText` | `None` | `object` | Turn the streamed compaction response into clean, incremental text. |
 | [external_agent_hub.py](external_agent_hub.py#L20) | `ExternalAgentInput` | `id: str, title: str, adapter_kind: str, endpoint: str, connector_id: str, enabled: bool, description: str` | `object` | Validated HTTP body fields for a complete external Agent definition. |
 | [plugins.py](plugins.py#L22) | `PluginConfirmation` | `confirm: bool, grant_permissions: bool` | `BaseModel` | Explicit browser confirmation required for executable plugin actions. |
 | [runs.py](runs.py#L36) | `RunImageReference` | `attachment_id: str, media_type: Literal['image/png', 'image/jpeg', 'image/webp', 'image/gif'], detail: Literal['auto', 'low', 'high']` | `BaseModel` | An existing Session image, never arbitrary paths or remote URLs. |
 | [runs.py](runs.py#L45) | `RunRequest` | `session_id: str, message: str, images: list[RunImageReference], target_agent: str \| None, connector_id: str \| None` | `BaseModel` | HTTP input for one configured Session execution. |
 | [runs.py](runs.py#L61) | `StopRequest` | `reason: str` | `BaseModel` | HTTP input for either graceful or forced stop. |
 | [runs.py](runs.py#L68) | `AgentControlRequest` | `agent_id: str, action: str, message: str, reason: str, images: list[RunImageReference]` | `object` | Typed input for an all-Agent or targeted runtime command. |
-| [session_console.py](session_console.py#L20) | `AgentEdit` | `name: str, system_prompt: str` | `object` | Typed input for an idle graph worker edit. |
-| [session_console.py](session_console.py#L31) | `ConnectionEdit` | `source: str, target: str` | `object` | Typed input for a directed dependency mutation. |
-| [session_console.py](session_console.py#L42) | `MapperEdit` | `agent: str, mode: str` | `object` | Typed input for a declarative input mapper. |
-| [session_console.py](session_console.py#L53) | `RouterEdit` | `agent: str, targets: list[str]` | `object` | Typed input for a declarative dynamic router. |
-| [session_console.py](session_console.py#L65) | `RequestPreviewInput` | `message: str` | `object` | Typed input for one no-send next-request composition. |
-| [session_console.py](session_console.py#L77) | `RecoveryRequest` | `execution_id: str \| None` | `object` | Optional source execution selected for safe guided recovery. |
-| [session_console.py](session_console.py#L83) | `PlanPayload` | `goal: str, summary: str, tasks: list[dict[str, object]]` | `BaseModel` | Provide `PlanPayload` behavior. |
-| [session_console.py](session_console.py#L89) | `TaskStatusPayload` | `status: str` | `BaseModel` | Provide `TaskStatusPayload` behavior. |
-| [sessions.py](sessions.py#L32) | `CreateSessionRequest` | `session_id: str \| None, name: str, project_path: str \| None` | `BaseModel` | HTTP input for an empty logical Session and its workspace. |
-| [sessions.py](sessions.py#L40) | `DeleteSessionRequest` | `confirmation: str` | `BaseModel` | Explicit confirmation for an irreversible session-data deletion. |
-| [sessions.py](sessions.py#L46) | `RenameSessionRequest` | `name: str` | `BaseModel` | HTTP input for changing one Session's display name only. |
+| [session_console.py](session_console.py#L21) | `AgentEdit` | `name: str, system_prompt: str` | `object` | Typed input for an idle graph worker edit. |
+| [session_console.py](session_console.py#L32) | `ConnectionEdit` | `source: str, target: str` | `object` | Typed input for a directed dependency mutation. |
+| [session_console.py](session_console.py#L43) | `MapperEdit` | `agent: str, mode: str` | `object` | Typed input for a declarative input mapper. |
+| [session_console.py](session_console.py#L54) | `RouterEdit` | `agent: str, targets: list[str]` | `object` | Typed input for a declarative dynamic router. |
+| [session_console.py](session_console.py#L66) | `RequestPreviewInput` | `message: str, context_handler: str \| None` | `object` | Typed input for one no-send next-request composition. |
+| [session_console.py](session_console.py#L81) | `RecoveryRequest` | `execution_id: str \| None` | `object` | Optional source execution selected for safe guided recovery. |
+| [session_console.py](session_console.py#L87) | `WorkflowNode` | `id: str, system_prompt: str` | `BaseModel` | Stable identity and instructions of one persisted Agent. |
+| [session_console.py](session_console.py#L94) | `WorkflowEdge` | `source: str, target: str` | `BaseModel` | One declared dependency, never a runtime delegation. |
+| [session_console.py](session_console.py#L101) | `WorkflowPayload` | `nodes: list[WorkflowNode], edges: list[WorkflowEdge], mappers: dict[str, str], routers: dict[str, list[str]]` | `BaseModel` | One complete draft; plans and credentials are not editable here. |
+| [session_console.py](session_console.py#L110) | `PlanPayload` | `goal: str, summary: str, tasks: list[dict[str, object]]` | `BaseModel` | Provide `PlanPayload` behavior. |
+| [session_console.py](session_console.py#L116) | `TaskStatusPayload` | `status: str` | `BaseModel` | Provide `TaskStatusPayload` behavior. |
+| [sessions.py](sessions.py#L33) | `CreateSessionRequest` | `session_id: str \| None, name: str, project_path: str \| None` | `BaseModel` | HTTP input for an empty logical Session and its workspace. |
+| [sessions.py](sessions.py#L41) | `DeleteSessionRequest` | `confirmation: str` | `BaseModel` | Explicit confirmation for an irreversible session-data deletion. |
+| [sessions.py](sessions.py#L47) | `RenameSessionRequest` | `name: str` | `BaseModel` | HTTP input for changing one Session's display name only. |
 | [settings.py](settings.py#L26) | `ConnectorPayload` | `name: str, provider: str, model: str, api_url: str, api_key: str` | `BaseModel` | Public connector metadata plus an optional write-only API key. |
-| [settings.py](settings.py#L44) | `ProfilePayload` | `settings: dict[str, Any]` | `BaseModel` | A complete profile document for global defaults or one Session override. |
-| [settings.py](settings.py#L208) | `SessionPreferencesPayload` | `default_connector_id: str \| None` | `BaseModel` | Optional Session convenience settings, independent from run profile. |
+| [settings.py](settings.py#L44) | `ModelDiscoveryPayload` | `connector_id: str \| None, provider: str, api_url: str, api_key: str, models_url: str` | `BaseModel` | Unsaved connector fields used only for remote model discovery. |
+| [settings.py](settings.py#L53) | `ConnectorTestPayload` | `connector_id: str \| None, provider: str, model: str, api_url: str, api_key: str, name: str` | `BaseModel` | One explicit draft inference probe, independent of saved configuration. |
+| [settings.py](settings.py#L63) | `ProfilePayload` | `settings: dict[str, Any]` | `BaseModel` | A complete profile document for global defaults or one Session override. |
+| [settings.py](settings.py#L255) | `SessionPreferencesPayload` | `default_connector_id: str \| None` | `BaseModel` | Optional Session convenience settings, independent from run profile. |
 
 <!-- END GENERATED SYMBOL MAP -->

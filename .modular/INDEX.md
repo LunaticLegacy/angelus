@@ -1,0 +1,40 @@
+# .modular/ — 架构与改动设计索引
+
+本目录记录模块所有权、接口契约、依赖验证与实施计划。设计状态与实现状态分别标注；
+需求优先级及用户验收以 [TASK.md](../TASK.md) 为准。
+
+| 文件 | 语义与状态 |
+|---|---|
+| [00-problem.md](00-problem.md) | 问题、目标和约束；包含本次模型发现与缓存统计设计。 |
+| [01-boundaries.md](01-boundaries.md) | 模块边界和所有权。 |
+| [02-semantics.md](02-semantics.md) | 领域语义和状态约束。 |
+| [03-contracts.md](03-contracts.md) | 公共接口契约；缓存 IR v2 属于待实现契约。 |
+| [04-dependency-graph.md](04-dependency-graph.md) | 允许的依赖方向。 |
+| [05-validation.md](05-validation.md) | 设计与实现检查记录；PASS 需结合对应阶段理解。 |
+| [06-implementation-plan.md](06-implementation-plan.md) | 实施顺序、文件范围和验收要求。 |
+| [context-storage-schema-design.md](context-storage-schema-design.md) | 摘要/压缩历史同库 schema、JSON 入口、事务与故障语义；存储/压缩/只读 API 已实施并验证，待用户验收。 |
+| [context-storage-schema.sql](context-storage-schema.sql) | 七表 DDL 参考；运行时静态 schema 在 llmfetcher/context_handlers/durable.py，不是迁移脚本。 |
+| [architecture.yaml](architecture.yaml) | 架构依赖约束及设计补充说明。 |
+| [agent-workspace-design.md](agent-workspace-design.md) | Agent 执行图面板：配置/执行视图、节点详情、Mapper/Router、草稿、原子保存与并发；设计及首版实现完成，已接入真实工作台，待用户验收。 |
+| [cache-accounting-design.md](cache-accounting-design.md) | 缓存统计 IR v2：读写分离、未知值、handler 映射、聚合覆盖率、持久化和展示；设计保留为参考、暂缓实施；当前采用 Anthropic handler 定向修正。 |
+
+连接器工作区、模型发现和模型候选选择行为已实现；临时连接是未保存草稿，必须保存后
+才能绑定会话，早期“临时执行快照”措辞已由后续验证记录纠正。
+Agent 执行图专用面板及原子保存已接入真实工作台；侧栏工具栏已替换，待用户验收。独立原型保留为设计参考。
+旧会话兼容与迁移已取消，历史设计描述不构成当前实施任务。
+
+<!-- BEGIN GENERATED SYMBOL MAP -->
+
+## Function Map
+
+| Source | Function / method | Input types | Output type | Semantics |
+|---|---|---|---|---|
+| — | — | `None` | `None` | 本索引范围不直接拥有可执行函数；沿 Route Map 进入下级索引。 |
+
+## Class Map
+
+| Source | Class | Constructor / field input types | Base(s) | Semantics |
+|---|---|---|---|---|
+| — | — | `None` | `object` | 本索引范围不直接声明类；沿 Route Map 进入下级索引。 |
+
+<!-- END GENERATED SYMBOL MAP -->
