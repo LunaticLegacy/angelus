@@ -112,3 +112,8 @@ Identity labels remain owned by agent-identity. No transport or scheduling chang
 Session-list owns the current expanded navigation's search input and preserves its
 value on same-session list replacement. app filters rendered navigation only;
 selection/currentAgents remain unfiltered. Subagent scroll belongs to presentation.
+
+
+## Agent semantics: Boundaries (2026-12-17)
+Canonical scoped contract: [agent-semantics-design](../docs/agent-semantics-design.md).
+Baseline: [agent-semantics-baseline](../docs/agent-semantics-baseline.md).

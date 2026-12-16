@@ -60,3 +60,8 @@ Sage 与旧数据迁移不在本轮授权范围；详见专项设计。
 Architecture PASS / Implementation PASS（存储、压缩、查询 API）。233 项、38 个子用例
 通过；新 SQL 命名绑定检查通过。测试覆盖 DB/JSON 分离失败、归档回滚、CAS、重启、
 取消、幂等、graph、编辑、可观测请求重试与只读查询。未接入历史 UI/自动格式转换。
+
+
+## Agent semantics: Validation PASS (2026-12-17)
+Canonical scoped contract: [agent-semantics-design](../docs/agent-semantics-design.md).
+Baseline: [agent-semantics-baseline](../docs/agent-semantics-baseline.md).

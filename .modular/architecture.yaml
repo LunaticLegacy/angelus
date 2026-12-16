@@ -43,3 +43,8 @@ validation: PASS
 # Durable context storage implemented: context_handlers owns canonical SQLite head/summaries/compactions.
 # Existing handler -> storage / Agent -> fetcher / host -> llmfetcher directions remain unchanged.
 # DB commits are authoritative; JSON/journal are mirrors/notifications. No automatic legacy conversion.
+
+# Agent semantics AS-01 scoped architecture PASS (docs/agent-semantics-design.md).
+# Existing edges extended: kernel owns facts/tasks, console owns definition/history
+# mirror, application coordinates rebuild, projection is read-only, UI uses API.
+# No new runtime cross-layer direction; task-history store is inside console_module.

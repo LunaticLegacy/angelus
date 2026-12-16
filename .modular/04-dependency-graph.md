@@ -21,3 +21,8 @@ app -> workspace -> graph-view；workspace -> inspector-api -> backend -> SwarmG
 ## 摘要存储提案依赖检查
 沿用 handler -> storage、Agent -> handler/fetcher、宿主 -> llmfetcher、UI -> API；
 无新增运行模块或反向依赖。设计文件：context-storage-schema-design.md。尚未实施。
+
+
+## Agent semantics: Dependencies (2026-12-17)
+Canonical scoped contract: [agent-semantics-design](../docs/agent-semantics-design.md).
+Baseline: [agent-semantics-baseline](../docs/agent-semantics-baseline.md).

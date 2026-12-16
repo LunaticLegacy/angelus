@@ -123,3 +123,8 @@ An expanded Session always exposes #agent-search regardless of Agent count.
 Search matches Agent name/ID, keeps All/Coordinator selectable and never changes
 selection. Collapse preserves query; Session switch clears it. Only the Subagent
 group has a bounded inner scroll; fixed entries and workflow Agents stay outside.
+
+
+## Agent semantics: Contracts (2026-12-17)
+Canonical scoped contract: [agent-semantics-design](../docs/agent-semantics-design.md).
+Baseline: [agent-semantics-baseline](../docs/agent-semantics-baseline.md).

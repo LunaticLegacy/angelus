@@ -6,7 +6,10 @@
 
 | File | Purpose |
 |---|---|
-| `agent-semantics-system-prompt.md` | Agent/Subagent 跨层语义重构的 Angelus coordinator 系统提示词、工具使用边界与首次只读设计任务；对应 TASK.md 的 AS-00～AS-07，尚未执行重构。 |
+| `agent-semantics-system-prompt.md` | Agent/Subagent 跨层语义重构的 Angelus coordinator 系统提示词、工具使用边界与首次只读设计任务；对应 TASK.md 的 AS-00～AS-07，重构进行中。 |
+| `agent-semantics-design.md` | Agent/Subagent 语义契约：身份与任务所有权、关系与失败规则、分阶段实施计划。 |
+| `agent-semantics-baseline.md` | 2026-12-17 调用链、持久化、投影与验证基线，含可运行检查命令。 |
+| `agent-semantics-progress-review.md` | 2026-12-17 工作树与改造进度核查、局部停止终态修复、删除节点投影残留复现及后续收尾验证记录。 |
 | `semantic-map.md` | 架构、模块 API、类层级与函数职责的代码语义参考。 |
 | `current-code-architecture-mermaid.md` | 基于当前工作树的 Mermaid 架构、依赖、类/方法/字段、函数和全局变量语义图；明确现行与未挂载路径。 |
 | `session-console-backend-design.md` | 右侧任务控制台的后端优先设计、Session 所有权边界与 API 契约。 |

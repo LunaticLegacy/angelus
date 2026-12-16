@@ -18,7 +18,7 @@ or terminal presentation logic.
 | `SessionService.rebuild_swarm` | Materialize the typed, secret-free console graph blueprint using the effective Session profile. |
 | `ToolRegistry.materialize` | Attach only profile-authorized registered Tools to the coordinator and every restored worker. |
 | `SessionService.delete` | Force-stop, remove Angelus state/legacy archive/catalog/aggregate in safe order. |
-| `ExecutionService.start` | Confirm coordinator, validate optional targeted Agent, subscribe one attempt-scoped journal hook, run the selected Agent or complete AgentSwarm, checkpoint safe graph/context-pointer generations after persisted Agent rounds, and turn a failed root marker into a failed attempt. |
+| `ExecutionService.start` | Confirm coordinator, validate optional targeted Agent, subscribe one attempt-scoped journal hook, run the selected Agent or complete AgentSwarm, checkpoint safe graph/context-pointer generations after persisted Agent rounds, and distinguish root cancellation (stopped) from root failure (failed). |
 | `ExecutionService.stop` | Apply graceful/forced strategy to same Session controller. |
 | `SettingsService.*profile` | Read/replace/clear future-run global or Session profile. |
 | `SettingsService.*connector` | CRUD connector and reject deletion while effective profiles reference it. |
@@ -94,15 +94,15 @@ host execution without putting Session/AgentSwarm ownership into the storage por
 | [context_provider.py](context_provider.py#L40) | `WorkspaceContextProvider.build_blocks` | `snapshot: ContextSnapshot` | `Sequence[ContextBlock]` | Build the durable workspace description for the next request. |
 | [context_provider.py](context_provider.py#L65) | `WorkspaceContextFactory.build` | `request: ContextProviderRequest` | `Sequence[ContextProvider]` | Return the workspace description bound to this Agent. |
 | [context_provider.py](context_provider.py#L81) | `workspace_context_registration` | `None` | `ContextProviderRegistration` | Return the workspace source registration for the process registry. |
-| [execution_service.py](execution_service.py#L36) | `_remove_journal_hook` | `swarm: object, hook: object` | `None` | Best-effort remove an attempt-local hook across supported swarm builds. |
-| [execution_service.py](execution_service.py#L86) | `ExecutionService.start` | `session_id: str, message: str, recovery: dict[str, object] \| None, images: list[dict[str, Any]] \| None, target_agent: str \| None, connector_id: str \| None` | `ExecutionSnapshot` | Start the configured Session AgentSwarm under a fresh attempt. |
-| [execution_service.py](execution_service.py#L274) | `ExecutionService._validate_images` | `session: Any, images: list[dict[str, Any]]` | `list[dict[str, Any]]` | Resolve ownership and metadata before an execution can start. |
-| [execution_service.py](execution_service.py#L303) | `ExecutionService.recover` | `session_id: str, execution_id: str \| None` | `ExecutionSnapshot` | Start a safe, guided continuation from a verified RunGraph checkpoint. |
-| [execution_service.py](execution_service.py#L337) | `ExecutionService.status` | `session_id: str` | `ExecutionSnapshot` | Return current in-process execution state, or synthetic idle state. |
-| [execution_service.py](execution_service.py#L350) | `ExecutionService.stop` | `session_id: str, force: bool, reason: str` | `ExecutionSnapshot` | Request graceful or forced cancellation through the same controller. |
-| [execution_service.py](execution_service.py#L370) | `ExecutionService.control` | `session_id: str, agent_id: str, action: str, message: str, reason: str` | `AgentControlReceipt` | Route one typed browser command to all or one active Agent. |
-| [execution_service.py](execution_service.py#L429) | `ExecutionService.events` | `session_id: str` | `Iterator[dict[str, Any]]` | Yield durable events from the most recent in-process attempt. |
-| [execution_service.py](execution_service.py#L443) | `ExecutionService._require_session` | `session_id: str` | `None` | Raise ``UnknownSession`` before an operation reaches Session state. |
+| [execution_service.py](execution_service.py#L37) | `_remove_journal_hook` | `swarm: object, hook: object` | `None` | Best-effort remove an attempt-local hook across supported swarm builds. |
+| [execution_service.py](execution_service.py#L87) | `ExecutionService.start` | `session_id: str, message: str, recovery: dict[str, object] \| None, images: list[dict[str, Any]] \| None, target_agent: str \| None, connector_id: str \| None` | `ExecutionSnapshot` | Start the configured Session AgentSwarm under a fresh attempt. |
+| [execution_service.py](execution_service.py#L280) | `ExecutionService._validate_images` | `session: Any, images: list[dict[str, Any]]` | `list[dict[str, Any]]` | Resolve ownership and metadata before an execution can start. |
+| [execution_service.py](execution_service.py#L309) | `ExecutionService.recover` | `session_id: str, execution_id: str \| None` | `ExecutionSnapshot` | Start a safe, guided continuation from a verified RunGraph checkpoint. |
+| [execution_service.py](execution_service.py#L343) | `ExecutionService.status` | `session_id: str` | `ExecutionSnapshot` | Return current in-process execution state, or synthetic idle state. |
+| [execution_service.py](execution_service.py#L356) | `ExecutionService.stop` | `session_id: str, force: bool, reason: str` | `ExecutionSnapshot` | Request graceful or forced cancellation through the same controller. |
+| [execution_service.py](execution_service.py#L376) | `ExecutionService.control` | `session_id: str, agent_id: str, action: str, message: str, reason: str` | `AgentControlReceipt` | Route one typed browser command to all or one active Agent. |
+| [execution_service.py](execution_service.py#L435) | `ExecutionService.events` | `session_id: str` | `Iterator[dict[str, Any]]` | Yield durable events from the most recent in-process attempt. |
+| [execution_service.py](execution_service.py#L449) | `ExecutionService._require_session` | `session_id: str` | `None` | Raise ``UnknownSession`` before an operation reaches Session state. |
 | [session_service.py](session_service.py#L32) | `_tap_compaction_stream` | `linear: 'ContextHandlerLinear', on_delta: Callable[[str], None]` | `Iterator[None]` | Forward the compaction model output to ``on_delta`` while it streams. |
 | [session_service.py](session_service.py#L96) | `SessionService.delete_async` | `session_id: str, confirmation: str` | `'SessionDeleteOperation'` | Implement `SessionService.delete_async`. |
 | [session_service.py](session_service.py#L107) | `SessionService.delete_operation` | `operation_id: str` | `'SessionDeleteOperation'` | Implement `SessionService.delete_operation`. |
@@ -145,19 +145,19 @@ host execution without putting Session/AgentSwarm ownership into the storage por
 | [swarm_graph_service.py](swarm_graph_service.py#L227) | `SwarmGraphService.replace_workflow` | `session_id: str, expected_revision: str, nodes: list[dict], edges: list[dict], mappers: dict[str, str], routers: dict[str, list[str]]` | `dict[str, object]` | Commit a validated workflow atomically against execution start and other editors. |
 | [swarm_graph_service.py](swarm_graph_service.py#L263) | `SwarmGraphService.materialize` | `session_id: str` | `None` | Rebuild the live swarm from the durable blueprint. |
 | [swarm_graph_service.py](swarm_graph_service.py#L281) | `SwarmGraphService.control_nodes` | `session_id: str` | `list[dict[str, object]]` | Return agent nodes used to pre-register control views. |
-| [swarm_graph_service.py](swarm_graph_service.py#L318) | `SwarmGraphService.add_agent` | `session_id: str, name: str, system_prompt: str` | `SwarmGraphResult` | Add one worker to the durable and live graph through one path. |
-| [swarm_graph_service.py](swarm_graph_service.py#L367) | `SwarmGraphService.remove_agent` | `session_id: str, name: str` | `SwarmGraphResult` | Remove one worker from the durable and live graph through one path. |
-| [swarm_graph_service.py](swarm_graph_service.py#L415) | `SwarmGraphService.dispatch_agent` | `session_id: str, name: str, system_prompt: str, dispatch: Callable[[object], object]` | `SwarmGraphResult` | Create one Worker and dispatch its first task through one path. |
-| [swarm_graph_service.py](swarm_graph_service.py#L470) | `SwarmGraphService.add_connection` | `session_id: str, source: str, target: str` | `SwarmGraphResult` | Add one acyclic dependency edge through one path. |
-| [swarm_graph_service.py](swarm_graph_service.py#L493) | `SwarmGraphService.remove_connection` | `session_id: str, source: str, target: str` | `SwarmGraphResult` | Remove one dependency edge through one path. |
-| [swarm_graph_service.py](swarm_graph_service.py#L516) | `SwarmGraphService.set_mapper` | `session_id: str, agent: str, mode: str` | `SwarmGraphResult` | Set one declarative mapper through one path. |
-| [swarm_graph_service.py](swarm_graph_service.py#L539) | `SwarmGraphService.set_router` | `session_id: str, agent: str, targets: list[str]` | `SwarmGraphResult` | Set one fixed router target list through one path. |
-| [swarm_graph_service.py](swarm_graph_service.py#L562) | `SwarmGraphService._mutate` | `session_id: str, mutate: Callable[[ConsoleState], None], apply_live: Callable[[object], str], status: str` | `SwarmGraphResult` | Apply one persisted topology mutation and mirror it to a live swarm. |
-| [swarm_graph_service.py](swarm_graph_service.py#L602) | `SwarmGraphService._decorate` | `graph: dict[str, object], blueprint: object, live: bool` | `None` | Attach roles, mappers, routers, revision and the data source. |
-| [swarm_graph_service.py](swarm_graph_service.py#L677) | `SwarmGraphService._session` | `session_id: str` | `'Session'` | Resolve one Session without hiding an unknown identity. |
-| [swarm_graph_service.py](swarm_graph_service.py#L692) | `SwarmGraphService._is_live` | `session: 'Session'` | `bool` | Return whether the Session has an active execution attempt. |
-| [swarm_graph_service.py](swarm_graph_service.py#L705) | `SwarmGraphService._require_console` | `session: 'Session'` | `ConsoleState` | Require the durable console state used by every topology mutation. |
-| [swarm_graph_service.py](swarm_graph_service.py#L722) | `SwarmGraphService._require_live_swarm` | `session: 'Session'` | `object` | Require a materialized live swarm for an active mutation. |
+| [swarm_graph_service.py](swarm_graph_service.py#L329) | `SwarmGraphService.add_agent` | `session_id: str, name: str, system_prompt: str` | `SwarmGraphResult` | Add one worker to the durable and live graph through one path. |
+| [swarm_graph_service.py](swarm_graph_service.py#L378) | `SwarmGraphService.remove_agent` | `session_id: str, name: str` | `SwarmGraphResult` | Remove one worker from the durable and live graph through one path. |
+| [swarm_graph_service.py](swarm_graph_service.py#L426) | `SwarmGraphService.dispatch_agent` | `session_id: str, name: str, system_prompt: str, dispatch: Callable[[object], object]` | `SwarmGraphResult` | Create one Worker and dispatch its first task through one path. |
+| [swarm_graph_service.py](swarm_graph_service.py#L481) | `SwarmGraphService.add_connection` | `session_id: str, source: str, target: str` | `SwarmGraphResult` | Add one acyclic dependency edge through one path. |
+| [swarm_graph_service.py](swarm_graph_service.py#L504) | `SwarmGraphService.remove_connection` | `session_id: str, source: str, target: str` | `SwarmGraphResult` | Remove one dependency edge through one path. |
+| [swarm_graph_service.py](swarm_graph_service.py#L527) | `SwarmGraphService.set_mapper` | `session_id: str, agent: str, mode: str` | `SwarmGraphResult` | Set one declarative mapper through one path. |
+| [swarm_graph_service.py](swarm_graph_service.py#L550) | `SwarmGraphService.set_router` | `session_id: str, agent: str, targets: list[str]` | `SwarmGraphResult` | Set one fixed router target list through one path. |
+| [swarm_graph_service.py](swarm_graph_service.py#L573) | `SwarmGraphService._mutate` | `session_id: str, mutate: Callable[[ConsoleState], None], apply_live: Callable[[object], str], status: str` | `SwarmGraphResult` | Apply one persisted topology mutation and mirror it to a live swarm. |
+| [swarm_graph_service.py](swarm_graph_service.py#L613) | `SwarmGraphService._decorate` | `graph: dict[str, object], blueprint: object, live: bool` | `None` | Attach roles, mappers, routers, revision and the data source. |
+| [swarm_graph_service.py](swarm_graph_service.py#L688) | `SwarmGraphService._session` | `session_id: str` | `'Session'` | Resolve one Session without hiding an unknown identity. |
+| [swarm_graph_service.py](swarm_graph_service.py#L703) | `SwarmGraphService._is_live` | `session: 'Session'` | `bool` | Return whether the Session has an active execution attempt. |
+| [swarm_graph_service.py](swarm_graph_service.py#L716) | `SwarmGraphService._require_console` | `session: 'Session'` | `ConsoleState` | Require the durable console state used by every topology mutation. |
+| [swarm_graph_service.py](swarm_graph_service.py#L733) | `SwarmGraphService._require_live_swarm` | `session: 'Session'` | `object` | Require a materialized live swarm for an active mutation. |
 
 ## Class Map
 
@@ -171,9 +171,9 @@ host execution without putting Session/AgentSwarm ownership into the storage por
 | [agent_control.py](agent_control.py#L267) | `AgentControlReceipt` | `session_id: str, execution_id: str, agent_id: str, action: str, target_agents: tuple[str, ...], queued: bool, steer_id: str \| None` | `object` | Acknowledgement for one accepted Agent control command. |
 | [context_provider.py](context_provider.py#L18) | `WorkspaceContextProvider` | `project_path: Path \| None, state_path: Path, agent_name: str` | `object` | Expose the bound project and Angelus state directories to an Agent. |
 | [context_provider.py](context_provider.py#L62) | `WorkspaceContextFactory` | `None` | `object` | Materialize the workspace source for one Agent. |
-| [execution_service.py](execution_service.py#L21) | `UnknownSession` | `None` | `LookupError` | Raised when a lifecycle request does not name a registered session. |
-| [execution_service.py](execution_service.py#L26) | `_JournalBinding` | `attempt: ExecutionAttempt[object] \| None` | `object` | Attempt-scoped target used by a swarm hook before worker scheduling. |
-| [execution_service.py](execution_service.py#L69) | `ExecutionService` | `core: 'AngelusCore'` | `object` | Perform Session execution lifecycle use cases without transport code. |
+| [execution_service.py](execution_service.py#L22) | `UnknownSession` | `None` | `LookupError` | Raised when a lifecycle request does not name a registered session. |
+| [execution_service.py](execution_service.py#L27) | `_JournalBinding` | `attempt: ExecutionAttempt[object] \| None` | `object` | Attempt-scoped target used by a swarm hook before worker scheduling. |
+| [execution_service.py](execution_service.py#L70) | `ExecutionService` | `core: 'AngelusCore'` | `object` | Perform Session execution lifecycle use cases without transport code. |
 | [session_service.py](session_service.py#L73) | `SessionDeleteOperation` | `operation_id: str, session_id: str, state: str, error: str \| None` | `object` | Provide `SessionDeleteOperation` behavior. |
 | [session_service.py](session_service.py#L80) | `SessionService` | `core: 'AngelusCore'` | `object` | Create Sessions and materialize their required coordinator when runnable. |
 | [settings_service.py](settings_service.py#L16) | `SettingsService` | `core: 'AngelusCore'` | `object` | Apply settings transactions without letting HTTP handlers own policy. |

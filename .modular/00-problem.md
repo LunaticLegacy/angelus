@@ -21,3 +21,8 @@ Agent 执行图面板首版设计：替换六按钮区为入口，提供图/详�
 ## 上下文摘要入库 schema 设计
 用户已确认摘要进入原 context.json.sqlite3，同一 JSON 入口；本轮只设计，不实施。
 目标是完整压缩历史与摘要/归档的原子提交；详见 context-storage-schema-design.md。
+
+
+## Agent semantics: Problem and constraints (2026-12-17)
+Canonical scoped contract: [agent-semantics-design](../docs/agent-semantics-design.md).
+Baseline: [agent-semantics-baseline](../docs/agent-semantics-baseline.md).

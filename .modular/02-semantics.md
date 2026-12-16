@@ -21,3 +21,8 @@ Discovery is an explicit read operation, not connector save or model inference. 
 ## 摘要与压缩提交提案
 摘要实体不可变；generated 不等于已应用。context_state 指向当前摘要，DB commit 后
 镜像 JSON/通知日志；revision 不是历史快照。此为设计，尚未改变运行时语义。
+
+
+## Agent semantics: Semantics (2026-12-17)
+Canonical scoped contract: [agent-semantics-design](../docs/agent-semantics-design.md).
+Baseline: [agent-semantics-baseline](../docs/agent-semantics-baseline.md).

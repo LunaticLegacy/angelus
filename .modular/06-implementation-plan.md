@@ -151,3 +151,8 @@ Agent search verification PASS: Chromium one/43-Agent navigation, 41 Subagents,
 name/ID filtering, empty results, pinned ordering, selection and query persistence,
 refresh focus retention, desktop/narrow independent scrolling; architecture and
 locale parity checks PASS. User acceptance pending.
+
+
+## Agent semantics: Implementation plan (2026-12-17)
+Canonical scoped contract: [agent-semantics-design](../docs/agent-semantics-design.md).
+Baseline: [agent-semantics-baseline](../docs/agent-semantics-baseline.md).
