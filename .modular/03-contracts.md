@@ -112,3 +112,14 @@ and internal records never imply unavailable per-call input/output was recorded.
 新入口 format_version=1，SQLite user_version=1，DB head 为权威；既有当前格式不自动
 转换。压缩历史列表/详情 API 已挂载，available=false 区分未建立新格式历史。
 实现/限制及 API 路径见 context-storage-schema-design.md 第 10 节。
+
+## Session navigation
+Active Session renders one #agent-row inside its collapsible navigation; inactive
+Sessions expose no Agent metadata. onListRendered() runs after list identity/DOM
+commit. Collapse retains selection; Session change clears Agent/graph presentation.
+
+## Navigation filtering
+An expanded Session always exposes #agent-search regardless of Agent count.
+Search matches Agent name/ID, keeps All/Coordinator selectable and never changes
+selection. Collapse preserves query; Session switch clears it. Only the Subagent
+group has a bounded inner scroll; fixed entries and workflow Agents stay outside.

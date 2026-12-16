@@ -128,3 +128,26 @@ indexes. No backend changes, provider calls, persisted writes or new recovery.
 Storage/schema/事务、linear/graph/Agent 保存加载、fetch_stream 请求观察、宿主执行
 关联/中断协调以及只读分页/详情 API 已完成。真正的历史压缩 UI 后续单独设计；旧格式
 转换/Sage 专属状态不在本轮范围。运行时加载完整活动消息，展示分页继续有界。
+
+## Session Agent navigation (2026-12-16)
+Architecture PASS: existing frontend composition -> controller -> presentation
+edges remain acyclic; no new domain owner. Scope: session-list/controller, app,
+template/CSS, browser regression, TASK and scoped INDEX. Implement active-session
+mount/collapse, compact Agent rows/breadcrumb, then verify selection, collapse,
+Session switching/no leakage and responsive layout in Chromium. No backend edits.
+
+Verification: architecture PASS; real Chromium navigation and existing workflow /
+native pointer / Escape regressions PASS. No backend or persisted Session changes.
+
+## Agent search and Subagent scrolling
+Architecture PASS: preserve existing frontend composition/controller/presentation
+edges and selection ownership. Scope: session-list, app, CSS/locales/template cache,
+browser regression, TASK and scoped indexes. Add stable search outside rebuilt
+Agent rows, grouped rendering and view-only filtering; verify few/many Agents,
+search focus/selection, collapse preservation, switch reset and independent scroll.
+No backend changes or finished-Agent folding.
+
+Agent search verification PASS: Chromium one/43-Agent navigation, 41 Subagents,
+name/ID filtering, empty results, pinned ordering, selection and query persistence,
+refresh focus retention, desktop/narrow independent scrolling; architecture and
+locale parity checks PASS. User acceptance pending.

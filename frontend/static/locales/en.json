@@ -380,5 +380,13 @@
   "agentIdentity.planTask": "Linked plan task: {task}",
   "agentIdentity.taskInput": "This task receives its objective, handoff and expected artifacts. Its assignment replaces normal Mapper input. Reports go to the report recipient, independently of Router; the recipient is not necessarily its creator.",
   "agentIdentity.mappingHelp": "Mappers organize workflow predecessor outputs. A dispatched assignment replaces this input. Routers select ordinary successors, not report recipients.",
-  "agentIdentity.legend": "Indentation shows explicit reporting relationships. View workflow dependencies in the graph; select a card to inspect context."
+  "agentIdentity.legend": "Indentation shows explicit reporting relationships. View workflow dependencies in the graph; select a card to inspect context.",
+  "agentNav.all": "All",
+  "agentNav.acknowledge": "Acknowledge completion",
+  "agentNav.toggle": "Expand or collapse Agents",
+  "agentNav.navigation": "Current session Agents",
+  "agentNav.search": "Search Agents…",
+  "agentNav.workflow": "Workflow Agents",
+  "agentNav.subagents": "Subagents, independently scrollable",
+  "agentNav.noMatches": "No matching Agents. All and Coordinator remain available."
 }

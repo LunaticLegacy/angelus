@@ -9,7 +9,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Angelus · Agent Workbench</title>
     <link rel="icon" type="image/svg+xml" href="/static/angelus-icon.svg?v=2" />
-    <link rel="stylesheet" href="/static/app.css?v=agent-identity-30" />
+    <link rel="stylesheet" href="/static/app.css?v=session-agents-32" />
   </head>
   <body>
     <dialog id="notes-edit-dialog" class="session-dialog notes-edit-dialog" aria-labelledby="notes-edit-title">
@@ -153,7 +153,7 @@
         <div class="run-overview"><span class="status-dot"></span><strong id="status" class="status idle">准备就绪</strong><span class="overview-divider"></span><div><small>Tokens</small><b id="header-tokens">—</b></div><div><small>时长</small><b id="header-duration">—</b></div><button id="stop" class="stop-button" type="button" disabled><span>■</span> 停止</button><button id="force-stop" class="force-button" type="button" disabled>强行停止</button></div>
       </header>
 
-      <div id="agent-row" class="agent-row"></div>
+      <p id="agent-location" class="agent-location" hidden></p>
 
       <section id="chat" class="chat"><button id="load-more-messages" class="load-more-messages" type="button" hidden>加载更早消息</button><div class="welcome"><div class="welcome-symbol">✦</div><h2>开始一个新对话</h2><p>配置模型后，把任务交给你的 Agent。<br />执行过程、任务计划和协作关系会实时显示。</p></div></section>
 
@@ -183,7 +183,7 @@
     <dialog id="connector-unsaved-dialog" class="connector-unsaved-dialog"><h3 data-i18n="connectors.unsavedTitle">有未保存的修改</h3><p data-i18n="connectors.unsavedBody">保存后继续，或放弃本次修改。</p><div><button id="connector-keep-editing" type="button" data-i18n="connectors.keepEditing">继续编辑</button><button id="connector-discard" type="button" data-i18n="connectors.discard">放弃修改</button><button id="connector-save-continue" type="button" data-i18n="connectors.saveContinue">保存并继续</button></div></dialog>
     <dialog id="agent-workspace-dialog" class="agent-workspace-dialog" aria-label="Agent 执行图"></dialog>
     <dialog id="agent-workspace-unsaved" class="connector-unsaved-dialog"></dialog>
-    <script type="module" src="/static/app-loader.js?v=loader-15"></script>
+    <script type="module" src="/static/app-loader.js?v=loader-18"></script>
   </body>
 </html>
 

@@ -85,6 +85,14 @@ check-agent-identity.mjs covers role/source independence and explicit reporting;
 Chromium workspace checks verify ordinary dependencies remain unindented and
 dispatched nodes expose Subagent role, task ID and report recipient.
 
+`check_agent_workspace_browser.py` additionally verifies Session-owned Agent
+navigation: immediate selection, collapse preservation, inactive-Session privacy,
+Session-name filtering, cross-Session reset to All, and desktop/narrow layout.
+
+Navigation checks include always-present search for one/many Agents, no-result and
+cross-role filtering, selection/query preservation, refresh focus retention and
+independent scrolling of 41 temporary Subagents. No remote model calls.
+
 <!-- BEGIN GENERATED SYMBOL MAP -->
 
 ## Function Map

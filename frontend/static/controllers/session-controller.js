@@ -1,6 +1,6 @@
 import { t } from "../i18n.js";
 import { listSessions } from "../runtime/session-api.js";
-import { renderSessionList } from "../components/session-list.js";
+import { renderSessionList } from "../components/session-list.js?v=session-agents-2";
 
 /** Coordinate Session identity and list actions without owning page markup. */
 export function createSessionController({
@@ -14,6 +14,7 @@ export function createSessionController({
   renderMemorySessionPicker,
   getElements,
   hydrateIcons,
+  onListRendered = () => {},
   onSelect,
   onOpen,
   onDelete,
@@ -30,6 +31,7 @@ export function createSessionController({
       select.disabled = true;
       recent.innerHTML = `<p class="empty" data-i18n="session.none">${t("session.none")}</p>`;
       setImageSession(null);
+      onListRendered();
       renderMemorySessionPicker();
       return { sessions, selectedId: null };
     }
@@ -51,6 +53,7 @@ export function createSessionController({
       onOpen,
       onDelete,
     });
+    onListRendered();
     renderMemorySessionPicker();
     return { sessions, selectedId };
   }

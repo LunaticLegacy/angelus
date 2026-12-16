@@ -380,5 +380,13 @@
   "agentIdentity.planTask": "关联计划任务：{task}",
   "agentIdentity.taskInput": "本次任务输入来自 objective、handoff 和预期产物；任务包会覆盖普通工作流 Mapper 输入。报告交给汇报对象，不由 Router 决定。汇报对象不代表创建者。",
   "agentIdentity.mappingHelp": "输入组织作用于工作流前驱结果。通过任务派发执行时，任务包会覆盖该输入；Router 选择普通后继，不选择报告接收方。",
-  "agentIdentity.legend": "缩进只表示明确的汇报关系；依赖关系请在执行图查看。点击卡片查看上下文。"
+  "agentIdentity.legend": "缩进只表示明确的汇报关系；依赖关系请在执行图查看。点击卡片查看上下文。",
+  "agentNav.all": "全部",
+  "agentNav.acknowledge": "点击确认完成",
+  "agentNav.toggle": "展开或收起 Agent 列表",
+  "agentNav.navigation": "当前会话 Agent",
+  "agentNav.search": "搜索 Agent…",
+  "agentNav.workflow": "工作流 Agent",
+  "agentNav.subagents": "Subagent 列表，可独立滚动",
+  "agentNav.noMatches": "没有匹配的 Agent；“全部”和 Coordinator 仍可选择。"
 }

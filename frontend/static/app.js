@@ -18,7 +18,7 @@ import { createTraceView } from "./components/trace-view.js";
 import { renderTaskPlanItem } from "./components/task-plan-view.js?v=task-plan-1";
 import { createExternalAgentHubView } from "./components/external-agent-hub-view.js?v=context-exchange-1";
 import { createNotesView } from "./components/notes-view.js";
-import { createSessionController } from "./controllers/session-controller.js?v=session-click-1";
+import { createSessionController } from "./controllers/session-controller.js?v=session-agents-2";
 import { createConnectorController } from "./controllers/connector-controller.js";
 import { createStreamController } from "./controllers/stream-controller.js";
 import { createRunStreamController } from "./controllers/run-stream-controller.js";
@@ -286,7 +286,14 @@ const runStreamController = createRunStreamController({
 });
 const sessionController = createSessionController({
   getSessionId: () => sessionId,
-  setSessionId: (value) => { sessionId = value; notesView.setSession(value); },
+  setSessionId: (value) => {
+    if (sessionId !== value) {
+      selectedAgent = "all";
+      currentAgents = [];
+      currentRunGraph = {kind:"angelus.run-graph",state:"idle",nodes:[],edges:[]};
+    }
+    sessionId = value; notesView.setSession(value);
+  },
   setAvailableSessions: (value) => { availableSessions = value; },
   getProfileWorkspaceId: () => profileWorkspaceId,
   setProfileWorkspaceId: (value) => { profileWorkspaceId = value; },
@@ -298,6 +305,7 @@ const sessionController = createSessionController({
   renderMemorySessionPicker: () => renderMemorySessionPicker(),
   getElements: () => ({ select: $("workspace"), recent: $("recent-sessions") }),
   hydrateIcons,
+  onListRendered: () => { $("agent-search")?.addEventListener("input",filterAgentNavigation); renderAgentSelector(currentAgents); filterRecentSessions($("session-filter").value); },
   onSelect: (id) => switchSession(id).catch((error) => {
     setStatus(`会话切换失败：${error.message}`, "error");
     trace("会话切换失败", error.message);
@@ -446,7 +454,7 @@ function setWorkspaceIndicator(id,status) { const item=document.querySelector(`[
 async function loadWorkspaces(selected=sessionId) {
   await sessionController.load(selected);
 }
-function filterRecentSessions(query="") { const normalized=query.trim().toLowerCase(); document.querySelectorAll("#recent-sessions .recent-session").forEach((item)=>{ const text=item.textContent.toLowerCase(); item.hidden=Boolean(normalized && !text.includes(normalized)); }); }
+function filterRecentSessions(query="") { const normalized=query.trim().toLowerCase(); document.querySelectorAll("#recent-sessions .recent-session").forEach((item)=>{ const text=(item.querySelector(".recent-session-select")?.textContent||"").toLowerCase(); item.hidden=Boolean(normalized && !text.includes(normalized)); }); }
 /** Mark the connector editor as carrying changes 保存 has not written yet. */
 function markConnectorDirty() { connectorWorkspace?.markDirty(); }
 /** Binding a saved connector never replaces the independent editor draft. */
@@ -557,11 +565,63 @@ function agentNode(agentId) { return agentStateController.nodeFor(agentId); }
 function updateStopAvailability() { const state=agentStateView(selectedAgent).canonical; const actionable=runActive && (selectedAgent==="all" || ["running","queued"].includes(state)); $("stop").disabled=!actionable; $("force-stop").disabled=!actionable; const label=selectedAgent==="all"?"整个运行":selectedAgent; $("stop").title=`停止 ${label}`; $("force-stop").title=`强行停止 ${label}`; }
 function acknowledgeAgent(agentId) { agentStateController.acknowledge(agentId, currentAgents); renderAgentSelector(currentAgents); }
 function agentCard(agent, selected, view, title) {
-  if (agent.id === "all") return `<button class="agent-filter ${selected?"selected active":""}" type="button" data-agent="all" aria-pressed="${selected}"><strong>${escapeHtml(agent.name)}</strong><i class="agent-state ${view.ui}" data-ack-agent="all" title="${escapeHtml(title)}"></i></button>`;
-  const identity=agentIdentity(agent,currentRunGraph.edges||[]);
-  return `<article class="agent-card ${selected?"selected active":""}"><button class="agent-card-main" type="button" data-agent="${escapeHtml(agent.id)}" aria-pressed="${selected}"><strong>${escapeHtml(agent.name)}</strong><small class="agent-identity-label">${escapeHtml(identity.roleLabel)} · ${escapeHtml(identity.originLabel)}</small></button><i class="agent-state ${view.ui}" data-ack-agent="${escapeHtml(agent.id)}" title="${escapeHtml(title)}"></i></article>`;
+  const identity = agent.id === "all" ? null : agentIdentity(agent,currentRunGraph.edges||[]);
+  const tooltip = identity ? `${identity.originLabel}${identity.reportTo ? ` · ${t("agentIdentity.reportTo",{agent:identity.reportTo})}` : ""}` : "";
+  return `<div class="session-agent-item ${selected?"selected":""}"><button class="session-agent-select" type="button" data-agent="${escapeHtml(agent.id)}" aria-pressed="${selected}" title="${escapeHtml(tooltip)}"><strong>${escapeHtml(agent.name||agent.id)}</strong>${identity?`<small>${escapeHtml(identity.roleLabel)}</small>`:""}</button><button class="session-agent-status agent-state ${view.ui}" type="button" data-ack-agent="${escapeHtml(agent.id)}" title="${escapeHtml(title)}" aria-label="${escapeHtml((agent.name||agent.id)+": "+title)}"></button></div>`;
 }
-function renderAgentSelector(agents=[]) { const row=$("agent-row"); const concrete=agents.filter(agent=>agent.id!=="all").map(agent=>({...agent,...(agentNode(agent.id)||{})})); if(!concrete.some(agent=>agent.id==="coordinator")) concrete.unshift({id:"coordinator",name:"Coordinator",kind:"coordinator"}); const visible=[{id:"all",name:"全部",kind:"filter"},...concrete]; currentAgents=visible; if(!visible.some(agent=>agent.id===selectedAgent)) selectedAgent="all"; row.innerHTML=visible.map(agent=>{const selected=agent.id===selectedAgent;const view=agentStateView(agent.id,visible);const title=view.canonical==="succeeded"?"点击确认完成":view.message;return agentCard(agent,selected,view,title);}).join(""); row.querySelectorAll("[data-agent]").forEach(control=>control.addEventListener("click",()=>selectAgent(control.dataset.agent))); row.querySelectorAll("[data-ack-agent]").forEach(dot=>dot.addEventListener("click",event=>{event.stopPropagation();const agentId=dot.dataset.ackAgent;if(agentStateView(agentId).canonical === "succeeded") acknowledgeAgent(agentId);})); renderPlanAgentPicker(); updateStopAvailability(); }
+function renderAgentSelector(agents=[]) {
+  const row=$("agent-row");
+  const concrete=agents.filter(agent=>agent.id!=="all").map(agent=>({...agent,...(agentNode(agent.id)||{})}));
+  if(hasSelectedSession() && !concrete.some(agent=>agent.id==="coordinator")) concrete.unshift({id:"coordinator",name:"Coordinator",kind:"coordinator"});
+  concrete.sort((left,right)=>Number(right.id==="coordinator")-Number(left.id==="coordinator"));
+  const visible=hasSelectedSession()?[{id:"all",name:t("agentNav.all"),kind:"filter"},...concrete]:[];
+  currentAgents=visible;
+  if(!visible.some(agent=>agent.id===selectedAgent)) selectedAgent="all";
+  const breadcrumb=$("agent-location");
+  const session=availableSessions.find(item=>item.id===sessionId);
+  const active=visible.find(agent=>agent.id===selectedAgent);
+  breadcrumb.textContent=session && active ? `${session.name} / ${active.name||active.id}${active.id!=="all"?` · ${agentIdentity(active,currentRunGraph.edges||[]).roleLabel}`:""}` : "";
+  breadcrumb.hidden=!session;
+  if(row) {
+    const scrollTop=row.querySelector(".session-subagent-list")?.scrollTop||0;
+    const focusAgent=row.contains(document.activeElement)?document.activeElement.dataset.agent:null;
+    const cards=items=>items.map(agent=>{const view=agentStateView(agent.id,visible);return agentCard(agent,agent.id===selectedAgent,view,view.canonical==="succeeded"?t("agentNav.acknowledge"):view.message);}).join("");
+    const fixed=visible.filter(agent=>["all","coordinator"].includes(agent.id));
+    const others=visible.filter(agent=>!["all","coordinator"].includes(agent.id));
+    const subagents=others.filter(agent=>agentIdentity(agent,currentRunGraph.edges||[]).role==="subagent");
+    const workers=others.filter(agent=>agentIdentity(agent,currentRunGraph.edges||[]).role!=="subagent");
+    row.innerHTML=`<div class="session-agent-fixed">${cards(fixed)}</div>${workers.length?`<section class="session-agent-group" data-agent-group="workflow" aria-label="${escapeHtml(t("agentNav.workflow"))}"><h3>${escapeHtml(t("agentNav.workflow"))}</h3>${cards(workers)}</section>`:""}${subagents.length?`<section class="session-agent-group" data-agent-group="subagent" aria-label="Subagent"><h3>Subagent · <span data-agent-count>${subagents.length}</span></h3><div class="session-subagent-list" tabindex="0" role="region" aria-label="${escapeHtml(t("agentNav.subagents"))}">${cards(subagents)}</div></section>`:""}<p class="session-agent-empty" role="status" hidden>${escapeHtml(t("agentNav.noMatches"))}</p>`;
+    filterAgentNavigation();
+    const scroller=row.querySelector(".session-subagent-list");
+    if(scroller)scroller.scrollTop=scrollTop;
+    if(focusAgent) row.querySelector(`[data-agent="${CSS.escape(focusAgent)}"]`)?.focus({preventScroll:true});
+    row.querySelectorAll("[data-agent]").forEach(control=>control.addEventListener("click",()=>selectAgent(control.dataset.agent)));
+    row.querySelectorAll("[data-ack-agent]").forEach(dot=>dot.addEventListener("click",event=>{event.stopPropagation();const agentId=dot.dataset.ackAgent;if(agentStateView(agentId).canonical==="succeeded") acknowledgeAgent(agentId);}));
+  }
+  renderPlanAgentPicker(); updateStopAvailability();
+}
+
+/** Filter navigation without changing the selected Agent or execution scope. */
+function filterAgentNavigation() {
+  const row=$("agent-row");
+  if(!row)return;
+  const query=($("agent-search")?.value||"").trim().toLocaleLowerCase();
+  let matches=0;
+  row.querySelectorAll("[data-agent]").forEach(control=>{
+    const id=control.dataset.agent;
+    const matched=`${id} ${control.querySelector("strong").textContent}`.toLocaleLowerCase().includes(query);
+    if(id!=="all" && matched)matches++;
+    control.closest(".session-agent-item").hidden=Boolean(query && !["all","coordinator"].includes(id) && !matched);
+  });
+  row.querySelectorAll("[data-agent-group]").forEach(group=>{
+    const items=[...group.querySelectorAll(".session-agent-item")];
+    const count=items.filter(item=>!item.hidden).length;
+    group.hidden=count===0;
+    const label=group.querySelector("[data-agent-count]");
+    if(label)label.textContent=query?`${count} / ${items.length}`:String(items.length);
+  });
+  row.querySelector(".session-agent-empty").hidden=!query||matches>0;
+}
 
 /** Map untrusted entity types to the finite visual palette used by the graph. */
 function contextNodeTone(type) { return ({file:"blue",tool:"amber",person:"pink",decision:"green",module:"purple",framework:"purple"})[String(type).toLowerCase()] || "slate"; }
@@ -760,10 +820,20 @@ async function openAgentContextInspector(agentId) {
 }
 function hasSelectedSession() { return Boolean(sessionId); }
 function renderInspectorEmpty(message) { const target=$("trace"); if(target) target.innerHTML=`<p class="empty">${escapeHtml(message)}</p>`; }
-async function loadAgents() { if(!hasSelectedSession()) { renderAgentSelector(); return; } try { const payload=await getAgents(sessionId); renderAgentSelector(payload.agents); } catch(error) { trace("Agent 列表加载失败",error.message); renderAgentSelector(); } }
-async function selectAgent(agentId) { if(!agentId || agentId===selectedAgent) return; selectedAgent=agentId; try { await rehydrateSelectedView({reloadAgents:true}); } catch(error) { trace("Agent 会话加载失败",error.message); } }
+async function loadAgents() {
+  if(!hasSelectedSession()) { renderAgentSelector(); return; }
+  const requestedSession=sessionId;
+  try {
+    const payload=await getAgents(requestedSession);
+    if(sessionId===requestedSession) renderAgentSelector(payload.agents);
+  } catch(error) {
+    if(sessionId!==requestedSession)return;
+    trace("Agent 列表加载失败",error.message); renderAgentSelector();
+  }
+}
+async function selectAgent(agentId) { if(!agentId || agentId===selectedAgent) return; selectedAgent=agentId; renderAgentSelector(currentAgents); try { await rehydrateSelectedView({reloadAgents:true}); } catch(error) { trace("Agent 会话加载失败",error.message); } }
 /** Refresh the graph data used by the selector, topology, and usage views. */
-async function loadGraph() { if(!hasSelectedSession()) { currentRunGraph={kind:"angelus.run-graph",state:"idle",nodes:[],edges:[]}; renderAgentSelector(currentAgents); return; } const payload=await getGraphOptional(sessionId); if(!payload){currentRunGraph={kind:"angelus.run-graph",state:"idle",nodes:[],edges:[]};renderAgentSelector(currentAgents);return;} if(payload?.kind!=="angelus.run-graph") throw new Error("执行图响应 schema 无效"); currentRunGraph=payload;renderAgentSelector(currentAgents);if(currentAgents.length)renderAgentTopology(currentAgents.filter(agent=>agent.id!=="all"),currentRunGraph); }
+async function loadGraph() { if(!hasSelectedSession()) { currentRunGraph={kind:"angelus.run-graph",state:"idle",nodes:[],edges:[]}; renderAgentSelector(currentAgents); return; } const requestedSession=sessionId; const payload=await getGraphOptional(requestedSession); if(sessionId!==requestedSession)return; if(!payload){currentRunGraph={kind:"angelus.run-graph",state:"idle",nodes:[],edges:[]};renderAgentSelector(currentAgents);return;} if(payload?.kind!=="angelus.run-graph") throw new Error("执行图响应 schema 无效"); currentRunGraph=payload;renderAgentSelector(currentAgents);if(currentAgents.length)renderAgentTopology(currentAgents.filter(agent=>agent.id!=="all"),currentRunGraph); }
 /** Build the cursor-paginated durable Trace request for the selected session. */
 function traceUrl(cursor=null) { const params=new URLSearchParams({limit:"200"}); if(cursor !== null) params.set("cursor",String(cursor)); return `${sessionApi("/events")}?${params}`; }
 /** Streaming deltas are transport-only; the completed round remains the trace record. */
@@ -816,7 +886,7 @@ function renderAgentTopology(agents, graph) {
     control.addEventListener("keydown",event=>{if(event.key==="Enter"||event.key===" "){event.preventDefault();openAgentContextInspector(control.dataset.contextAgent);}});
   });
 }
-async function loadInspectorAgents() { if(!hasSelectedSession()) { currentRunGraph={kind:"angelus.run-graph",state:"idle",nodes:[],edges:[]}; renderAgentTopology([],currentRunGraph); renderAgentSelector(); return; } const [agentPayload,graphPayload]=await Promise.all([getAgents(sessionId),getGraph(sessionId)]); if(graphPayload?.kind==="angelus.run-graph") currentRunGraph=graphPayload;const agents=(agentPayload.agents||[]).filter(agent=>agent.id!=="all");renderAgentTopology(agents,currentRunGraph);renderAgentSelector(agentPayload.agents); loadGraphEditInfo(); }
+async function loadInspectorAgents() { if(!hasSelectedSession()) { currentRunGraph={kind:"angelus.run-graph",state:"idle",nodes:[],edges:[]}; renderAgentTopology([],currentRunGraph); renderAgentSelector(); return; } const requestedSession=sessionId; const [agentPayload,graphPayload]=await Promise.all([getAgents(requestedSession),getGraph(requestedSession)]); if(sessionId!==requestedSession)return; if(graphPayload?.kind==="angelus.run-graph") currentRunGraph=graphPayload;const agents=(agentPayload.agents||[]).filter(agent=>agent.id!=="all");renderAgentTopology(agents,currentRunGraph);renderAgentSelector(agentPayload.agents); loadGraphEditInfo(); }
 /** Sidebar entry reflects durable configuration, independently of runtime nodes. */
 async function loadGraphEditInfo() {
   const button=$("open-agent-workspace"),summary=$("agent-workspace-entry-summary");
@@ -1514,6 +1584,8 @@ function renderContextHandlerOptions() { const select=$("context-handler"); if(!
 /** Load the selectable context handlers once; the labels follow the locale. */
 async function loadContextHandlers() { try { await settingsController.loadContextCatalog(); } catch(error) { trace("上下文管理器列表加载失败", error.message); } }
 onLocaleChange(() => {
+  if($("agent-search")) { $("agent-search").placeholder=t("agentNav.search"); $("agent-search").previousElementSibling.textContent=t("agentNav.search"); }
+  renderAgentSelector(currentAgents);
   renderContextHandlerOptions();
   modelPicker?.refresh();
   agentWorkspace?.localeChanged();

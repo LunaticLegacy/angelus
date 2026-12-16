@@ -102,3 +102,13 @@ Storage 拥有 summaries/compactions/compaction_attempts/context_state 事务；
 ## 摘要存储实施完成
 新事务所有者 DurableContextStore 与 row storage 同属 context_handlers；无 API/Agent
 反向依赖。宿主仅关联执行身份及确认已死执行，详见专项设计第 10 节。
+
+## Session-owned Agent navigation
+Session-list owns active-session expansion markup only; session-controller notifies
+composition after rendering. app owns selected Agent and current-session Agent data.
+Identity labels remain owned by agent-identity. No transport or scheduling changes.
+
+## Always-visible Agent search and Subagent scroll
+Session-list owns the current expanded navigation's search input and preserves its
+value on same-session list replacement. app filters rendered navigation only;
+selection/currentAgents remain unfiltered. Subagent scroll belongs to presentation.

@@ -43,6 +43,17 @@ selection and refresh, counts/usage, kind filters/search, navigation/detail pane
 and a run-configuration disclosure. Shared reader geometry becomes stacked on
 narrow screens. Tab identity remains independent from translated labels.
 
+## Session Agent navigation
+The Agent selector is mounted inside the active recent-session row by session-list;
+there is no permanent Agent strip in the template. `agent-location` is the compact
+Session/Agent breadcrumb in the second main-panel track. Inactive Session rows
+expose no Agent list/count; collapsed navigation retains the selected view.
+
+Expanded Session navigation always exposes `agent-search`, including one-Agent
+Sessions. All/Coordinator are pinned ahead of role groups; only Subagent rows
+scroll internally. Search matches name/ID across groups without changing execution
+scope; collapse preserves query and Session change clears it.
+
 <!-- BEGIN GENERATED SYMBOL MAP -->
 
 ## Function Map

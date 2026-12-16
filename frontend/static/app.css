@@ -1398,3 +1398,45 @@ button.connector-primary { background:color-mix(in srgb,var(--purple) 18%,var(--
 
 .agent-identity-label { display:block; margin-top:5px; color:var(--muted); font-size:var(--fs-micro); }
 .agent-report-to { color:var(--muted); font-size:var(--fs-micro); }
+
+/* Agent selection belongs to the active Session, separate from run inspection. */
+.recent-session { display:block; padding:0; cursor:default; }
+.recent-session::before { top:20px; left:7px; }
+.recent-session-header { display:flex; align-items:center; min-height:39px; padding:3px 4px 3px 20px; gap:3px; }
+.recent-session.active { background:transparent; color:var(--text); border-color:var(--line); }
+.recent-session.active .recent-session-header { background:var(--accent-wash); border-radius:8px; }
+.session-expand { flex:0 0 17px; width:17px; padding:0; background:transparent; color:var(--muted); }
+.session-expand[aria-expanded="false"] { transform:rotate(-90deg); }
+.session-expand:focus-visible,.session-agent-select:focus-visible,.session-agent-status:focus-visible { outline:2px solid var(--purple); outline-offset:-2px; }
+.session-agent-nav { padding:5px 5px 7px 15px; }
+.session-agent-list { display:grid; gap:3px; border-left:1px solid var(--line); padding-left:6px; }
+.session-agent-item { display:flex; align-items:center; min-width:0; border:1px solid transparent; border-radius:6px; }
+.session-agent-item:hover { background:var(--surface-raised); }
+.session-agent-item.selected { border-color:var(--purple); background:var(--accent-wash); }
+.session-agent-select { display:flex; flex:1; align-items:center; gap:5px; min-width:0; padding:8px 5px; text-align:left; background:transparent; color:var(--text); }
+.session-agent-select strong { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:var(--fs-small); font-weight:600; }
+.session-agent-select small { flex:0 1 auto; max-width:80px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--muted); font-size:var(--fs-micro); }
+.session-agent-status { flex:0 0 7px; width:7px; height:7px; min-height:0; margin:0 7px 0 2px; padding:0; border:0; border-radius:50%; background:#7b8799; }
+.session-agent-status.running { background:var(--green); box-shadow:0 0 6px var(--green); }
+.session-agent-status.pending,.session-agent-status.stopped { background:var(--amber); }
+.session-agent-status.error { background:var(--red); }
+.session-agent-status.completed { background:#59aaff; box-shadow:0 0 6px #59aaff; }
+.agent-location { margin:0; padding:8px 28px; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; border-bottom:1px solid var(--line); color:var(--muted); font-size:var(--fs-small); }
+@media(max-width:700px) { .agent-location { padding-inline:14px; } }
+
+.recent-session.active .recent-session-select { color:var(--text); }
+@media(max-width:700px) {
+  .sidebar > .side-block:first-of-type .recent-sessions { max-height:min(560px,65dvh); margin-right:var(--inspector-rail-width,54px); }
+}
+
+.session-agent-search { display:block; margin:0 0 6px 6px; }
+.session-agent-search input { width:100%; min-width:0; height:32px; padding:6px 8px; border:1px solid var(--line); border-radius:6px; background:var(--surface); color:var(--text); font-size:var(--fs-small); }
+.session-agent-search input:focus { outline:2px solid var(--purple); outline-offset:-1px; }
+.session-agent-fixed,.session-agent-group { display:grid; gap:3px; min-width:0; }
+.session-agent-group h3 { margin:8px 5px 3px; color:var(--muted); font-size:var(--fs-micro); font-weight:500; }
+.session-subagent-list { display:grid; align-content:start; gap:3px; max-height:min(280px,30dvh); overflow-y:auto; overscroll-behavior:contain; scrollbar-width:thin; min-width:0; }
+.session-subagent-list:focus-visible { outline:2px solid var(--purple); outline-offset:-2px; }
+.session-agent-empty { margin:8px 5px; color:var(--muted); font-size:var(--fs-small); }
+@media(max-width:700px) { .session-subagent-list { max-height:160px; } }
+
+.session-agent-search > span { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
