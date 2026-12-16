@@ -263,7 +263,11 @@ export function createComposerScope({
     setOpen(null);
   });
   document.addEventListener("keydown", (event) => {
-    if (openPopover && event.key === "Escape") setOpen(null);
+    if (event.defaultPrevented || document.querySelector("dialog[open]")) return;
+    if (openPopover && event.key === "Escape") {
+      event.preventDefault();
+      setOpen(null);
+    }
   });
 
   return { refresh, close: () => setOpen(null) };

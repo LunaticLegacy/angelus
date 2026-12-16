@@ -84,7 +84,16 @@ export function initShellLayout() {
     updateShellButton(sidebarToggle, collapsed, "收起侧栏", "展开侧栏");
   });
   activity.setAttribute("data-inspector-open", "false");
+  // Remember modal ownership before a child handler can close the dialog.
+  // Native dialog cancellation happens separately from keydown propagation.
+  const modalEscapes = new WeakSet();
   window.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && document.querySelector("dialog[open]")) {
+      modalEscapes.add(event);
+    }
+  }, { capture: true });
+  window.addEventListener("keydown", (event) => {
+    if (event.defaultPrevented || modalEscapes.has(event)) return;
     if (event.key === "Escape" && activity.dataset.inspectorOpen === "true") {
       activity.setAttribute("data-inspector-open", "false");
       document.body.classList.remove("inspector-open");
