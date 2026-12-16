@@ -66,6 +66,7 @@ AngelusCore
 | 远程模型发现 | [llmfetcher/INDEX.md](llmfetcher/INDEX.md) | 子模块内新增独立模型发现能力 |
 | 缓存用量 IR v2 | [.modular/cache-accounting-design.md](.modular/cache-accounting-design.md) | 扩展设计暂缓；当前采用 Anthropic handler 定向修正 |
 | Agent 执行图专用操作面板 | [.modular/agent-workspace-design.md](.modular/agent-workspace-design.md) | 真实面板及原子保存已接入；侧栏入口已替换，待用户验收 |
+| Agent / Subagent 语义重构交接 | [系统提示词与首次启动任务](docs/agent-semantics-system-prompt.md) | TASK.md 已拆分 AS-00～AS-07；提示词供 Angelus coordinator 使用，重构尚未实施 |
 
 旧会话兼容与迁移已取消；现有数据及备份保留。仓库内历史迁移脚本不代表当前支持承诺。
 
