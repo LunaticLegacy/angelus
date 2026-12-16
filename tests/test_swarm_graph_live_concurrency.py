@@ -53,7 +53,7 @@ class _LiveSwarm:
             node_states={},
         )
 
-    def dynamic_add_agent(self, name: str, _agent: object) -> str:
+    def dynamic_add_agent(self, name: str, _agent: object, *, created_by: str | None = None) -> str:
         """Accept one live node unless the test flips ``reject``."""
         if self.reject:
             return "Error: rejected"

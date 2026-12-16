@@ -81,6 +81,7 @@ class TargetTurnDynamicDispatchTests(unittest.TestCase):
     def test_target_turn_runs_revived_worker(self) -> None:
         graph = ExecutionGraph()
         worker = _CountingAgent("worker")
+        graph.add_agent("coordinator", _CountingAgent("coordinator"))
         first = graph.dispatch_task(
             agent_name="worker",
             agent_instance=worker,
@@ -100,8 +101,8 @@ class TargetTurnDynamicDispatchTests(unittest.TestCase):
                 reply_to="coordinator",
             )
 
-        coordinator = _CountingAgent("coordinator", revive)
-        graph.add_agent("coordinator", coordinator)
+        coordinator = graph.agent_dict["coordinator"]
+        coordinator.work = revive
 
         started = time.monotonic()
         outputs = graph.run("继续", target_agent="coordinator")

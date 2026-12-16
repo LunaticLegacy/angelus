@@ -6,6 +6,7 @@ import unittest
 from llmfetcher.swarm_module.execution_graph import ExecutionGraph
 from llmfetcher.swarm_module.task_bus import (
     SUBAGENT_REPORT_INSTRUCTION,
+    TaskAssignment,
     append_subagent_report_instruction,
 )
 
@@ -37,6 +38,7 @@ class SubagentPromptTests(unittest.TestCase):
 
     def test_dispatch_task_extends_the_worker_system_prompt(self) -> None:
         graph = ExecutionGraph()
+        graph.add_agent("coordinator", _Worker("Coordinator"))
         agent = _Worker("You are a worker.")
 
         graph.dispatch_task(
@@ -48,6 +50,25 @@ class SubagentPromptTests(unittest.TestCase):
         )
 
         self.assertTrue(agent.system_prompt.endswith(SUBAGENT_REPORT_INSTRUCTION))
+
+    def test_render_assignment_labels_handoff_as_coordinator_context(self) -> None:
+        assignment = TaskAssignment(
+            id="task-1",
+            recipient="worker",
+            reply_to="coordinator",
+            objective="Inspect the target.",
+            handoff="coordinator state",
+            expected_artifacts=("report.md",),
+            created_at=0.0,
+        )
+
+        rendered = ExecutionGraph._render_assignment(assignment)
+
+        self.assertIn("Quest ID: task-1", rendered)
+        self.assertIn("Target: Inspect the target.", rendered)
+        self.assertIn("Coordinator handoff: coordinator state", rendered)
+        self.assertNotIn("Assigner:", rendered)
+        self.assertIn("Expected artifact: report.md", rendered)
 
 
 if __name__ == "__main__":

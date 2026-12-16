@@ -558,5 +558,70 @@ class RuntimeAgentDirtyTests(unittest.TestCase):
                 self.assertFalse(session.runtime_agents_dirty)
 
 
+class SelectedAgentStopTests(unittest.TestCase):
+    """Selected root cancellation remains stopped instead of provider failure."""
+
+    def test_selected_agent_stop_has_stopped_attempt_and_isolated_scope(self) -> None:
+        from llmfetcher import AgentSwarm
+        from llmfetcher.agent import AgentRunStopped
+
+        class ControlledAgent:
+            def __init__(self, name):
+                self.name = name
+                self.system_prompt = "offline fixture"
+                self.hooks = []
+                self.entered = threading.Event()
+                self.release = threading.Event()
+
+            def add_hook(self, hook):
+                self.hooks.append(hook)
+
+            def run(self, message, *, control, **kwargs):
+                self.entered.set()
+                if not self.release.wait(3):
+                    raise RuntimeError("test did not release Agent")
+                if control.should_stop():
+                    raise AgentRunStopped("selected Agent stopped")
+                return "done"
+
+        for target in (None, "worker"):
+            for force in (False, True):
+                with self.subTest(target=target, force=force), TemporaryDirectory() as directory:
+                    root = Path(directory)
+                    core = AngelusCore(state_root=root / "state")
+                    core.session_service.create("demo", "Demo", root)
+                    session = core.sessions.get("demo")
+                    coordinator = ControlledAgent("coordinator")
+                    worker = ControlledAgent("worker")
+                    swarm = AgentSwarm()
+                    swarm.add_agent("coordinator", coordinator)
+                    swarm.add_agent("worker", worker)
+                    session.swarm = swarm
+                    session.agents = [coordinator, worker]
+                    core.session_service.ensure_coordinator = lambda *args, **kwargs: None
+                    selected = worker if target else coordinator
+                    core.execution_service.start("demo", "hello", target_agent=target)
+                    try:
+                        self.assertTrue(selected.entered.wait(2))
+                        control = session.run_control
+                        receipt = core.execution_service.control(
+                            "demo", target or "coordinator", "force_stop" if force else "stop", "", "user_requested"
+                        )
+                        self.assertEqual(receipt.target_agents, (target or "coordinator",))
+                        self.assertFalse(control.global_control.should_stop())
+                        other = "coordinator" if target else "worker"
+                        self.assertFalse(control.for_agent(other).should_stop())
+                    finally:
+                        selected.release.set()
+                        self.assertTrue(session.execution.wait(3))
+                    self.assertEqual(session.execution.snapshot().state, ExecutionState.STOPPED)
+                    attempt = session.execution.attempt
+                    manifest = json.loads(attempt.checkpoints.manifest_path.read_text())
+                    self.assertEqual(manifest["state"], "stopped")
+                    event_types = [event["type"] for event in attempt.journal.events()]
+                    self.assertEqual(event_types.count("execution_stopped"), 1)
+                    self.assertNotIn("execution_failed", event_types)
+
+
 if __name__ == "__main__":
     unittest.main()

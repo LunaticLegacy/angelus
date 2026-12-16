@@ -5,8 +5,9 @@ real API credentials or mutate the repository's `.angelus-state` directory.
 
 | File | Coverage |
 |---|---|
+| `test_agent_semantics.py` | Explicit Agent identity/participation, task actors, report-target validation, task-history restore, removal projection, dispatch rollback, bounded task API and blueprint identity schema. |
 | `test_execution_attempt.py` | Controller stop/force-stop, journal/checkpoint retention, SIGINT and Session-owned executor shutdown. |
-| `test_execution_service.py` | Root graph-Agent failure conversion to a failed Session attempt and attempt-scoped hook cleanup. |
+| `test_execution_service.py` | Root failure vs local cancellation, isolated selected-Agent stop, durable stopped manifest/journal, and attempt-scoped hook cleanup. |
 | `test_workspace_service.py` | Durable workspace creation, restart rehydration, legacy migration and confirmed deletion. |
 | `test_system_resource_manager.py` | Windows/macOS/Linux system folder-picker dispatch, cancellation, availability, and path validation. |
 | `test_conversation_store.py` | Legacy transcript pagination/projection and root-confined deletion. |
@@ -107,6 +108,7 @@ message identity and the independent 200-entry single-Agent history cursor.
 | [test_agent_control.py](test_agent_control.py#L44) | `AgentControlTests.test_all_scope_steer_does_not_reach_agents_created_later` | `None` | `None` | An ALL steer snapshots live Agent views at submission time. |
 | [test_agent_control.py](test_agent_control.py#L57) | `AgentControlTests.test_targeted_force_stop_cancels_only_target_resources` | `None` | `None` | Invoke only the selected Agent's registered resource canceller. |
 | [test_agent_control.py](test_agent_control.py#L75) | `AgentControlTests.test_effective_stop_request_prefers_force_across_scopes` | `None` | `None` | Expose the force request required by LLMFetcher cancellation checks. |
+| [test_agent_control.py](test_agent_control.py#L88) | `AgentControlTests.test_local_stop_terminates_worker_without_cancelling_running_sibling` | `None` | `None` | Exercise actual graph scheduling with two concurrent control views. |
 | [test_agent_defaults.py](test_agent_defaults.py#L16) | `AgentDefaultTests.test_agents_stream_by_default` | `None` | `None` | The factory opts every Session-created Agent into streaming. |
 | [test_all_agent_history.py](test_all_agent_history.py#L9) | `AllAgentHistoryTests.test_overview_keeps_twenty_per_agent_and_single_view_keeps_two_hundred` | `None` | `Any` | Implement `AllAgentHistoryTests.test_overview_keeps_twenty_per_agent_and_single_view_keeps_two_hundred`. |
 | [test_api_error_reporting.py](test_api_error_reporting.py#L22) | `ApiErrorReportingTests.test_unhandled_exception_returns_json_detail_and_logs_traceback` | `None` | `None` | The answer names the exception; the state root keeps the traceback. |
@@ -314,6 +316,7 @@ message identity and the independent 200-entry single-Agent history cursor.
 | [test_execution_service.py](test_execution_service.py#L490) | `RuntimeAgentDirtyTests.test_forced_stop_marks_runtime_agents_dirty` | `None` | `None` | A forced stop invalidates cached Agents so clients are rebuilt. |
 | [test_execution_service.py](test_execution_service.py#L499) | `RuntimeAgentDirtyTests.test_control_marks_runtime_agents_dirty_only_when_forced` | `None` | `None` | Browser control invalidates Agents only for ``force_stop``. |
 | [test_execution_service.py](test_execution_service.py#L523) | `RuntimeAgentDirtyTests.test_ensure_coordinator_rebuilds_dirty_agents_for_same_profile` | `None` | `None` | A dirty flag defeats an unchanged fingerprint and resets on rebuild. |
+| [test_execution_service.py](test_execution_service.py#L564) | `SelectedAgentStopTests.test_selected_agent_stop_has_stopped_attempt_and_isolated_scope` | `None` | `None` | Implement `SelectedAgentStopTests.test_selected_agent_stop_has_stopped_attempt_and_isolated_scope`. |
 | [test_external_agent_hub.py](test_external_agent_hub.py#L28) | `FakeCodexAdapter.kind` | `None` | `str` | Return the protocol kind owned by this fake adapter. |
 | [test_external_agent_hub.py](test_external_agent_hub.py#L36) | `FakeCodexAdapter.health` | `definition: ExternalAgentDefinition` | `ExternalAgentHealth` | Return a deterministic healthy projection. |
 | [test_external_agent_hub.py](test_external_agent_hub.py#L47) | `FakeCodexAdapter.discover_capabilities` | `definition: ExternalAgentDefinition` | `tuple[ExternalAgentCapability, ...]` | Return one non-executing capability declaration. |
@@ -584,14 +587,18 @@ message identity and the independent 200-entry single-Agent history cursor.
 | [test_settings_service.py](test_settings_service.py#L105) | `SettingsServiceTests.test_request_timeout_defaults_and_rejects_invalid_values` | `None` | `None` | Implement `SettingsServiceTests.test_request_timeout_defaults_and_rejects_invalid_values`. |
 | [test_settings_service.py](test_settings_service.py#L116) | `SettingsServiceTests.test_agent_overrides_are_persisted_and_validated` | `None` | `None` | Implement `SettingsServiceTests.test_agent_overrides_are_persisted_and_validated`. |
 | [test_settings_service.py](test_settings_service.py#L132) | `SettingsServiceTests.test_context_block_order_is_persisted_and_accepts_unknown_sources` | `None` | `None` | A saved order survives a provider that is absent on this machine. |
-| [test_subagent_prompt.py](test_subagent_prompt.py#L18) | `_Worker.add_hook` | `hook: object` | `None` | Implement `_Worker.add_hook`. |
-| [test_subagent_prompt.py](test_subagent_prompt.py#L23) | `SubagentPromptTests.test_instruction_is_appended_at_the_end_once` | `None` | `None` | Implement `SubagentPromptTests.test_instruction_is_appended_at_the_end_once`. |
-| [test_subagent_prompt.py](test_subagent_prompt.py#L32) | `SubagentPromptTests.test_blank_prompt_uses_the_instruction` | `None` | `None` | Implement `SubagentPromptTests.test_blank_prompt_uses_the_instruction`. |
-| [test_subagent_prompt.py](test_subagent_prompt.py#L38) | `SubagentPromptTests.test_dispatch_task_extends_the_worker_system_prompt` | `None` | `None` | Implement `SubagentPromptTests.test_dispatch_task_extends_the_worker_system_prompt`. |
+| [test_subagent_prompt.py](test_subagent_prompt.py#L19) | `_Worker.add_hook` | `hook: object` | `None` | Implement `_Worker.add_hook`. |
+| [test_subagent_prompt.py](test_subagent_prompt.py#L24) | `SubagentPromptTests.test_instruction_is_appended_at_the_end_once` | `None` | `None` | Implement `SubagentPromptTests.test_instruction_is_appended_at_the_end_once`. |
+| [test_subagent_prompt.py](test_subagent_prompt.py#L33) | `SubagentPromptTests.test_blank_prompt_uses_the_instruction` | `None` | `None` | Implement `SubagentPromptTests.test_blank_prompt_uses_the_instruction`. |
+| [test_subagent_prompt.py](test_subagent_prompt.py#L39) | `SubagentPromptTests.test_dispatch_task_extends_the_worker_system_prompt` | `None` | `None` | Implement `SubagentPromptTests.test_dispatch_task_extends_the_worker_system_prompt`. |
+| [test_subagent_prompt.py](test_subagent_prompt.py#L53) | `SubagentPromptTests.test_render_assignment_labels_handoff_as_coordinator_context` | `None` | `None` | Implement `SubagentPromptTests.test_render_assignment_labels_handoff_as_coordinator_context`. |
 | [test_swarm_graph_concurrency.py](test_swarm_graph_concurrency.py#L24) | `SwarmGraphConcurrencyTests._core` | `directory: str` | `AngelusCore` | Build one Session with a coordinator and a connector-backed profile. |
 | [test_swarm_graph_concurrency.py](test_swarm_graph_concurrency.py#L50) | `SwarmGraphConcurrencyTests.test_concurrent_add_agent_keeps_every_worker` | `None` | `None` | Six parallel adds must all reach the durable blueprint. |
 | [test_swarm_graph_concurrency.py](test_swarm_graph_concurrency.py#L72) | `SwarmGraphConcurrencyTests.test_rejected_add_does_not_erase_a_concurrent_success` | `None` | `None` | A duplicate rejection must not roll back another thread's worker. |
 | [test_swarm_graph_concurrency.py](test_swarm_graph_concurrency.py#L95) | `SwarmGraphConcurrencyTests.test_concurrent_connections_keep_both_edges` | `None` | `None` | Two parallel edge additions must both persist. |
+| [test_swarm_graph_control_nodes.py](test_swarm_graph_control_nodes.py#L22) | `_Agent.add_hook` | `hook: object` | `None` | Retain hooks installed by graph registration. |
+| [test_swarm_graph_control_nodes.py](test_swarm_graph_control_nodes.py#L30) | `SwarmGraphControlNodesTests.test_live_typed_snapshot_preserves_dynamic_worker_over_blueprint` | `None` | `None` | A dispatched live worker must not be hidden by the durable fallback. |
+| [test_swarm_graph_control_nodes.py](test_swarm_graph_control_nodes.py#L81) | `SwarmGraphControlNodesTests.test_dynamic_remove_clears_node_state_but_keeps_task_audit` | `None` | `None` | Removing a dynamic worker drops UI state without losing its task. |
 | [test_swarm_graph_live_concurrency.py](test_swarm_graph_live_concurrency.py#L30) | `_Execution.snapshot` | `None` | `SimpleNamespace` | Return an active attempt so ``_is_live`` is true. |
 | [test_swarm_graph_live_concurrency.py](test_swarm_graph_live_concurrency.py#L45) | `_LiveSwarm.view_snapshot` | `None` | `SwarmViewSnapshot` | Return an empty live view accepted by the gateway. |
 | [test_swarm_graph_live_concurrency.py](test_swarm_graph_live_concurrency.py#L56) | `_LiveSwarm.dynamic_add_agent` | `name: str, _agent: object` | `str` | Accept one live node unless the test flips ``reject``. |
@@ -706,6 +713,7 @@ message identity and the independent 200-entry single-Agent history cursor.
 | [test_execution_service.py](test_execution_service.py#L365) | `ControlImageRejectionTests` | `None` | `unittest.TestCase` | Steering stays text-only; attached images fail loudly, never silently. |
 | [test_execution_service.py](test_execution_service.py#L403) | `_BlockingSwarm` | `None` | `object` | Swarm facade that holds an attempt open until the test releases it. |
 | [test_execution_service.py](test_execution_service.py#L460) | `RuntimeAgentDirtyTests` | `None` | `unittest.TestCase` | Forced stops invalidate cached runtime Agents; graceful stops do not. |
+| [test_execution_service.py](test_execution_service.py#L561) | `SelectedAgentStopTests` | `None` | `unittest.TestCase` | Selected root cancellation remains stopped instead of provider failure. |
 | [test_external_agent_hub.py](test_external_agent_hub.py#L24) | `FakeCodexAdapter` | `None` | `object` | Deterministic adapter used to verify the Hub base contract. |
 | [test_external_agent_hub.py](test_external_agent_hub.py#L74) | `CoreState` | `angelus_core: AngelusCore` | `object` | Minimal FastAPI-like state object for direct route contract tests. |
 | [test_external_agent_hub.py](test_external_agent_hub.py#L81) | `ApplicationContext` | `state: CoreState` | `object` | Minimal application object exposing the route's required state field. |
@@ -775,9 +783,11 @@ message identity and the independent 200-entry single-Agent history cursor.
 | [test_session_console.py](test_session_console.py#L1414) | `FrontendContextLoadTests` | `None` | `unittest.TestCase` | Static guards for the payload and lazy-tab frontend regressions. |
 | [test_session_memory_concurrency.py](test_session_memory_concurrency.py#L13) | `SessionMemoryConcurrencyTests` | `None` | `unittest.TestCase` | Provide `SessionMemoryConcurrencyTests` behavior. |
 | [test_settings_service.py](test_settings_service.py#L14) | `SettingsServiceTests` | `None` | `unittest.TestCase` | Verify the new settings path has one durable authority per concern. |
-| [test_subagent_prompt.py](test_subagent_prompt.py#L13) | `_Worker` | `system_prompt: str` | `object` | Provide `_Worker` behavior. |
-| [test_subagent_prompt.py](test_subagent_prompt.py#L22) | `SubagentPromptTests` | `None` | `unittest.TestCase` | Provide `SubagentPromptTests` behavior. |
+| [test_subagent_prompt.py](test_subagent_prompt.py#L14) | `_Worker` | `system_prompt: str` | `object` | Provide `_Worker` behavior. |
+| [test_subagent_prompt.py](test_subagent_prompt.py#L23) | `SubagentPromptTests` | `None` | `unittest.TestCase` | Provide `SubagentPromptTests` behavior. |
 | [test_swarm_graph_concurrency.py](test_swarm_graph_concurrency.py#L23) | `SwarmGraphConcurrencyTests` | `None` | `unittest.TestCase` | Provide `SwarmGraphConcurrencyTests` behavior. |
+| [test_swarm_graph_control_nodes.py](test_swarm_graph_control_nodes.py#L14) | `_Agent` | `name: str` | `object` | Minimal Agent accepted by ExecutionGraph registration. |
+| [test_swarm_graph_control_nodes.py](test_swarm_graph_control_nodes.py#L27) | `SwarmGraphControlNodesTests` | `None` | `unittest.TestCase` | Verify control pre-registration reads typed live graph snapshots. |
 | [test_swarm_graph_live_concurrency.py](test_swarm_graph_live_concurrency.py#L24) | `_Execution` | `None` | `object` | Minimal attempt façade that makes the gateway take the live path. |
 | [test_swarm_graph_live_concurrency.py](test_swarm_graph_live_concurrency.py#L37) | `_LiveSwarm` | `None` | `object` | Record live mutations without constructing real Agents. |
 | [test_swarm_graph_live_concurrency.py](test_swarm_graph_live_concurrency.py#L69) | `SwarmGraphLiveConcurrencyTests` | `None` | `unittest.TestCase` | Provide `SwarmGraphLiveConcurrencyTests` behavior. |

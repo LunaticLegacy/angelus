@@ -83,3 +83,62 @@ class AgentControlTests(unittest.TestCase):
 
         self.assertIsNotNone(worker.stop_request)
         self.assertIs(worker.stop_request.mode, StopMode.FORCE)
+
+
+    def test_local_stop_terminates_worker_without_cancelling_running_sibling(self) -> None:
+        """Exercise actual graph scheduling with two concurrent control views."""
+        import threading
+        from llmfetcher.agent import AgentRunStopped
+        from llmfetcher.swarm_module import AgentFailure
+        from llmfetcher.swarm_module.execution_graph import ExecutionGraph
+
+        class BlockingAgent:
+            def __init__(self):
+                self.system_prompt = "offline fixture"
+                self.hooks = []
+                self.entered = threading.Event()
+                self.release = threading.Event()
+                self.finished = threading.Event()
+
+            def add_hook(self, hook):
+                self.hooks.append(hook)
+
+            def run(self, message, *, control):
+                self.entered.set()
+                try:
+                    if not self.release.wait(3):
+                        raise RuntimeError("test did not release Agent")
+                    if control.should_stop():
+                        raise AgentRunStopped("local stop")
+                    return "done"
+                finally:
+                    self.finished.set()
+
+        for force in (False, True):
+            with self.subTest(force=force):
+                control = SessionRunControl(ExecutionController())
+                graph = ExecutionGraph()
+                worker, sibling = BlockingAgent(), BlockingAgent()
+                graph.add_agent("worker", worker)
+                graph.add_agent("sibling", sibling)
+                outputs = {}
+                runner = threading.Thread(target=lambda: outputs.update(graph.run("hello", control=control)))
+                runner.start()
+                try:
+                    self.assertTrue(worker.entered.wait(2))
+                    self.assertTrue(sibling.entered.wait(2))
+                    control.stop("worker", force, "user_requested")
+                    worker.release.set()
+                    self.assertTrue(worker.finished.wait(2))
+                    self.assertFalse(sibling.finished.is_set())
+                    self.assertFalse(control.for_agent("sibling").should_stop())
+                    self.assertFalse(control.global_control.should_stop())
+                finally:
+                    worker.release.set()
+                    sibling.release.set()
+                    runner.join(4)
+                self.assertFalse(runner.is_alive())
+                self.assertIsInstance(outputs["worker"], AgentFailure)
+                self.assertIsInstance(outputs["worker"].exception, AgentRunStopped)
+                self.assertEqual(outputs["sibling"], "done")
+                self.assertEqual(graph.view_snapshot().node_states["worker"].state, "interrupted")
