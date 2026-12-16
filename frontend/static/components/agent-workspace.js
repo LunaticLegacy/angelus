@@ -1,5 +1,6 @@
 /** Session-bound workflow draft and read-only execution history workspace. */
-import { agentIdentity } from "./agent-identity.js";
+import { agentIdentity } from "./agent-identity.js?v=agent-semantics-1";
+import { createAgentTaskHistory } from "./agent-task-history.js?v=agent-semantics-1";
 import { t } from "../i18n.js";
 import { createAgentGraphView } from "./agent-graph-view.js?v=agent-identity-2";
 import { getWorkflow, saveWorkflow, getExecutionGraph, getExecutionAttempts } from "../runtime/inspector-api.js";
@@ -8,6 +9,7 @@ const a=(key,variables)=>t(`agentEditor.${key}`,variables);
 const content=doc=>JSON.stringify({nodes:doc?.nodes||[],edges:doc?.edges||[],mappers:doc?.mappers||{},routers:doc?.routers||{}});
 
 export function createAgentWorkspace({dialog,unsavedDialog,readSession,onSaved,onContext,onSettings}) {
+  const taskHistory=createAgentTaskHistory();
   let session=null,base=null,draft=null,mode="config",selection={kind:"node",id:"coordinator"};
   let creating=null,connecting=null,attempts=[],executionId="",runtimeGraph=null,loading=false,saving=false;
   let available=false,remoteChanged=false,feedback="",feedbackKind="",timer=null,serial=0,runtimeSerial=0,polling=false,view=null;
@@ -107,7 +109,7 @@ export function createAgentWorkspace({dialog,unsavedDialog,readSession,onSaved,o
     }
     const graph=runtime()?runtimeGraph:draft;
     if(selection?.kind==="edge") {
-      el("small",a(selection.edgeKind==="delegation"?"delegation":"dependency"),panel);el("h3",`${selection.source} → ${selection.target}`,panel);el("p",a(selection.edgeKind==="delegation"?"delegationHelp":"edgeExplanation"),panel);
+      el("small",a(selection.edgeKind==="report"?"reportRelation":selection.edgeKind==="delegation"?"delegation":"dependency"),panel);el("h3",`${selection.source} → ${selection.target}`,panel);el("p",a(selection.edgeKind==="report"?"reportRelationHelp":selection.edgeKind==="delegation"?"delegationHelp":"edgeExplanation"),panel);
       if(!runtime()){const remove=makeButton(a("removeEdge"),()=>{
         if(!editable())return;
         const targets=draft.routers[selection.source];
@@ -123,6 +125,8 @@ export function createAgentWorkspace({dialog,unsavedDialog,readSession,onSaved,o
     const identity=agentIdentity(node,graph.edges||[]);
     el("p",`${identity.roleLabel} · ${identity.originLabel}`,panel);
     if(runtime()) {
+      if(identity.createdBy)el("p",t("agentIdentity.createdBy",{agent:identity.createdBy}),panel);
+      if(identity.dispatchedBy)el("p",t("agentIdentity.dispatchedBy",{agent:identity.dispatchedBy}),panel);
       if(identity.reportTo)el("p",t("agentIdentity.reportTo",{agent:identity.reportTo}),panel);
       if(identity.planTaskId)el("p",t("agentIdentity.planTask",{task:identity.planTaskId}),panel);
       if(identity.role==="subagent")el("p",t("agentIdentity.taskInput"),panel).className="agent-workspace-note";
@@ -130,6 +134,8 @@ export function createAgentWorkspace({dialog,unsavedDialog,readSession,onSaved,o
       const translated=a(`state.${state||"unknown"}`);el("p",translated.startsWith("agentEditor.state.")?String(state||a("unknown")):translated,panel);
       if(node.task_id)el("p",`${a("task")}: ${node.task_id}`,panel);
       el("p",a("historyContext"),panel).className="agent-workspace-note";
+      const history=el("section",undefined,panel);history.className="agent-task-history";
+      taskHistory.render({container:history,sessionId:session.id,agentId:node.id,executionId:runtimeGraph.execution_id||executionId});
       return;
     }
     const identifier=label(a("id"),input(node.id),panel);identifier.readOnly=true;identifier.disabled=false;

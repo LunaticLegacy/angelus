@@ -66,3 +66,13 @@ export async function saveWorkflow(sessionId, workflow) {
 }
 export const getExecutionGraph = (sessionId, executionId) => apiJson(sessionPath(sessionId,"/graph") + `?execution_only=true${executionId ? `&execution_id=${encodeURIComponent(executionId)}` : ""}`);
 export const getExecutionAttempts = sessionId => apiJson(sessionPath(sessionId,"/events/attempts"));
+
+export function listAgentTasks(sessionId, agentId, executionId="", before=0) {
+  const query=new URLSearchParams({limit:"50",before:String(before)});
+  if(executionId)query.set("execution_id",executionId);
+  return apiJson(sessionPath(sessionId,`/agents/${encodeURIComponent(agentId)}/tasks?${query}`));
+}
+export function getAgentTask(sessionId, agentId, taskId, executionId="") {
+  const query=executionId?`?${new URLSearchParams({execution_id:executionId})}`:"";
+  return apiJson(sessionPath(sessionId,`/agents/${encodeURIComponent(agentId)}/tasks/${encodeURIComponent(taskId)}${query}`));
+}

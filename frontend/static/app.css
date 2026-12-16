@@ -1440,3 +1440,11 @@ button.connector-primary { background:color-mix(in srgb,var(--purple) 18%,var(--
 @media(max-width:700px) { .session-subagent-list { max-height:160px; } }
 
 .session-agent-search > span { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+
+.agent-task-history { border-top:1px solid var(--line); margin-top:14px; padding-top:10px; min-width:0; }
+.agent-task-history header { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.agent-task-history select { width:100%; margin:8px 0; }
+.agent-task-history dl { display:grid; grid-template-columns:90px minmax(0,1fr); gap:5px; font-size:var(--fs-small); }
+.agent-task-history dt { color:var(--muted); }.agent-task-history dd { margin:0; overflow-wrap:anywhere; }
+.agent-task-history pre { max-height:240px; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; font-size:var(--fs-small); }
+.agent-graph-edge.report { stroke:var(--green); stroke-dasharray:3 5; }

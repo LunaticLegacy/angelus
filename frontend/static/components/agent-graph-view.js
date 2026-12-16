@@ -27,13 +27,6 @@ export function createAgentGraphView({container,onSelect}) {
     const ids=new Set(agents.map(node=>node.id));
     const normalized=edges.map(edge=>({...edge,source:edge.source??edge.source_id,target:edge.target??edge.target_id,kind:edge.kind||"dependency"}))
       .filter(edge=>ids.has(edge.source)&&ids.has(edge.target));
-    // Delegation is explicit; dependency edges never invent parenthood.
-    if(runtime) for(const node of agents) {
-      const parent=node.parent_id||node.parent;
-      if(ids.has(parent)&&parent!==node.id&&!normalized.some(e=>e.kind==="delegation"&&e.source===parent&&e.target===node.id))
-        normalized.push({source:parent,target:node.id,kind:"delegation"});
-    }
-    if(!agents.length) {const empty=document.createElement("p");empty.className="agent-workspace-empty";empty.textContent=t("agentEditor.noGraph");container.appendChild(empty);return;}
     const ranks=Object.fromEntries(agents.map(node=>[node.id,0]));
     const dependencies=normalized.filter(edge=>edge.kind==="dependency");
     for(let pass=0;pass<agents.length;pass++) {
@@ -56,9 +49,9 @@ export function createAgentGraphView({container,onSelect}) {
     for(const edge of normalized) {
       const [x,y]=positions[edge.source],[tx,ty]=positions[edge.target],mid=(x+tx)/2;
       const path=document.createElementNS(ns,"path");path.setAttribute("d",`M${x+80},${y} C${mid},${y} ${mid},${ty} ${tx-80},${ty}`);
-      path.setAttribute("class",`agent-graph-edge ${edge.kind==="delegation"?"delegation":"dependency"}${selection?.kind==="edge"&&selection.source===edge.source&&selection.target===edge.target&&selection.edgeKind===edge.kind?" selected":""}`);
+      path.setAttribute("class",`agent-graph-edge ${edge.kind==="report"?"report":edge.kind==="delegation"?"delegation":"dependency"}${selection?.kind==="edge"&&selection.source===edge.source&&selection.target===edge.target&&selection.edgeKind===edge.kind?" selected":""}`);
       path.setAttribute("marker-end",`url(#${markerId})`);path.setAttribute("tabindex","0");path.setAttribute("role","button");
-      path.setAttribute("aria-label",`${edge.source} → ${edge.target} · ${t(edge.kind==="delegation"?"agentEditor.delegation":"agentEditor.dependency")}`);
+      path.setAttribute("aria-label",`${edge.source} → ${edge.target} · ${t(edge.kind==="report"?"agentEditor.reportRelation":edge.kind==="delegation"?"agentEditor.delegation":"agentEditor.dependency")}`);
       const pick=()=>onSelect({kind:"edge",source:edge.source,target:edge.target,edgeKind:edge.kind});path.addEventListener("click",pick);path.addEventListener("keydown",event=>{if(event.key==="Enter"||event.key===" "){event.preventDefault();pick();}});svg.appendChild(path);
     }
     stage.appendChild(svg);
