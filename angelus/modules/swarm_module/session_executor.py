@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import threading
+from contextlib import contextmanager
 from collections.abc import Callable
 from pathlib import Path
 from typing import Generic, TypeVar
 
 from llmfetcher.execution import ExecutionController
 
-from ..execution_module import ExecutionAttempt, ExecutionSnapshot, ExecutionState
+from ..execution_module import ExecutionAttempt, ExecutionSnapshot, ExecutionState, is_active_state
 
 
 ResultT = TypeVar("ResultT")
@@ -43,6 +44,14 @@ class SessionExecutor(Generic[ResultT]):
         self._attempt: ExecutionAttempt[ResultT] | None = None
         # Serializes start/stop/snapshot against concurrent API callers.
         self._lock = threading.RLock()
+
+    @contextmanager
+    def idle_edit(self):
+        """Serialize configuration commits against attempt allocation."""
+        with self._lock:
+            if is_active_state(self.snapshot().state):
+                raise RuntimeError("workflow_locked")
+            yield
 
     def start(self, operation: Callable[[ExecutionController], ResultT], *, before_start: Callable[[ExecutionAttempt[ResultT]], None] | None = None, start_data: dict[str, object] | None = None) -> ExecutionAttempt[ResultT]:
         """Start one operation in its attempt's non-daemon worker thread.

@@ -249,6 +249,64 @@ class ConsoleState:
             self._blueprint = deepcopy(blueprint)
             self.save()
 
+    def workflow_candidate(self, nodes: list[dict], edges: list[dict],
+                           mappers: dict[str, str], routers: dict[str, list[str]]) -> ConsoleBlueprint:
+        """Validate a complete replacement without writing intermediate state."""
+        candidate = self.blueprint()
+        workers = {}
+        names = set()
+        for node in nodes:
+            name = node["id"]
+            if not self.NAME.fullmatch(name) or name in names:
+                raise ConsoleDomainError(f"nodes: invalid or duplicate Agent ID: {name}")
+            names.add(name)
+            prompt = node.get("system_prompt", "")
+            if name == "coordinator":
+                if prompt:
+                    raise ConsoleDomainError("nodes.coordinator: instructions belong to Agent settings")
+                continue
+            if not prompt.strip():
+                raise ConsoleDomainError(f"nodes.{name}.system_prompt: instructions are required")
+            role = candidate.workers[name].role if name in candidate.workers else "worker"
+            workers[name] = WorkerBlueprint(name, prompt, role)
+        if "coordinator" not in names:
+            raise ConsoleDomainError("nodes: coordinator cannot be removed")
+        adjacency = {name: set() for name in names}
+        incoming = {name: 0 for name in names}
+        connections = []
+        for edge in edges:
+            source, target = edge["source"], edge["target"]
+            if source not in names or target not in names or source == target:
+                raise ConsoleDomainError("edges: dependency has an unknown endpoint or self-link")
+            if target in adjacency[source]:
+                raise ConsoleDomainError("edges: duplicate dependency")
+            adjacency[source].add(target)
+            incoming[target] += 1
+            connections.append(ConnectionBlueprint(source, target))
+        queue = [name for name, count in incoming.items() if count == 0]
+        visited = 0
+        while queue:
+            name = queue.pop(); visited += 1
+            for target in adjacency[name]:
+                incoming[target] -= 1
+                if incoming[target] == 0:
+                    queue.append(target)
+        if visited != len(names):
+            raise ConsoleDomainError("edges: dependencies must be acyclic")
+        for name, mode in mappers.items():
+            if name not in names or mode not in {"concat", "json", "labelled"}:
+                raise ConsoleDomainError(f"mappers.{name}: unsupported Agent or mode")
+        for name, targets in routers.items():
+            if name not in names or len(targets) != len(set(targets)) or not set(targets) <= adjacency[name]:
+                raise ConsoleDomainError(f"routers.{name}: targets must be unique direct successors")
+        candidate.workers = workers
+        candidate.connections = connections
+        candidate.mappers = dict(mappers)
+        candidate.routers = {name: list(targets) for name, targets in routers.items()}
+        removed = set(self.blueprint().workers) - set(workers)
+        candidate.plans = {owner: plan for owner, plan in candidate.plans.items() if owner not in removed}
+        return candidate
+
     def add_worker(self, name: str, system_prompt: str = "") -> None:
         """Add a worker after validating its stable identity.
 

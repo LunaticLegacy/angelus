@@ -1,11 +1,14 @@
 """Read and edit the Session-owned console without a second runtime state."""
 from __future__ import annotations
 
+from ...execution_module import is_active_state
+
 import hashlib
 import json
+import sqlite3
 import threading
 from collections import OrderedDict
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Sequence, cast
 
@@ -17,6 +20,7 @@ from llmfetcher.context_handlers import (
 from llmfetcher.context_handlers.linear import read_persisted_archive_page, read_persisted_context_page
 from llmfetcher.context_handlers.linear.codec import tool_result_from_dict
 from llmfetcher.context_handlers.storage import SQLiteContextStorage
+from llmfetcher.context_handlers.durable import DurableContextStore, is_durable_pointer, read_context_metadata
 from llmfetcher.graph_memory.models import GraphMemoryState
 from llmfetcher.graph_memory.projection import ContextGraphProjection
 from llmfetcher.llm_types import (
@@ -29,7 +33,7 @@ from llmfetcher.llm_types import (
 )
 
 from ..console_state import ConsoleDomainError
-from ...execution_module import ExecutionState
+from ...execution_module import ExecutionJournal, ExecutionState
 from ...execution_module.journal_tail import read_journal_before
 from ...run_graph_module import RunGraphProjector
 from .types import (
@@ -58,6 +62,13 @@ from .types import (
 if TYPE_CHECKING:
     from ....core import AngelusCore
 
+
+
+@dataclass(frozen=True)
+class _CallJournalSource:
+    """Read-only identity adapter; never restores a live execution attempt."""
+    execution_id: str
+    journal: ExecutionJournal
 
 
 class ConsoleProjectionService:
@@ -91,7 +102,7 @@ class ConsoleProjectionService:
     def _idle(self, session_id: str) -> None:
         """Reject static graph edits while an attempt is live."""
         session = self._session(session_id); snapshot = session.execution.snapshot() if session.execution else None
-        if snapshot and snapshot.state in {ExecutionState.RUNNING, ExecutionState.STOPPING, ExecutionState.FORCE_STOPPING}:
+        if snapshot and is_active_state(snapshot.state):
             raise ConsoleDomainError("graph editing is unavailable while the session is running")
 
     def workflow(self, session_id: str) -> dict[str, object]:
@@ -105,7 +116,7 @@ class ConsoleProjectionService:
         """
         return self._core.swarm_graph.topology(session_id)
 
-    def graph(self, session_id: str, execution_id: str | None = None) -> dict[str, object]:
+    def graph(self, session_id: str, execution_id: str | None = None, *, execution_only: bool = False) -> dict[str, object]:
         """Project one selected/latest execution as the Session execution graph.
 
         Args:
@@ -116,7 +127,7 @@ class ConsoleProjectionService:
         Returns:
             The canonical graph snapshot from the topology gateway.
         """
-        return self._core.swarm_graph.snapshot(session_id, execution_id)
+        return self._core.swarm_graph.snapshot(session_id, execution_id, execution_only=execution_only)
 
     def graph_events(self, session_id: str, cursor: int = 0, execution_id: str | None = None) -> dict[str, object]:
         """Return only normalized RunGraph events for one attempt."""
@@ -138,7 +149,7 @@ class ConsoleProjectionService:
         graph = self.graph(session_id); return {"node_count": len(graph["nodes"]), "edge_count": len(graph["edges"]), "running": not self._is_idle(session_id), "state": graph["state"]}
     def _is_idle(self, session_id: str) -> bool:
         """Return whether static graph changes are currently permitted."""
-        session=self._session(session_id); return not session.execution or session.execution.snapshot().state not in {ExecutionState.RUNNING, ExecutionState.STOPPING, ExecutionState.FORCE_STOPPING}
+        session=self._session(session_id); return not session.execution or not is_active_state(session.execution.snapshot().state)
 
     def agents(self, session_id: str) -> dict[str, object]:
         """Return safe Agent metadata and real context statistics.
@@ -177,6 +188,9 @@ class ConsoleProjectionService:
                 "state": node.get("state"),
                 "parent": parent_id,
                 "parent_id": parent_id,
+                "reply_to": parent_id,
+                "task_id": node.get("task_id"),
+                "plan_task_id": node.get("plan_task_id"),
                 "context": context,
             })
         return {"agents": agents}
@@ -1069,9 +1083,8 @@ class ConsoleProjectionService:
 
         Args:
             session_id: Stable identity of the owning Session.
-            name: Optional requested Agent identity; ``None`` and ``all`` use
-                the coordinator because cross-Agent timeline merge is not a
-                durable ordering contract.
+            name: Concrete Agent, or all for the newest 20 entries per Agent.
+                Omitted identity retains the coordinator default.
             before: Exclusive older-than timeline cursor from a prior page.
             limit: Requested number of entries, bounded by context storage.
 
@@ -1079,6 +1092,8 @@ class ConsoleProjectionService:
             Chronological chat messages, pagination information, and the
             concrete Agent identity that supplied the page.
         """
+        if name=='all':
+            return self._all_agent_messages(session_id)
         resolved_name = "coordinator" if name in {None, "", "all"} else name
         agent = self._agent(session_id, resolved_name)
         # ``available_tools`` is a names-only projection of the live Agent's
@@ -1106,10 +1121,41 @@ class ConsoleProjectionService:
             # what the Agent sent and got back, so arguments/results/images are
             # restored here.  The privacy scoping (index-only) applies to the
             # raw journal ``events()`` and the calls ledger, not to this view.
-            messages.append(self._entry_card(session_id, entry, results))
+            messages.append({**self._entry_card(session_id, entry, results),"agent":resolved_name})
         return {"agent": resolved_name, "messages": messages, "steering": steering,
                 "available_tools": available_tools,
                 "next_cursor": next_cursor, "has_more": next_cursor is not None}
+
+    def _all_agent_messages(self, session_id):
+        """Bounded overview: newest 20 entries per persisted Agent, no shared cursor."""
+        self._session(session_id)
+        root=self._execution_root(session_id)/'agents'
+        messages=[]
+        paths=sorted(root.glob('*/context.json')) if root.is_dir() else []
+        for path in paths:
+            if path.is_symlink() or path.parent.is_symlink():continue
+            agent=path.parent.name
+            try:
+                entries,_,_=read_persisted_context_page(path,limit=20,include_archive=True)
+                results=self._page_tool_results(path,entries)
+            except (OSError,sqlite3.Error,ValueError) as error:
+                raise ConsoleDomainError(f'cannot read persisted context for {agent}: {error}') from error
+            cards=[{**self._entry_card(session_id,entry,results),'agent':agent} for entry in entries]
+            # User rows have no stored wall time. Position them next to their
+            # own next timed entry; never compare independent Agent timelines.
+            previous=0.0
+            for index,card in enumerate(cards):
+                value=card.get('created_at') or card.get('timestamp')
+                if not isinstance(value,(int,float)) or value<=0:
+                    value=next((item.get('created_at') or item.get('timestamp') for item in cards[index+1:] if isinstance(item.get('created_at') or item.get('timestamp'),(int,float)) and (item.get('created_at') or item.get('timestamp'))>0),previous)
+                    card['order_inferred']=True
+                previous=float(value);card['_order']=previous
+            messages.extend(cards)
+        messages.sort(key=lambda card:(card['_order'],card['agent'],card.get('timeline',0)))
+        for card in messages:card.pop('_order',None)
+        return {'agent':'all','messages':messages,'steering':self.steering(session_id,'all'),
+                'available_tools':[],'next_cursor':None,'has_more':False,'per_agent_limit':20,
+                'ordering':'recorded_time_with_per_agent_fallback'}
 
     def _image_previews(self, session_id: str, references: list[dict[str, Any]]) -> list[dict[str, Any]]:
         """Return only Session-local image URLs, keeping missing refs visible."""
@@ -1258,28 +1304,30 @@ class ConsoleProjectionService:
 
     # -- LLM call ledger ------------------------------------------------
 
-    def calls(self, session_id: str, name: str, limit: int = 200) -> CallsPayload:
+    def calls(self, session_id: str, name: str, limit: int = 200,
+              execution_id: str | None = None) -> CallsPayload:
         """Project every real LLM call made by one Agent from the journal.
 
         Args:
             session_id: Stable identity of the Session to inspect.
             name: Valid coordinator or worker identity.
             limit: Maximum newest calls to return, bounded to a safe window.
+            execution_id: Explicit durable attempt, or live/latest when omitted.
 
         Returns:
             Sequence-ordered primary and internal call records, their aggregate
             statistics, and whether older calls were dropped by the window.
         """
         agent = self._agent(session_id, name)
-        session = self._session(session_id)
-        attempt = session.execution.attempt if session.execution else None
+        attempt = self._call_journal_source(session_id, execution_id)
         # ``available_tools`` is the same names-only registry projection used by
         # the chat tab: an unmaterialized role honestly reports no tools.
         available_tools = sorted(
             tool.name for tool in agent.tool_handler.get_all_tools()
         ) if agent is not None else []
         empty = CallsPayload(agent=name, calls=[], available_tools=available_tools,
-                             request_config=None, stats=CallsStats(), has_more=False)
+                             request_config=None, stats=CallsStats(), has_more=False,
+                             execution_id=getattr(getattr(attempt, "journal", None), "execution_id", None))
         if attempt is None:
             return empty
         state = self._cached_calls(attempt)
@@ -1296,6 +1344,32 @@ class ConsoleProjectionService:
             request_config=bucket.request if bucket is not None else None,
             stats=self._calls_stats(records),
             has_more=len(records) > maximum,
+            execution_id=empty.execution_id,
+        )
+
+    def _call_journal_source(self, session_id: str, execution_id: str | None):
+        """Resolve live or persisted journal data without mutating the executor."""
+        session = self._session(session_id)
+        if execution_id is None:
+            attempt = session.execution.attempt if session.execution else None
+            if attempt is not None:
+                return attempt
+        elif (not execution_id or execution_id in {".", ".."}
+              or "/" in execution_id or "\\" in execution_id):
+            raise ConsoleDomainError("invalid execution id")
+        root = self._execution_root(session_id)
+        attempt_root = self._attempt_root(root, execution_id)
+        if attempt_root is None:
+            if execution_id is not None:
+                raise KeyError("unknown execution")
+            return None
+        if attempt_root.resolve().parent != (root / "executions").resolve():
+            raise ConsoleDomainError("execution is outside this session")
+        journal_path = attempt_root / "execution.events.ndjson"
+        if journal_path.is_symlink():
+            raise ConsoleDomainError("execution journal must not be a symbolic link")
+        return _CallJournalSource(
+            attempt_root.name, ExecutionJournal(journal_path, attempt_root.name),
         )
 
     @staticmethod
@@ -1784,7 +1858,7 @@ class ConsoleProjectionService:
         stale = False
         try:
             if context_path.is_file():
-                pointer = json.loads(context_path.read_text(encoding="utf-8"))
+                pointer = read_context_metadata(context_path)
                 if isinstance(pointer, dict):
                     graph_name = pointer.get("graph_checkpoint")
                     if isinstance(graph_name, str) and graph_name:
@@ -1794,9 +1868,28 @@ class ConsoleProjectionService:
             if not graph_path.is_file():
                 return ContextGraphProjection.empty()
             state = GraphMemoryState.from_dict(json.loads(graph_path.read_text(encoding="utf-8")))
-        except (OSError, ValueError, KeyError, TypeError) as exc:
+        except (OSError, sqlite3.Error, ValueError, KeyError, TypeError) as exc:
             raise ConsoleDomainError(f"cannot read persisted entity graph: {exc}") from exc
         return ContextGraphProjection.from_state(state, stale=stale)
+
+    def compaction_history(self, session_id, name, *, before=None, limit=50):
+        self._agent(session_id,name)
+        path=self._context_path(session_id,name)
+        if not path.is_file():return {'available':False,'compactions':[],'next_before':None,'has_more':False}
+        try:
+            pointer=json.loads(path.read_text(encoding='utf-8'))
+            if not is_durable_pointer(pointer):return {'available':False,'compactions':[],'next_before':None,'has_more':False}
+            store=DurableContextStore.from_pointer(path,pointer)
+            return {'available':True,**store.list_compactions(before=before,limit=limit)}
+        except (OSError,sqlite3.Error,ValueError) as error:raise ConsoleDomainError(f'cannot read compaction history: {error}') from error
+
+    def compaction_record(self, session_id, name, compaction_id):
+        self._agent(session_id,name)
+        path=self._context_path(session_id,name)
+        if not path.is_file():raise KeyError('unknown compaction')
+        try:
+            return DurableContextStore.from_pointer(path).get_compaction(compaction_id)
+        except (OSError,sqlite3.Error,ValueError) as error:raise ConsoleDomainError(f'cannot read compaction record: {error}') from error
 
     def compaction_input(self, session_id: str, name: str) -> dict[str, object]:
         """Reconstruct the next compaction request without provider I/O.

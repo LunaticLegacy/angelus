@@ -84,6 +84,29 @@ class RecoveryRequest:
     execution_id: str | None = None
 
 
+class WorkflowNode(BaseModel):
+    """Stable identity and instructions of one persisted Agent."""
+    model_config = {"extra": "forbid"}
+    id: str = Field(pattern=r"^[A-Za-z][A-Za-z0-9_-]{0,63}$")
+    system_prompt: str = Field(default="", max_length=32_000)
+
+
+class WorkflowEdge(BaseModel):
+    """One declared dependency, never a runtime delegation."""
+    model_config = {"extra": "forbid"}
+    source: str = Field(min_length=1, max_length=64)
+    target: str = Field(min_length=1, max_length=64)
+
+
+class WorkflowPayload(BaseModel):
+    """One complete draft; plans and credentials are not editable here."""
+    model_config = {"extra": "forbid"}
+    nodes: list[WorkflowNode] = Field(min_length=1, max_length=200)
+    edges: list[WorkflowEdge] = Field(default_factory=list, max_length=2000)
+    mappers: dict[str, str] = Field(default_factory=dict, max_length=200)
+    routers: dict[str, list[str]] = Field(default_factory=dict, max_length=200)
+
+
 class PlanPayload(BaseModel):
     goal: str = Field(min_length=1, max_length=4_000)
     summary: str = Field(default="", max_length=12_000)
@@ -116,7 +139,7 @@ def _call(fn):
         JSON-safe service result.
     """
     try: return fn()
-    except KeyError as exc: raise HTTPException(404, "Unknown session") from exc
+    except KeyError as exc: raise HTTPException(404, "Unknown execution" if exc.args == ("unknown execution",) else "Unknown compaction" if exc.args == ("unknown compaction",) else "Unknown session") from exc
     except ConsoleDomainError as exc: raise HTTPException(409, str(exc)) from exc
     except (ValueError, RuntimeError) as exc: raise HTTPException(422, str(exc)) from exc
 
@@ -133,7 +156,7 @@ def agents(session_id: str, request: Request):
     """
     return _call(lambda:_service(request).agents(session_id))
 @router.get("/graph")
-def graph(session_id: str, request: Request, execution_id: str | None = None):
+def graph(session_id: str, request: Request, execution_id: str | None = None, execution_only: bool = False):
     """Return the selected/latest execution graph for this Session.
 
     Args:
@@ -143,7 +166,7 @@ def graph(session_id: str, request: Request, execution_id: str | None = None):
     Returns:
         JSON-safe graph topology and state.
     """
-    return _call(lambda:_service(request).graph(session_id, execution_id))
+    return _call(lambda:_service(request).graph(session_id, execution_id, execution_only=execution_only))
 @router.get("/graph/events")
 def graph_events(session_id: str, request: Request, cursor: int = 0, execution_id: str | None = None, last_event_id: str | None = Header(default=None)) -> StreamingResponse:
     """Replay and follow standardized RunGraph events for one execution."""
@@ -183,6 +206,23 @@ def graph_events(session_id: str, request: Request, cursor: int = 0, execution_i
 def workflow(session_id: str, request: Request):
     """Return the persisted, editable Session workflow blueprint."""
     return _call(lambda:_service(request).workflow(session_id))
+@router.put("/workflow")
+def save_workflow(session_id: str, body: WorkflowPayload, request: Request,
+                  if_match: str | None = Header(default=None)):
+    """Replace a complete idle workflow with optimistic concurrency."""
+    from ..modules.application_module.swarm_graph_service import WorkflowError
+    if not if_match or if_match == "*":
+        raise HTTPException(428, detail={"code": "revision_required", "message": "If-Match revision is required"})
+    try:
+        return get_core(request).swarm_graph.replace_workflow(
+            session_id, if_match.strip('"'), **body.model_dump())
+    except KeyError:
+        raise HTTPException(404, "Unknown session") from None
+    except WorkflowError as exc:
+        status = 422 if exc.code == "invalid_workflow" else 500 if exc.code in {"rollback_failed", "materialization_failed"} else 409
+        raise HTTPException(status, detail={"code": exc.code, "message": str(exc), "revision": exc.revision}) from None
+
+
 @router.post("/graph/recover")
 def recover_graph(session_id: str, body: RecoveryRequest, request: Request):
     """Create a new guided attempt from a verified RunGraph checkpoint."""
@@ -423,7 +463,8 @@ def request_preview(session_id: str, agent: str, body: RequestPreviewInput, requ
 def compaction_input(session_id: str, agent: str, request: Request): return _call(lambda:_service(request).compaction_input(session_id,agent))
 
 @router.get("/agents/{agent}/calls")
-def agent_calls(session_id: str, agent: str, request: Request, limit: int = 200):
+def agent_calls(session_id: str, agent: str, request: Request, limit: int = 200,
+                execution_id: str | None = None):
     """Return the journal-derived LLM call ledger for one Agent.
 
     Args:
@@ -431,11 +472,12 @@ def agent_calls(session_id: str, agent: str, request: Request, limit: int = 200)
         agent: Valid coordinator or worker identity.
         request: Incoming request carrying the application core.
         limit: Maximum newest calls to return, bounded to a safe window.
+        execution_id: Persisted attempt identity; defaults to live/latest.
 
     Returns:
         Primary and internal call records plus aggregate statistics.
     """
-    return _call(lambda:_service(request).calls(session_id, agent, limit).as_wire())
+    return _call(lambda:_service(request).calls(session_id, agent, limit, execution_id).as_wire())
 
 
 
@@ -467,3 +509,13 @@ def _package(value: ContextPackage) -> dict[str, object]:
     return {"format_version": value.format_version, "source": value.source, "source_session_id": value.source_session_id, "source_agent": value.source_agent, "messages": [{"sequence": item.sequence, "role": item.role, "content": item.content, "reasoning": item.reasoning, "tool_calls": [{"name": tool.name, "arguments_json": tool.arguments_json, "result": tool.result} for tool in item.tool_calls], "created_at": item.created_at} for item in value.messages], "summary": value.summary, "redactions": list(value.redactions)}
 
 __all__=["router"]
+
+
+@router.get('/agents/{agent}/context/compactions')
+def compaction_history(session_id: str, agent: str, request: Request, before: int | None = None, limit: int = 50):
+    return _call(lambda: _service(request).compaction_history(session_id,agent,before=before,limit=limit))
+
+
+@router.get('/agents/{agent}/context/compactions/{compaction_id}')
+def compaction_record(session_id: str, agent: str, compaction_id: str, request: Request):
+    return _call(lambda: _service(request).compaction_record(session_id,agent,compaction_id))

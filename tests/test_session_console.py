@@ -201,7 +201,7 @@ class SessionConsoleTests(unittest.TestCase):
             context.save(workspace.state_path / "agents" / "coordinator" / "context.json")
             restored = AngelusCore(state_root=root / "state")
             page = restored.console_service.messages("demo", "all", None, 200)
-            self.assertEqual("coordinator", page["agent"])
+            self.assertEqual("all", page["agent"])
             self.assertEqual(["persisted user request"], [entry["content"] for entry in page["messages"]])
 
     def test_chat_messages_preserve_per_response_usage_metadata(self) -> None:
