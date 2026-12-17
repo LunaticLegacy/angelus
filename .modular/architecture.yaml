@@ -48,3 +48,6 @@ validation: PASS
 # Existing edges extended: kernel owns facts/tasks, console owns definition/history
 # mirror, application coordinates rebuild, projection is read-only, UI uses API.
 # No new runtime cross-layer direction; task-history store is inside console_module.
+
+# Notes scope contract PASS: note_module owns stores/policy; context reads per request.
+# Existing frontend -> api -> capabilities direction, no SDK or storage in UI.

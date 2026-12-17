@@ -26,3 +26,14 @@ Discovery is an explicit read operation, not connector save or model inference. 
 ## Agent semantics: Semantics (2026-12-17)
 Canonical scoped contract: [agent-semantics-design](../docs/agent-semantics-design.md).
 Baseline: [agent-semantics-baseline](../docs/agent-semantics-baseline.md).
+
+
+## Notes scopes 2026-12-17
+Agent/Session/Global replace Project at runtime; no data migration/deletion.
+NoteStore owns scoped DB paths, NoteIndexPolicy owns live default/override settings.
+Tools bind caller identity; API validates explicit UI targets; context reads policy
+per request. UI -> API -> notes only; no provider SDK or persistence in UI.
+Defaults agent/session true, global false; pins are independent and Agent-local.
+Validation PASS: no cycles, each state has one owner, unknown Agent rejected.
+Plan: store/policy -> tools/context/API -> frontend -> isolation and browser tests.
+Scope: note_module, notes API, notes UI/app/settings, tests/docs/nearest indexes.
