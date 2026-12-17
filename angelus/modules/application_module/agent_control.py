@@ -160,7 +160,13 @@ class AgentControlView:
 class SessionRunControl:
     """Route Session-wide and Agent-local controls to active swarm Agents."""
 
-    def __init__(self, global_control: ExecutionController) -> None:
+    def __init__(
+     self,
+     global_control: ExecutionController,
+     *,
+     approval_handler: Callable[..., dict[str, object]] | None = None,
+     connector_id: str | None = None,
+    ) -> None:
         """Create an empty Agent-control registry.
 
         Args:
@@ -169,6 +175,8 @@ class SessionRunControl:
         self.global_control = global_control
         self._lock = threading.RLock()
         self._agents: dict[str, AgentControlView] = {}
+        self.approval_handler = approval_handler
+        self.connector_id = connector_id
 
     def for_agent(self, agent_id: str) -> AgentControlView:
         """Return the persistent local control view for one Agent.

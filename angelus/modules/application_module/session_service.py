@@ -570,6 +570,82 @@ class SessionService:
             image_resolver=session.attachments.resolve if session.attachments else None,
         )
 
+    def sample_mcp(self, session_id: str, params: Any, *, connector_id: str | None = None) -> Any:
+        """Execute one approved stateless MCP sampling request with no tools.
+
+        Args:
+            session_id: Session whose connector/profile should authorize sampling.
+            params: ``CreateMessageRequestParams`` supplied by the MCP server.
+            connector_id: Optional per-run connector override.
+
+        Returns:
+            An MCP ``CreateMessageResult`` with assistant text content.
+        """
+        from llmfetcher import LLMBackendConfig, LLMFetcher
+        from mcp_types import CreateMessageResult, TextContent
+        profile = self._core.run_profiles.effective(session_id)
+        resolved_connector = self._resolve_connector_id(session_id, connector_id, profile)
+        api_key = self._core.connectors.api_key(resolved_connector)
+        connector = self._core.connectors.config(resolved_connector)
+
+        def content_text(content: Any) -> str:
+            if isinstance(content, str):
+                return content
+            if isinstance(content, list):
+                parts: list[str] = []
+                for item in content:
+                    text = item.get("text") if isinstance(item, dict) else getattr(item, "text", None)
+                    if isinstance(text, str):
+                        parts.append(text)
+                return "\n".join(parts)
+            text = content.get("text") if isinstance(content, dict) else getattr(content, "text", None)
+            return text if isinstance(text, str) else ""
+
+        messages = list(getattr(params, "messages", None) or [])
+        lines: list[str] = []
+        for message in messages:
+            role = getattr(message, "role", "user")
+            text = content_text(getattr(message, "content", ""))
+            lines.append(f"{role}: {text}")
+        if len(messages) ==1 and getattr(messages[0], "role", "user") == "user":
+            prompt = content_text(getattr(messages[0], "content", ""))
+        else:
+            prompt = "Conversation:\n" + "\n\n".join(lines) + "\n\nAnswer the latest user message as the assistant."
+
+        requested = int(getattr(params, "max_tokens",0) or 0)
+        session_cap = int(profile.get("max_tokens",4096) or 4096)
+        max_tokens = max(1, min(requested or 4096, session_cap,4096))
+        temperature = getattr(params, "temperature", None)
+        if temperature is None:
+            temperature = float(profile.get("temperature",0.4))
+        fetcher = LLMFetcher([
+            LLMBackendConfig(
+                name="mcp-sampling",
+                provider=connector.provider,
+                model=connector.model,
+                api_key=api_key,
+                api_url=connector.api_url or None,
+                timeout=profile["request_timeout_seconds"],
+                max_retries=profile["max_retries"],
+            )
+        ])
+        output = fetcher.fetch(
+            prompt,
+            system_prompt=getattr(params, "system_prompt", None),
+            temperature=float(temperature),
+            max_tokens=max_tokens,
+            thinking_mode=profile.get("thinking_mode", "auto"),
+            reasoning_effort=profile.get("reasoning_effort", "auto"),
+        )
+        raw_stop = getattr(output, "stop_reason", None)
+        stop_reason = "maxTokens" if raw_stop in {"max_tokens", "length", "maxTokens"} else "endTurn"
+        return CreateMessageResult(
+            role="assistant",
+            content=TextContent(type="text", text=getattr(output, "content", "") or ""),
+            model=connector.model,
+            stopReason=stop_reason,
+        )
+
     def _resolved_api_url(self, profile: dict[str, object], connector_id: str) -> str:
         """Resolve a profile endpoint, falling back to connector metadata."""
         value = profile.get("api_url")

@@ -291,7 +291,7 @@ class ExecutionService:
             session.swarm.add_hook(journal_hook)
             binding.attempt = attempt
             attempt.transition(ExecutionState.LOADING_CONTEXT)
-            run_control = SessionRunControl(controller)
+            run_control = SessionRunControl(controller, approval_handler=attempt.request_mcp_approval, connector_id=connector_id)
             # Register the persisted topology before scheduling begins.  A
             # worker can otherwise remain queued long enough for the browser
             # to select it, while its per-Agent control view does not exist
@@ -501,6 +501,25 @@ class ExecutionService:
         )
         return AgentControlReceipt(session_id, snapshot.execution_id or "", agent_id, action, targets, queued,
                                    steer_id if action == "steer" else None)
+
+    def resolve_mcp_approval(self, session_id: str, approval_id: str, response: dict[str, Any]) -> dict[str, Any]:
+        """Resolve one pending MCP approval and append a redacted audit event."""
+        self._require_session(session_id)
+        session = self._core.sessions.get(session_id)
+        attempt = session.execution.attempt if session.execution is not None else None
+        if attempt is None:
+            raise LookupError("Session has no execution attempt")
+        summary = attempt.resolve_mcp_approval(approval_id, response)
+        audit = {
+            "server": summary.get("server", ""),
+            "agent": summary.get("agent", ""),
+            "capability": summary.get("capability", ""),
+            "decision": summary.get("decision", ""),
+            "fields": summary.get("fields", []),
+        }
+        attempt.journal.append("mcp_approval_resolved", audit, agent=str(audit["agent"]), message=str(audit["decision"]))
+        attempt.publish_ephemeral("mcp_approval_resolved", {"id": approval_id, **audit}, agent=str(audit["agent"]), persist=False)
+        return {**summary, "session_id": session_id, "approval_id": approval_id}
 
     def events(self, session_id: str) -> Iterator[dict[str, Any]]:
         """Yield durable events from the most recent in-process attempt.

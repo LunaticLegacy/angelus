@@ -15,6 +15,23 @@ from ..modules.external_agent_hub_module import ContextExchangeError, ContextPac
 from ..modules.external_agent_hub_module.context_codec import parse_context_package
 from .dependencies import get_core
 
+def _tracked_stream(request: Request, session_id: str, generator: Iterator[str]) -> Iterator[str]:
+    """Attach one SSE response to the current attempt for MCP approvals."""
+    def wrapped() -> Iterator[str]:
+        attempt = None
+        try:
+            session = get_core(request).sessions.get(session_id)
+            attempt = session.execution.attempt if session.execution is not None else None
+        except Exception:
+            attempt = None
+        if attempt is not None:
+            attempt.attach_sse()
+        try:
+            yield from generator
+        finally:
+            if attempt is not None:
+                attempt.detach_sse()
+    return wrapped()
 router = APIRouter(prefix="/api/sessions/{session_id}")
 
 @dataclass
@@ -220,7 +237,7 @@ def graph_events(session_id: str, request: Request, cursor: int = 0, execution_i
         except (KeyError, LookupError):
             return
     return StreamingResponse(
-        stream(),
+        _tracked_stream(request, session_id, stream()),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
@@ -361,10 +378,174 @@ def events_stream(session_id: str, request: Request, cursor: int = 0, ephemeral_
         except (KeyError, LookupError):
             return
     return StreamingResponse(
-        stream(),
+        _tracked_stream(request, session_id, stream()),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
+
+
+def _combined_event_frame(channel: str, cursor: object, event: object) -> str:
+    """Encode one combined-channel SSE frame.
+
+    Args:
+     channel: Source channel (``graph``, ``lifecycle`` or ``control``).
+     cursor: Channel-local cursor for this frame.
+     event: Channel payload, or the control closure descriptor.
+
+    Returns:
+     A complete SSE frame ending in a blank line.
+    """
+    payload = {"channel": channel, "cursor": cursor, "event": event}
+    return f"data: {json.dumps(payload, ensure_ascii=False)}\n\n"
+
+
+@router.get("/events/combined")
+def events_combined(
+    session_id: str,
+    request: Request,
+    graph_cursor: int = 0,
+    event_cursor: int = 0,
+    ephemeral_cursor: int | None = None,
+    execution_id: str | None = None,
+    last_event_id: str | None = Header(default=None),
+) -> StreamingResponse:
+    """Follow graph and lifecycle events over one SSE connection.
+
+    Graph frames carry the run-graph sequence as their cursor. Lifecycle
+    ephemeral frames carry ``ephemeral_sequence``; lifecycle durable frames
+    carry the journal ``seq`` (or the next cursor when absent). Each channel
+    keeps its own cursor and replay ordering, and the lifecycle channel still
+    drains live deltas before durable facts. When the execution is inactive
+    and both channels are drained, one ``control`` frame with a ``closed``
+    event is emitted and the stream ends. An explicit historical
+    ``execution_id`` replays its graph page(s) and then ends the same way.
+    """
+    def frame(channel: str, cursor: object, event: object) -> str:
+        return _combined_event_frame(channel, cursor, event)
+
+    def stream() -> Iterator[str]:
+        try:
+            resumed_cursor = int(last_event_id) if isinstance(last_event_id, str) else 0
+        except ValueError:
+            resumed_cursor = 0
+        next_graph = max(0, graph_cursor, resumed_cursor)
+        next_event = max(0, event_cursor, resumed_cursor)
+        live_after = ephemeral_cursor
+        service = _service(request)
+        if live_after is None:
+            try:
+                live_after = service.ephemeral_cursor(session_id)
+            except (KeyError, LookupError, ValueError, TypeError, AttributeError):
+                live_after = 0
+        try:
+            while True:
+                emitted = False
+
+                # Lifecycle channel: live deltas first, then durable facts.
+                # Keep each channel's failures isolated so one unavailable
+                # channel cannot tear down the other one's live stream.
+                try:
+                    live = service.ephemeral_events(session_id, live_after)
+                    live_events = live.get("events", []) if isinstance(live, dict) else []
+                except Exception:
+                    live_events = []
+                for event in live_events:
+                    try:
+                        cursor = int(event.get("ephemeral_sequence", live_after))
+                    except (TypeError, ValueError):
+                        cursor = live_after
+                    live_after = cursor
+                    yield frame("lifecycle", cursor, event)
+                    emitted = True
+
+                lifecycle_more = False
+                try:
+                    lifecycle_page = service.events(session_id, next_event, 500)
+                    records = lifecycle_page.get("events", []) if isinstance(lifecycle_page, dict) else []
+                    lifecycle_more = bool(lifecycle_page.get("has_more")) if isinstance(lifecycle_page, dict) else False
+                except Exception:
+                    records = []
+                for event in records:
+                    try:
+                        cursor = int(event.get("seq", next_event + 1))
+                    except (TypeError, ValueError):
+                        cursor = next_event + 1
+                    next_event = cursor
+                    yield frame("lifecycle", cursor, event)
+                    emitted = True
+
+                # Graph channel: its own cursor and run-graph ordering.
+                graph_more = False
+                graph_page: dict[str, object] = {}
+                try:
+                    graph_page = service.graph_events(session_id, next_graph, execution_id)
+                    graph_records = graph_page.get("events", []) if isinstance(graph_page, dict) else []
+                    graph_more = bool(graph_page.get("has_more")) if isinstance(graph_page, dict) else False
+                except Exception:
+                    graph_records = []
+                for event in graph_records:
+                    try:
+                        cursor = int(event.get("sequence", next_graph + 1))
+                    except (TypeError, ValueError):
+                        cursor = next_graph + 1
+                    next_graph = cursor
+                    yield frame("graph", cursor, event)
+                    emitted = True
+
+                core = get_core(request)
+                try:
+                    status = core.execution_service.status(session_id)
+                except (KeyError, LookupError):
+                    return
+                selected = graph_page.get("execution_id") if isinstance(graph_page, dict) else None
+                closed_reason = None
+                if execution_id is not None:
+                    # An explicit execution is a finite replay, not a live follow.
+                    if not graph_more and not lifecycle_more:
+                        closed_reason = "execution_replay"
+                elif not is_active_state(status.state):
+                    if not graph_more and not lifecycle_more:
+                        closed_reason = "inactive"
+                elif selected and getattr(status, "execution_id", None) and selected != status.execution_id:
+                    closed_reason = "execution_changed"
+                if closed_reason is not None:
+                    cursors = {
+                        "graph": next_graph,
+                        "event": next_event,
+                        "ephemeral": live_after,
+                        "graph_cursor": next_graph,
+                        "event_cursor": next_event,
+                        "ephemeral_cursor": live_after,
+                    }
+                    control = {
+                        "channel": "control",
+                        "cursor": cursors,
+                        "graph_cursor": next_graph,
+                        "event_cursor": next_event,
+                        "ephemeral_cursor": live_after,
+                        "closed": True,
+                        "event": {"type": "closed", "closed": True, "reason": closed_reason},
+                    }
+                    yield f"data: {json.dumps(control, ensure_ascii=False)}\n\n"
+                    return
+                if graph_more or lifecycle_more:
+                    continue
+                if emitted:
+                    continue
+                yield ": keep-alive\n\n"
+                time.sleep(0.25)
+        except (KeyError, LookupError):
+            return
+    return StreamingResponse(
+        _tracked_stream(request, session_id, stream()),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+combined_events = events_combined
+
+
 @router.get("/usage")
 def usage(session_id: str, request: Request): return _call(lambda:_service(request).usage(session_id))
 @router.get("/usage/series")
