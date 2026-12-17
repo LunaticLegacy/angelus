@@ -172,23 +172,33 @@ class ProjectService:
         self._remove_project_directory(project_id)
         return project
 
-    def assign_session(self, session_id: str, project_id: str) -> Workspace:
-        """Move or assign one idle Session to an active project atomically.
+    def move_session(self, session_id: str, project_id: str | None) -> Workspace:
+        """Move one idle Session to an active Project or to the unassigned state.
 
-        Project-scope note pins are removed before ownership changes so a note id
-        from the old project cannot resolve in the new one. Existing cross-session
-        grants are revalidated at access time and therefore stop crossing the new
-        project boundary automatically.
+        ``project_id=None`` removes the Session from its project group; a
+        non-null target must exist and not be archived. A same-target request is
+        an idempotent no-op. Any real ownership change first clears the Session's
+        Project-scope note pins so note ids from the old project cannot resolve
+        in the new one. Existing cross-session grants are revalidated at access
+        time and therefore stop crossing the new project boundary automatically.
+
+        Args:
+        session_id: Existing Session identity.
+        project_id: Active Project identity, or ``None`` for unassigned.
+
+        Returns:
+        The updated durable Workspace record.
+
+        Raises:
+        KeyError: If the Session does not exist.
+        ProjectError: If the target Project is unknown or archived.
+        ProjectConflictError: If the Session is running.
         """
         workspace = self._core.workspaces.get(session_id)
-        try:
-            project = self._core.workspaces.get_project(project_id)
-        except KeyError as exc:
-            raise ProjectError("project does not exist") from exc
-        if project.archived_at is not None:
-            raise ProjectError("project is archived")
         if workspace.project_id == project_id:
             return workspace
+        if project_id is not None:
+            self._core.workspaces.require_active_project(project_id)
         self._ensure_session_idle(session_id)
         self._clear_project_note_pins(workspace)
         return self._core.workspaces.move_session(session_id, project_id)

@@ -14,10 +14,11 @@ class Workspace:
     ``state_path`` is Angelus-owned durable state, containing execution
     journals, checkpoints, and future projections for this session.
 
-    ``project_id`` is the session's single project-group ownership. The
-    default ``None`` marks a legacy, explicitly unassigned session; new
-    sessions always receive a real project identity. ``project_id`` and
-    ``project_path`` are independent: equal paths never imply one group.
+    ``project_id`` is the session's single project-group ownership. ``None``
+    marks an explicitly unassigned session (a legacy import or a Session moved
+    out of its project group); new sessions always receive a real project
+    identity. ``project_id`` and ``project_path`` are independent: equal
+    paths never imply one group.
     """
 
     session_id: str

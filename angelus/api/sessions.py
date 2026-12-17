@@ -53,10 +53,16 @@ class RenameSessionRequest(BaseModel):
 
 
 class MoveSessionRequest(BaseModel):
-    """HTTP input for atomically assigning one idle Session to a project."""
+    """HTTP input for assigning, moving or unassigning one idle Session.
+
+    ``project_id`` is required and nullable: a real project ID moves the
+    Session there, while explicit ``null`` moves it to the unassigned state.
+    An omitted field is rejected so a missing key can never be mistaken for
+    an intentional unassign.
+    """
 
     model_config = {"extra": "forbid"}
-    project_id: str = Field(min_length=1, max_length=64)
+    project_id: str | None = Field(..., min_length=1, max_length=64)
 
 
 def _core(request: Request) -> AngelusCore:
@@ -209,10 +215,10 @@ def rename_session(session_id: str, payload: RenameSessionRequest, request: Requ
 
 @router.patch("/api/sessions/{session_id}/project")
 def move_session_project(session_id: str, payload: MoveSessionRequest, request: Request) -> dict[str, object]:
-    """Atomically assign or move one idle Session to an active project."""
+    """Atomically assign, move or unassign one idle Session."""
     core = _core(request)
     try:
-        workspace = core.project_service.assign_session(session_id, payload.project_id)
+        workspace = core.project_service.move_session(session_id, payload.project_id)
     except KeyError as exc:
         raise HTTPException(status_code=404, detail="Unknown session") from exc
     except ProjectConflictError as exc:

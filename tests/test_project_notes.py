@@ -132,7 +132,7 @@ class ProjectNoteScopeTests(unittest.TestCase):
             alpha["note_pin"].handler(scope="project", note_id=created["note_id"])
             self.assertIn("First note", _context_text(_provider(core, "alpha")))
 
-            core.project_service.assign_session("alpha", "second")
+            core.project_service.move_session("alpha", "second")
             self.assertNotIn("First note", _context_text(_provider(core, "alpha")))
             moved = _tools(core, "alpha")
             self.assertEqual(json.loads(moved["note_list"].handler(scope="project")), [])

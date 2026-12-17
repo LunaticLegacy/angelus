@@ -92,12 +92,7 @@ class WorkspaceCatalog:
                 if project.archived_at is not None:
                     raise ProjectError("default project is archived")
                 current = replace(current, project_id=project.project_id)
-            elif current.project_id is not None:
-                project = projects.get(current.project_id)
-                if project is None:
-                    raise ProjectError("project does not exist")
-                if project.archived_at is not None:
-                    raise ProjectError("project is archived")
+            self._require_active_project(projects, current.project_id)
             records[current.session_id] = current
             self._save(records, projects, pins, document.legacy_workspace_imported)
             return current
@@ -165,25 +160,30 @@ class WorkspaceCatalog:
             self._save(records, projects, pins, document.legacy_workspace_imported)
             return updated
 
-    def move_session(self, session_id: str, project_id: str) -> Workspace:
+    def move_session(self, session_id: str, project_id: str | None) -> Workspace:
         """Atomically change one Session's project ownership.
 
-        Running-state checks and project-note pin pruning belong to the
-        application service; this method owns only the atomic catalog commit.
+        ``project_id=None`` moves the Session to the explicit unassigned state.
+        A non-null target must name an existing, non-archived Project. Running
+        state checks and project-note pin pruning belong to the application
+        service; this method owns target validation and the atomic commit.
         """
         with self._lock:
             document = self._read_document()
             records, projects, pins = self._index(document)
             workspace = records[session_id]
-            project = projects.get(project_id)
-            if project is None:
-                raise ProjectError("project does not exist")
-            if project.archived_at is not None:
-                raise ProjectError("project is archived")
+            if project_id is not None:
+                self._require_active_project(projects, project_id)
             updated = replace(workspace, project_id=project_id, updated_at=time.time())
             records[session_id] = updated
             self._save(records, projects, pins, document.legacy_workspace_imported)
             return updated
+
+    def require_active_project(self, project_id: str) -> Project:
+        """Return one existing, non-archived Project or raise ``ProjectError``."""
+        with self._lock:
+            _, projects, _ = self._index(self._read_document())
+            return self._require_active_project(projects, project_id)
 
     def list_projects(self, *, include_archived: bool = True) -> tuple[Project, ...]:
         """Return project records in deterministic order, active projects first."""
@@ -506,6 +506,16 @@ class WorkspaceCatalog:
         """Reject a non-null ownership pointing at an unknown project."""
         if project_id is not None and project_id not in projects:
             raise ProjectError("project does not exist")
+
+    @staticmethod
+    def _require_active_project(projects: dict[str, Project], project_id: str) -> Project:
+        """Return one existing, non-archived Project or raise ``ProjectError``."""
+        project = projects.get(project_id)
+        if project is None:
+            raise ProjectError("project does not exist")
+        if project.archived_at is not None:
+            raise ProjectError("project is archived")
+        return project
 
     def _save(
         self,

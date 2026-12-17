@@ -279,19 +279,19 @@ Session ownership is enforced before reading; these routes never create executio
 | [session_console.py](session_console.py#L554) | `trace_streams` | `session_id: str, request: Request, execution_id: str \| None` | `Any` | Implement `trace_streams`. |
 | [session_console.py](session_console.py#L558) | `trace_stream` | `session_id: str, stream_id: str, request: Request, after_byte: int, max_bytes: int` | `Any` | Implement `trace_stream`. |
 | [sessions.py](sessions.py#L29) | `_session_status` | `snapshot: Any` | `str` | Implement `_session_status`. |
-| [sessions.py](sessions.py#L62) | `_core` | `request: Request` | `AngelusCore` | Resolve the app-owned core without manufacturing application state. |
-| [sessions.py](sessions.py#L67) | `_open_directory` | `path: Path` | `None` | Ask the host desktop to open an existing directory. |
-| [sessions.py](sessions.py#L94) | `list_sessions` | `request: Request` | `dict[str, list[dict[str, Any]]]` | List durable workspace identities, not process-local execution state. |
-| [sessions.py](sessions.py#L115) | `list_workspaces` | `request: Request` | `dict[str, list[dict[str, Any]]]` | Compatibility alias during the session/workspace naming migration. |
-| [sessions.py](sessions.py#L126) | `create_session` | `payload: CreateSessionRequest, request: Request` | `dict[str, Any]` | Create an empty session; Agent and graph configuration come afterwards. |
-| [sessions.py](sessions.py#L147) | `create_workspace` | `payload: CreateSessionRequest, request: Request` | `dict[str, Any]` | Compatibility alias for clients that still call a workspace a workspace. |
-| [sessions.py](sessions.py#L153) | `open_session_folder` | `session_id: str, request: Request` | `dict[str, str]` | Open the session project directory in the host file manager. |
-| [sessions.py](sessions.py#L168) | `delete_session` | `session_id: str, payload: DeleteSessionRequest, request: Request` | `dict[str, str]` | Delete one confirmed Session after its active execution has stopped. |
-| [sessions.py](sessions.py#L181) | `delete_session_async` | `session_id: str, payload: DeleteSessionRequest, request: Request` | `dict[str, Any]` | Implement `delete_session_async`. |
-| [sessions.py](sessions.py#L191) | `delete_operation_status` | `operation_id: str, request: Request` | `dict[str, Any]` | Implement `delete_operation_status`. |
-| [sessions.py](sessions.py#L199) | `rename_session` | `session_id: str, payload: RenameSessionRequest, request: Request` | `dict[str, str]` | Rename one Session without changing its state or execution history. |
-| [sessions.py](sessions.py#L211) | `move_session_project` | `session_id: str, payload: MoveSessionRequest, request: Request` | `dict[str, object]` | Atomically assign or move one idle Session to an active project. |
-| [sessions.py](sessions.py#L226) | `get_session_messages` | `session_id: str, request: Request, before: int \| None, limit: int, agent: str \| None` | `dict[str, Any]` | Return one Agent's durable context as a chronological chat page. |
+| [sessions.py](sessions.py#L68) | `_core` | `request: Request` | `AngelusCore` | Resolve the app-owned core without manufacturing application state. |
+| [sessions.py](sessions.py#L73) | `_open_directory` | `path: Path` | `None` | Ask the host desktop to open an existing directory. |
+| [sessions.py](sessions.py#L100) | `list_sessions` | `request: Request` | `dict[str, list[dict[str, Any]]]` | List durable workspace identities, not process-local execution state. |
+| [sessions.py](sessions.py#L121) | `list_workspaces` | `request: Request` | `dict[str, list[dict[str, Any]]]` | Compatibility alias during the session/workspace naming migration. |
+| [sessions.py](sessions.py#L132) | `create_session` | `payload: CreateSessionRequest, request: Request` | `dict[str, Any]` | Create an empty session; Agent and graph configuration come afterwards. |
+| [sessions.py](sessions.py#L153) | `create_workspace` | `payload: CreateSessionRequest, request: Request` | `dict[str, Any]` | Compatibility alias for clients that still call a workspace a workspace. |
+| [sessions.py](sessions.py#L159) | `open_session_folder` | `session_id: str, request: Request` | `dict[str, str]` | Open the session project directory in the host file manager. |
+| [sessions.py](sessions.py#L174) | `delete_session` | `session_id: str, payload: DeleteSessionRequest, request: Request` | `dict[str, str]` | Delete one confirmed Session after its active execution has stopped. |
+| [sessions.py](sessions.py#L187) | `delete_session_async` | `session_id: str, payload: DeleteSessionRequest, request: Request` | `dict[str, Any]` | Implement `delete_session_async`. |
+| [sessions.py](sessions.py#L197) | `delete_operation_status` | `operation_id: str, request: Request` | `dict[str, Any]` | Implement `delete_operation_status`. |
+| [sessions.py](sessions.py#L205) | `rename_session` | `session_id: str, payload: RenameSessionRequest, request: Request` | `dict[str, str]` | Rename one Session without changing its state or execution history. |
+| [sessions.py](sessions.py#L217) | `move_session_project` | `session_id: str, payload: MoveSessionRequest, request: Request` | `dict[str, object]` | Atomically assign, move or unassign one idle Session. |
+| [sessions.py](sessions.py#L232) | `get_session_messages` | `session_id: str, request: Request, before: int \| None, limit: int, agent: str \| None` | `dict[str, Any]` | Return one Agent's durable context as a chronological chat page. |
 | [settings.py](settings.py#L74) | `_core` | `request: Request` | `AngelusCore` | Resolve host-owned core without creating a second settings store. |
 | [settings.py](settings.py#L84) | `tool_registry` | `request: Request` | `ToolCatalog` | Return categories and tools actually registered by backend providers. |
 | [settings.py](settings.py#L97) | `context_handlers` | `None` | `dict[str, Any]` | Return the context strategies available to future Session runs. |
@@ -345,7 +345,7 @@ Session ownership is enforced before reading; these routes never create executio
 | [sessions.py](sessions.py#L34) | `CreateSessionRequest` | `session_id: str \| None, name: str, project_path: str \| None, project_id: str \| None` | `BaseModel` | HTTP input for an empty logical Session and its workspace. |
 | [sessions.py](sessions.py#L43) | `DeleteSessionRequest` | `confirmation: str` | `BaseModel` | Explicit confirmation for an irreversible session-data deletion. |
 | [sessions.py](sessions.py#L49) | `RenameSessionRequest` | `name: str` | `BaseModel` | HTTP input for changing one Session's display name only. |
-| [sessions.py](sessions.py#L55) | `MoveSessionRequest` | `project_id: str` | `BaseModel` | HTTP input for atomically assigning one idle Session to a project. |
+| [sessions.py](sessions.py#L55) | `MoveSessionRequest` | `project_id: str \| None` | `BaseModel` | HTTP input for assigning, moving or unassigning one idle Session. |
 | [settings.py](settings.py#L26) | `ConnectorPayload` | `name: str, provider: str, model: str, api_url: str, api_key: str` | `BaseModel` | Public connector metadata plus an optional write-only API key. |
 | [settings.py](settings.py#L44) | `ModelDiscoveryPayload` | `connector_id: str \| None, provider: str, api_url: str, api_key: str, models_url: str` | `BaseModel` | Unsaved connector fields used only for remote model discovery. |
 | [settings.py](settings.py#L53) | `ConnectorTestPayload` | `connector_id: str \| None, provider: str, model: str, api_url: str, api_key: str, name: str` | `BaseModel` | One explicit draft inference probe, independent of saved configuration. |

@@ -132,14 +132,14 @@ It flushes byte buffers before dispatch outcomes and propagates TracePersistence
 | [project_service.py](project_service.py#L159) | `ProjectService.unarchive_project` | `project_id: str` | `Project` | Restore one archived project to active use. |
 | [project_service.py](project_service.py#L163) | `ProjectService.set_global_notes_access` | `project_id: str, read: bool \| None, write: bool \| None` | `Project` | Explicitly grant or revoke Agent Global-note read/write access. |
 | [project_service.py](project_service.py#L167) | `ProjectService.delete_project` | `project_id: str, confirmation: str \| None` | `Project` | Delete an empty project after confirmation and clean its state dir. |
-| [project_service.py](project_service.py#L175) | `ProjectService.assign_session` | `session_id: str, project_id: str` | `Workspace` | Move or assign one idle Session to an active project atomically. |
-| [project_service.py](project_service.py#L196) | `ProjectService._ensure_session_idle` | `session_id: str` | `None` | Reject cross-project moves while the Session has an active execution. |
-| [project_service.py](project_service.py#L208) | `ProjectService._clear_project_note_pins` | `workspace: Workspace` | `None` | Remove project-scope note body pins before leaving the old project. |
-| [project_service.py](project_service.py#L216) | `ProjectService._remove_project_directory` | `project_id: str` | `None` | Best-effort removal of one project's Angelus-owned state directory. |
-| [project_service.py](project_service.py#L228) | `ProjectService.project_for_session` | `session_id: str` | `Project` | Return the Session's owning project or reject an unassigned Session. |
-| [project_service.py](project_service.py#L232) | `ProjectService.list_pins` | `None` | `tuple[NavigationPin, ...]` | Return navigation pins in persisted order. |
-| [project_service.py](project_service.py#L236) | `ProjectService.set_pin` | `target_type: str, target_id: str, pinned: bool` | `tuple[NavigationPin, ...]` | Pin or unpin one existing project/session idempotently. |
-| [project_service.py](project_service.py#L240) | `ProjectService.reorder_pins` | `items: tuple[tuple[str, str], ...]` | `tuple[NavigationPin, ...]` | Persist a permutation-based ordering of all current pins. |
+| [project_service.py](project_service.py#L175) | `ProjectService.move_session` | `session_id: str, project_id: str \| None` | `Workspace` | Move one idle Session to an active Project or to the unassigned state. |
+| [project_service.py](project_service.py#L206) | `ProjectService._ensure_session_idle` | `session_id: str` | `None` | Reject cross-project moves while the Session has an active execution. |
+| [project_service.py](project_service.py#L218) | `ProjectService._clear_project_note_pins` | `workspace: Workspace` | `None` | Remove project-scope note body pins before leaving the old project. |
+| [project_service.py](project_service.py#L226) | `ProjectService._remove_project_directory` | `project_id: str` | `None` | Best-effort removal of one project's Angelus-owned state directory. |
+| [project_service.py](project_service.py#L238) | `ProjectService.project_for_session` | `session_id: str` | `Project` | Return the Session's owning project or reject an unassigned Session. |
+| [project_service.py](project_service.py#L242) | `ProjectService.list_pins` | `None` | `tuple[NavigationPin, ...]` | Return navigation pins in persisted order. |
+| [project_service.py](project_service.py#L246) | `ProjectService.set_pin` | `target_type: str, target_id: str, pinned: bool` | `tuple[NavigationPin, ...]` | Pin or unpin one existing project/session idempotently. |
+| [project_service.py](project_service.py#L250) | `ProjectService.reorder_pins` | `items: tuple[tuple[str, str], ...]` | `tuple[NavigationPin, ...]` | Persist a permutation-based ordering of all current pins. |
 | [session_service.py](session_service.py#L32) | `_tap_compaction_stream` | `linear: 'ContextHandlerLinear', on_delta: Callable[[str], None]` | `Iterator[None]` | Forward the compaction model output to ``on_delta`` while it streams. |
 | [session_service.py](session_service.py#L96) | `SessionService.delete_async` | `session_id: str, confirmation: str` | `'SessionDeleteOperation'` | Implement `SessionService.delete_async`. |
 | [session_service.py](session_service.py#L107) | `SessionService.delete_operation` | `operation_id: str` | `'SessionDeleteOperation'` | Implement `SessionService.delete_operation`. |

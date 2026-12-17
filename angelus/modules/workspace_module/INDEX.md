@@ -35,10 +35,11 @@ navigation pins. `project_id` and `project_path` stay independent records.
 | [workspace_catalog.py](workspace_catalog.py#L57) | `WorkspaceCatalog.get` | `session_id: str` | `Workspace` | Return one workspace or raise ``KeyError`` when it is unknown. |
 | [workspace_catalog.py](workspace_catalog.py#L63) | `WorkspaceCatalog.add` | `workspace: Workspace` | `None` | Record a new workspace, refusing to overwrite another session. |
 | [workspace_catalog.py](workspace_catalog.py#L74) | `WorkspaceCatalog.add_session` | `workspace: Workspace, default_project: bool, now: float \| None` | `Workspace` | Atomically add one Session and its single project ownership. |
-| [workspace_catalog.py](workspace_catalog.py#L105) | `WorkspaceCatalog.replace` | `workspace: Workspace` | `None` | Replace one existing workspace binding without changing its identity. |
-| [workspace_catalog.py](workspace_catalog.py#L126) | `WorkspaceCatalog.remove` | `session_id: str` | `Workspace` | Remove one durable workspace identity and any session pin atomically. |
-| [workspace_catalog.py](workspace_catalog.py#L142) | `WorkspaceCatalog.rename` | `session_id: str, name: str` | `Workspace` | Rename one workspace display name without changing its identity. |
-| [workspace_catalog.py](workspace_catalog.py#L168) | `WorkspaceCatalog.move_session` | `session_id: str, project_id: str` | `Workspace` | Atomically change one Session's project ownership. |
+| [workspace_catalog.py](workspace_catalog.py#L100) | `WorkspaceCatalog.replace` | `workspace: Workspace` | `None` | Replace one existing workspace binding without changing its identity. |
+| [workspace_catalog.py](workspace_catalog.py#L121) | `WorkspaceCatalog.remove` | `session_id: str` | `Workspace` | Remove one durable workspace identity and any session pin atomically. |
+| [workspace_catalog.py](workspace_catalog.py#L137) | `WorkspaceCatalog.rename` | `session_id: str, name: str` | `Workspace` | Rename one workspace display name without changing its identity. |
+| [workspace_catalog.py](workspace_catalog.py#L163) | `WorkspaceCatalog.move_session` | `session_id: str, project_id: str \| None` | `Workspace` | Atomically change one Session's project ownership. |
+| [workspace_catalog.py](workspace_catalog.py#L182) | `WorkspaceCatalog.require_active_project` | `project_id: str` | `Project` | Return one existing, non-archived Project or raise ``ProjectError``. |
 | [workspace_catalog.py](workspace_catalog.py#L188) | `WorkspaceCatalog.list_projects` | `include_archived: bool` | `tuple[Project, ...]` | Return project records in deterministic order, active projects first. |
 | [workspace_catalog.py](workspace_catalog.py#L198) | `WorkspaceCatalog.get_project` | `project_id: str` | `Project` | Return one project or raise ``KeyError`` when it is unknown. |
 | [workspace_catalog.py](workspace_catalog.py#L204) | `WorkspaceCatalog.create_project` | `name: str, project_id: str \| None, now: float \| None` | `Project` | Create one durable project with an optional caller-selected ID. |
@@ -55,8 +56,9 @@ navigation pins. `project_id` and `project_path` stay independent records.
 | [workspace_catalog.py](workspace_catalog.py#L431) | `WorkspaceCatalog._read_document` | `None` | `WorkspaceCatalogDocument` | Read and strictly decode the catalog envelope; v1 is read-only compatible. |
 | [workspace_catalog.py](workspace_catalog.py#L472) | `WorkspaceCatalog._index` | `document: WorkspaceCatalogDocument` | `tuple[dict[str, Workspace], dict[str, Project], tuple[NavigationPin, ...]]` | Validate document invariants and index records by stable identity. |
 | [workspace_catalog.py](workspace_catalog.py#L505) | `WorkspaceCatalog._require_project_reference` | `project_id: str \| None, projects: dict[str, Project]` | `None` | Reject a non-null ownership pointing at an unknown project. |
-| [workspace_catalog.py](workspace_catalog.py#L510) | `WorkspaceCatalog._save` | `records: dict[str, Workspace], projects: dict[str, Project], pins: tuple[NavigationPin, ...], legacy_workspace_imported: bool` | `None` | Atomically replace the catalog after flushing file and parent directory. |
-| [workspace_catalog.py](workspace_catalog.py#L549) | `WorkspaceCatalog._write_legacy_index` | `path: Path, entries: list[object]` | `None` | Atomically replace the old list-shaped index during explicit deletion. |
+| [workspace_catalog.py](workspace_catalog.py#L511) | `WorkspaceCatalog._require_active_project` | `projects: dict[str, Project], project_id: str` | `Project` | Return one existing, non-archived Project or raise ``ProjectError``. |
+| [workspace_catalog.py](workspace_catalog.py#L520) | `WorkspaceCatalog._save` | `records: dict[str, Workspace], projects: dict[str, Project], pins: tuple[NavigationPin, ...], legacy_workspace_imported: bool` | `None` | Atomically replace the catalog after flushing file and parent directory. |
+| [workspace_catalog.py](workspace_catalog.py#L559) | `WorkspaceCatalog._write_legacy_index` | `path: Path, entries: list[object]` | `None` | Atomically replace the old list-shaped index during explicit deletion. |
 
 ## Class Map
 
