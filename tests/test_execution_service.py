@@ -10,6 +10,7 @@ import threading
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from fastapi import FastAPI
@@ -21,6 +22,7 @@ from angelus.core import AngelusCore
 from angelus.modules.execution_module import ExecutionState
 from llmfetcher.multimodal import UserMessage
 from llmfetcher.swarm_module import AgentFailure
+from llmfetcher.swarm_module.execution_graph import ExecutionGraph
 from llmfetcher.swarm_module.snapshots import SwarmViewSnapshot
 
 
@@ -358,6 +360,36 @@ class ExecutionImageWiringTests(unittest.TestCase):
             })
             self.assertEqual(payload["media_type"], "image/png")
             self.assertEqual(base64.b64decode(payload["data"]), _png())
+
+
+    def test_image_turn_persists_execution_trace(self) -> None:
+        """A UserMessage initial input cannot break trace message persistence."""
+        with TemporaryDirectory() as directory:
+            core, session = self._session(directory)
+            metadata = session.attachments.put(_png())
+            graph = ExecutionGraph()
+            agent = SimpleNamespace(_agent_name_in_graph="")
+            agent.add_hook = lambda hook: None
+            agent.run = lambda message, **kwargs: "ok"
+            graph.add_agent("coordinator", agent)
+            swarm = SimpleNamespace(
+                add_hook=graph.add_hook,
+                remove_hook=graph.remove_hook,
+                run=graph.run,
+                view_snapshot=graph.view_snapshot,
+            )
+            session.swarm = swarm  # type: ignore[assignment]
+            ref = {"attachment_id": metadata["attachment_id"], "media_type": "image/png"}
+            core.execution_service.start("demo", "describe this", images=[ref])
+            self.assertTrue(session.execution.wait(1.0))
+            snapshot = session.execution.snapshot()
+            self.assertEqual(snapshot.state, ExecutionState.COMPLETED, snapshot.error)
+            attempt = session.execution.attempt
+            assert attempt is not None
+            submitted = next(
+                event for event in attempt.journal.events() if event["type"] == "agent:submitted"
+            )
+            self.assertEqual(submitted["message"], "describe this")
 
 
 class ControlImageRejectionTests(unittest.TestCase):
