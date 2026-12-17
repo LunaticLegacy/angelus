@@ -410,5 +410,6 @@
   "agentTasks.objective": "任务目标",
   "agentTasks.handoff": "交接信息",
   "agentTasks.artifacts": "预期产物",
-  "agentTasks.report": "结构化报告"
+  "agentTasks.report": "结构化报告",
+  "composer.add": "＋ 添加"
 }

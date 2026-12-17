@@ -410,5 +410,6 @@
   "agentTasks.objective": "Objective",
   "agentTasks.handoff": "Handoff",
   "agentTasks.artifacts": "Expected artifacts",
-  "agentTasks.report": "Structured report"
+  "agentTasks.report": "Structured report",
+  "composer.add": "＋ Add"
 }

@@ -1448,3 +1448,52 @@ button.connector-primary { background:color-mix(in srgb,var(--purple) 18%,var(--
 .agent-task-history dt { color:var(--muted); }.agent-task-history dd { margin:0; overflow-wrap:anywhere; }
 .agent-task-history pre { max-height:240px; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; font-size:var(--fs-small); }
 .agent-graph-edge.report { stroke:var(--green); stroke-dasharray:3 5; }
+
+.note-index-settings {border-top:1px solid var(--line);margin-top:20px;padding-top:16px;display:grid;gap:10px}.note-index-settings label {display:flex;justify-content:space-between;gap:12px}.notes-index-status {font-size:var(--fs-small);color:var(--muted)}
+
+/* Form controls use the workbench UI family; code blocks retain their own font. */
+:root { --font-ui:"Aptos","Segoe UI","Microsoft YaHei","PingFang SC",system-ui,sans-serif; }
+body,button,input,select,textarea,option { font-family:var(--font-ui); }
+#inspector-notes :is(button,input,select),.note-index-settings :is(button,input,select) { font-size:var(--fs-small); }
+
+.notes-agent-owner { display:grid; gap:5px; width:100%; flex-basis:100%; min-width:0; }
+.notes-agent-owner > span { color:var(--muted); font-size:var(--fs-small); }
+.notes-edit-form .notes-footer { flex-wrap:wrap; gap:8px; }
+.notes-edit-form .notes-footer > button { display:inline-flex; align-items:center; justify-content:center; min-height:34px; padding:7px 12px; border:1px solid var(--line2); border-radius:7px; background:var(--surface); color:var(--text); font-family:var(--font-ui); font-size:var(--fs-small); font-weight:500; line-height:1.2; white-space:nowrap; }
+.notes-edit-form .notes-footer > .notes-delete { color:var(--red); }
+.notes-edit-form .notes-footer > .notes-save { border-color:var(--purple); background:var(--purple); color:#100d24; }
+.notes-edit-form .notes-footer > button:disabled { opacity:.55; cursor:not-allowed; }
+.notes-edit-form .notes-footer > button:focus-visible { outline:2px solid var(--purple); outline-offset:2px; }
+.notes-pin-hint { margin:0; color:var(--muted); font-size:var(--fs-small); line-height:1.5; }
+@media(max-width:600px) { .notes-edit-form .notes-hint { display:none; } }
+
+/* Compact composer: a single surface with an always-accessible action row. */
+.composer { display:block; }
+.composer-box { width:100%; padding:13px 14px 10px; border-radius:16px; }
+.composer #message { display:block; width:100%; min-height:48px; max-height:230px; padding:0 2px; border:0; border-radius:0; box-shadow:none; resize:none; background:transparent; font-size:var(--fs-body); line-height:1.6; overflow-y:auto; }
+.composer .composer-meta { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-top:12px; }
+.composer .composer-meta-left { flex:1; flex-wrap:nowrap; gap:7px; }
+.composer .composer-meta-right { flex:0 0 auto; gap:10px; }
+.composer .composer-chip { height:34px; padding:0 10px; border:1px solid transparent; border-radius:8px; background:transparent; font-size:var(--fs-small); }
+.composer .composer-chip:hover,.composer .composer-chip[aria-expanded="true"] { border-color:var(--line2); background:var(--panel2); }
+.composer #composer-connector::after { content:"▾"; color:var(--muted); }
+.composer .send-button { flex:0 0 36px; width:36px; height:36px; min-height:36px; padding:9px; border-radius:10px; box-shadow:none; }
+.composer .composer-meta-right > span { color:var(--muted); font-size:var(--fs-micro); }
+.composer-add { position:relative; flex:0 0 auto; }
+.composer-add-panel { position:absolute; z-index:35; bottom:calc(100% + 10px); left:0; display:grid; gap:4px; width:180px; padding:6px; border:1px solid var(--line2); border-radius:10px; background:var(--panel); box-shadow:var(--shadow); }
+.composer-add-panel .attach-button { width:100%; min-height:36px; padding:8px 10px; border:0; text-align:left; border-radius:6px; font-size:var(--fs-small); }
+.composer-add-panel .attach-button:hover { background:var(--surface-raised); }
+@media(max-width:700px) {
+ .composer { padding:10px 12px 14px; }.composer-box { padding:11px 10px 8px; }
+ .composer .composer-meta { display:flex; gap:4px; }.composer .composer-meta-left { gap:2px; }
+ .composer .composer-chip { padding-inline:7px; }.composer .composer-scope { gap:2px; min-width:0; }
+ .composer #composer-connector { max-width:32vw; }.composer .composer-meta-right > span { display:none; }
+}
+
+/* Icon-only send control must not inherit text baseline or line-box sizing. */
+.composer .send-button { display:grid; place-items:center; padding:0; line-height:1; overflow:hidden; }
+.composer .send-button > .icon { display:block; width:19px; height:19px; margin:0; vertical-align:initial; }
+.composer .composer-meta-right { min-width:0; white-space:nowrap; }
+.composer .composer-meta-right > span { white-space:nowrap; }
+@media(max-width:1050px) { .composer #composer-hint-newline { display:none; } }
+@media(max-width:850px) { .composer .composer-meta-right > span { display:none; } }

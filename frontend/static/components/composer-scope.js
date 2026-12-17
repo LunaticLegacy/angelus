@@ -211,7 +211,7 @@ export function createComposerScope({
       const typing = active?.id === "composer-system-prompt"
         ? [active.selectionStart, active.selectionEnd]
         : null;
-      panel.innerHTML = `<div class="tool-panel-head"><strong>${t("composer.messageSettings")}</strong><small>${t("composer.permissionsHint")}</small></div>${promptMarkup()}${
+      panel.innerHTML = `<div class="tool-panel-head"><strong>${t("composer.messageSettings")}</strong><small>${escapeHtml(summarize(state))} · ${t("composer.permissionsHint")}</small></div>${promptMarkup()}${
         (state.catalog || []).length ? cardMarkup(state) : `<p class="tool-panel-empty">${t("composer.loadingTools")}</p>`
       }${orderMarkup(state.order)}`;
       // The prompt is prose: assign it as a value rather than into markup.

@@ -1,3 +1,5 @@
+import {initComposerAdd} from "./components/composer-add.js?v=composer-1";
+import {initNoteIndexSettings} from "./components/note-index-settings.js?v=notes-2";
 import { agentIdentity } from "./components/agent-identity.js?v=agent-semantics-1";
 import { createCallReader } from "./components/call-reader.js?v=calls-2";
 import { createContextReader } from "./components/context-reader.js?v=context-copy-1";
@@ -17,7 +19,7 @@ import { createFileComposer } from "./components/file-composer.js";
 import { createTraceView } from "./components/trace-view.js";
 import { renderTaskPlanItem } from "./components/task-plan-view.js?v=task-plan-1";
 import { createExternalAgentHubView } from "./components/external-agent-hub-view.js?v=context-exchange-1";
-import { createNotesView } from "./components/notes-view.js";
+import { createNotesView } from "./components/notes-view.js?v=notes-3";
 import { createSessionController } from "./controllers/session-controller.js?v=session-agents-2";
 import { createConnectorController } from "./controllers/connector-controller.js";
 import { createStreamController } from "./controllers/stream-controller.js";
@@ -106,6 +108,7 @@ const externalAgentHubView = createExternalAgentHubView(
   $("external-agent-hub-root"),
 );
 const notesView = createNotesView($("inspector-notes"));
+const noteIndexSettings=initNoteIndexSettings(()=>sessionId,()=>selectedAgent);
 let steeringRecords = new Map();
 let renderedRoundEvents = new Set();
 let currentAgents = [];
@@ -267,6 +270,8 @@ const imageComposer = createImageComposer({
   },
 });
 const fileComposer = createFileComposer({ picker: $("file-picker"), button: $("attach-file"), previews: $("image-previews"), feedback: $("image-feedback"), isRunning: () => runActive });
+const composerAdd=initComposerAdd({button:$("composer-add"),panel:$("composer-add-panel"),onOpen:()=>{slashPalette?.close();composerScope?.close();}});
+
 const chatView = createChatView({ getAgentLabel: () => selectedAgent, getSessionId: () => sessionId, onFollowChange: setScrollToBottomVisible });
 const traceView = createTraceView();
 const streamController = createStreamController({ chatView });
@@ -576,6 +581,7 @@ function renderAgentSelector(agents=[]) {
   concrete.sort((left,right)=>Number(right.id==="coordinator")-Number(left.id==="coordinator"));
   const visible=hasSelectedSession()?[{id:"all",name:t("agentNav.all"),kind:"filter"},...concrete]:[];
   currentAgents=visible;
+  notesView.setAgent?.(selectedAgent);
   if(!visible.some(agent=>agent.id===selectedAgent)) selectedAgent="all";
   const breadcrumb=$("agent-location");
   const session=availableSessions.find(item=>item.id===sessionId);
@@ -1440,7 +1446,7 @@ composerScope = createComposerScope({
   onSystemPrompt: (text) => { const field = $("system-prompt"); if (field) field.value = text; persistSettings().catch((error) => trace("保存运行档案失败", error.message)); },
   onReorder: (from, to) => { reorderContextBlocks(from, to).catch((error) => trace("保存上下文块顺序失败", error.message)); },
   onResetOrder: () => { resetContextOrder().catch((error) => trace("重置上下文块顺序失败", error.message)); },
-  onOpen: (target) => { slashPalette?.close(); if (target === "tools") loadContextOrder().catch((error) => trace("读取上下文块失败", error.message)); },
+  onOpen: (target) => { composerAdd.close(); slashPalette?.close(); if (target === "tools") loadContextOrder().catch((error) => trace("读取上下文块失败", error.message)); },
 });
 composerScope.refresh();
 $("composer").addEventListener("submit", async event=>{
