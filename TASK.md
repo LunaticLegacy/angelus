@@ -231,3 +231,16 @@
 - [x] 新增 `tests/test_agent_semantics.py`（14 项、3 子用例）；Angelus 全量回归 379 passed / 10 skipped / 145 subtests passed；前端 identity/architecture 检查通过；llmfetcher graph 子集 7 passed。
 - [x] 修复重启后 journal-only/无 checkpoint 投影丢失身份的问题：执行启动时写入 `graph:identities` journal 事件（含 origin/created_by/participation 及任务关联），reducer 重放恢复节点身份与 delegation/report 边；新增回归验证。旧 checkpoint 缺失字段仍按契约保持 unknown。
 - [ ] 真实浏览器验收 AS-05/AS-06 场景；补齐创建失败/跨执行复用/完整重启矩阵；更新剩余 INDEX/教程并准备可审查提交。
+
+
+## 2026-12-17 接手后的集成验收
+
+- [x] 保留最新并行提交中的完整语义测试，新增独立 invariants 测试文件，避免覆盖原有测试。
+- [x] 跨执行历史 API 分页/详情与非法参数、任务参与/来源分离、删除节点审计隔离通过离线回归。
+- [x] 使用全新 AngelusCore 重建验证来源/身份、运行任务中断、不自动调度旧任务以及明确复用；7 项 invariants 测试通过。
+- [x] Angelus 全量回归 387 passed / 10 skipped / 148 subtests passed；此后新增的真实重建测试单独通过。
+- [x] 执行图及导航 Chromium 回归通过：工作流编辑/保存、关系显示、节点点击/Esc、搜索/跨会话、41 个 Subagent 独立滚动与窄屏。
+- [x] 新增工作流与委派教程，按实际接口说明直接对话、历史、停止和重启语义。
+- [ ] 用户在本地重启后验收真实执行与任务历史；真实原厂 API 测试未自动发起。
+
+主体实现与自动验证已完成；任务阶段中的细项仍保留历史记录，以本节及对应测试证据为最新进度。未修改真实会话、密钥或运行服务，未自动迁移旧数据。剩余未提交差异供审查，不自动提交/推送。

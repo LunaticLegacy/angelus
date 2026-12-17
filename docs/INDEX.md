@@ -84,3 +84,5 @@
 | — | — | `None` | `object` | 本索引范围不直接声明类；沿 Route Map 进入下级索引。 |
 
 <!-- END GENERATED SYMBOL MAP -->
+
+- [Agent 工作流与任务委派教程](agent-workflow-and-task-guide.md)：执行范围、Mapper/Router、委派、历史、停止和恢复。
