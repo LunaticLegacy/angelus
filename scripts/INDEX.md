@@ -93,6 +93,21 @@ Navigation checks include always-present search for one/many Agents, no-result a
 cross-role filtering, selection/query preservation, refresh focus retention and
 independent scrolling of 41 temporary Subagents. No remote model calls.
 
+## Sidebar navigation browser verification
+
+[check_sidebar_navigation_browser.py](check_sidebar_navigation_browser.py)
+launches temporary backends with and without Sessions plus Chromium/ChromeDriver.
+It verifies the 56px collapsed rail, vertical/horizontal entry order, persisted
+collapse state, no hover expansion, rail tooltips, shared temporary panel views,
+query/scroll/focus retention, Esc versus Inspector ownership, canonical
+project/session/Agent selection, new-session and settings mutual exclusion,
+narrow sheet layout and the disabled Agent reason. No real Session data or model
+calls are used.
+
+```bash
+python scripts/check_sidebar_navigation_browser.py
+```
+
 <!-- BEGIN GENERATED SYMBOL MAP -->
 
 ## Function Map
@@ -111,6 +126,11 @@ independent scrolling of 41 temporary Subagents. No remote model calls.
 | [check_connector_workspace_browser.py](check_connector_workspace_browser.py#L19) | `req` | `url: Any, data: Any, method: Any` | `Any` | Implement `req`. |
 | [check_context_reader_browser.py](check_context_reader_browser.py#L20) | `freeport` | `None` | `Any` | Implement `freeport`. |
 | [check_context_reader_browser.py](check_context_reader_browser.py#L26) | `req` | `url: Any, data: Any, method: Any` | `Any` | Implement `req`. |
+| [check_project_membership_browser.py](check_project_membership_browser.py#L21) | `freeport` | `None` | `Any` | Implement `freeport`. |
+| [check_project_membership_browser.py](check_project_membership_browser.py#L27) | `req` | `url: Any, data: Any, method: Any` | `Any` | Implement `req`. |
+| [check_sidebar_navigation_browser.py](check_sidebar_navigation_browser.py#L20) | `freeport` | `None` | `Any` | Implement `freeport`. |
+| [check_sidebar_navigation_browser.py](check_sidebar_navigation_browser.py#L26) | `req` | `url: Any, data: Any, method: Any` | `Any` | Implement `req`. |
+| [check_sidebar_navigation_browser.py](check_sidebar_navigation_browser.py#L37) | `start_server` | `core: Any` | `Any` | Implement `start_server`. |
 | [check_sql_binding.py](check_sql_binding.py#L98) | `_strip_noise` | `sql: str` | `str` | Remove comments and string literals so scanning sees code only. |
 | [check_sql_binding.py](check_sql_binding.py#L125) | `Violation.render` | `None` | `str` | Format this violation as a single reportable line. |
 | [check_sql_binding.py](check_sql_binding.py#L145) | `_Scope.lookup` | `name: str, lineno: int` | `ast.expr \| None` | Return the last binding of ``name`` assigned at or before ``lineno``. |

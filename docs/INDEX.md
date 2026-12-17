@@ -88,3 +88,7 @@
 - [Agent 工作流与任务委派教程](agent-workflow-and-task-guide.md)：执行范围、Mapper/Router、委派、历史、停止和恢复。
 
 - [笔记作用域与索引配置](note-scopes.md)：Agent/Session/Project/Global四层存储、项目组隔离、Global显式授权、实时索引配置及 pin规则。
+
+- [项目组会话归属移动设计与验证](plans/2026-12-17-project-membership-move.md)：nullable move契约、workspace状态所有权重构、移动会话对话框、浏览器验收与回归记录。
+
+- [56px收缩态导航栏与临时导航面板设计与验证](plans/2026-12-17-sidebar-navigation.md)：PP-06导航rail、共用面板、焦点/Esc、窄屏、禁用原因与临时数据浏览器验收。

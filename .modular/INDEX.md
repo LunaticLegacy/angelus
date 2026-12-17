@@ -13,8 +13,8 @@
 | [05-validation.md](05-validation.md) | 设计与实现检查记录；PASS 需结合对应阶段理解。 |
 | [06-implementation-plan.md](06-implementation-plan.md) | 实施顺序、文件范围和验收要求。 |
 | [session-materialization-fix.md](session-materialization-fix.md) | 新会话首次运行的显式连接器传递、运行图完整性与构建失败重试；已修复，临时 HTTP 冒烟通过，待用户验收。 |
-| [projects-pinned-navigation-design.md](projects-pinned-navigation-design.md) | Projects/Pinned、四层笔记与项目隔离、展开/收缩侧栏及分阶段任务；用户确认方向；PP-01～PP-04已实施，PP-05～PP-07待做。 |
-| [projects-pinned-schema-design.md](projects-pinned-schema-design.md) | PP-01：Project/唯一会话归属/导航置顶的存储 schema、接口、事务与隔离契约；设计核对与架构检查 PASS；PP-01～PP-04已实施，PP-05～PP-07待做。 |
+| [projects-pinned-navigation-design.md](projects-pinned-navigation-design.md) | Projects/Pinned、四层笔记与项目隔离、展开/收缩侧栏及分阶段任务；用户确认方向；PP-01～PP-06已实施（含项目树、置顶、会话移动与56px收缩态导航栏/临时导航面板），PP-07待做。 |
+| [projects-pinned-schema-design.md](projects-pinned-schema-design.md) | PP-01：Project/唯一会话归属/导航置顶的存储 schema、接口、事务与隔离契约；设计核对与架构检查 PASS；PP-01～PP-06已实施（nullable会话移动与临时导航面板已补浏览器验收），PP-07待做。 |
 | [trace-storage-schema-design.md](trace-storage-schema-design.md) | Trace v1：会话级 SQLite、去重内容、有序请求引用、合并流及提交恢复语义；已接入并验证，待用户验收，无旧格式兼容。 |
 | [trace-storage-schema.sql](trace-storage-schema.sql) | Trace v1 十一表设计 DDL；运行时副本在 execution_module/trace_schema.sql，非迁移。 |
 | [context-storage-schema-design.md](context-storage-schema-design.md) | 摘要/压缩历史同库 schema、JSON 入口、事务与故障语义；存储/压缩/只读 API 已实施并验证，待用户验收。 |
