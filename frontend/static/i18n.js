@@ -18,7 +18,7 @@ function normalizeLocale(value) {
 
 async function loadMessages(name) {
   const file = LOCALE_FILES[name] || LOCALE_FILES[DEFAULT_LOCALE];
-  const response = await request(`/static/locales/${encodeURIComponent(file)}.json`);
+  const response = await request(`/static/locales/${encodeURIComponent(file)}.json?v=creation-tree-1`, { cache: "no-cache" });
   if (!response.ok) throw new Error(`Unable to load locale ${name}`);
   return response.json();
 }

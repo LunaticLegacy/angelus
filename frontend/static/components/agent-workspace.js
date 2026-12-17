@@ -2,7 +2,7 @@
 import { agentIdentity } from "./agent-identity.js?v=agent-semantics-1";
 import { createAgentTaskHistory } from "./agent-task-history.js?v=agent-semantics-1";
 import { t } from "../i18n.js";
-import { createAgentGraphView } from "./agent-graph-view.js?v=agent-semantics-1";
+import { createAgentGraphView } from "./agent-graph-view.js?v=creation-tree-3";
 import { getWorkflow, saveWorkflow, getExecutionGraph, getExecutionAttempts } from "../runtime/inspector-api.js";
 const copy=value=>JSON.parse(JSON.stringify(value));
 const a=(key,variables)=>t(`agentEditor.${key}`,variables);
@@ -109,8 +109,8 @@ export function createAgentWorkspace({dialog,unsavedDialog,readSession,onSaved,o
     }
     const graph=runtime()?runtimeGraph:draft;
     if(selection?.kind==="edge") {
-      el("small",a(selection.edgeKind==="report"?"reportRelation":selection.edgeKind==="delegation"?"delegation":"dependency"),panel);el("h3",`${selection.source} → ${selection.target}`,panel);el("p",a(selection.edgeKind==="report"?"reportRelationHelp":selection.edgeKind==="delegation"?"delegationHelp":"edgeExplanation"),panel);
-      if(!runtime()){const remove=makeButton(a("removeEdge"),()=>{
+      el("small",a(selection.edgeKind==="creation"?"creation":selection.edgeKind==="report"?"reportRelation":selection.edgeKind==="delegation"?"delegation":"dependency"),panel);el("h3",`${selection.source} → ${selection.target}`,panel);el("p",a(selection.edgeKind==="creation"?"creationHelp":selection.edgeKind==="report"?"reportRelationHelp":selection.edgeKind==="delegation"?"delegationHelp":"edgeExplanation"),panel);
+      if(!runtime()&&selection.edgeKind==="dependency"){const remove=makeButton(a("removeEdge"),()=>{
         if(!editable())return;
         const targets=draft.routers[selection.source];
         if(targets?.includes(selection.target)&&!confirm(a("routerEdgeRemove")))return;
@@ -124,8 +124,8 @@ export function createAgentWorkspace({dialog,unsavedDialog,readSession,onSaved,o
     el("small",a(runtime()?"executionNode":"nodeDetail"),panel);el("h3",node.id,panel);
     const identity=agentIdentity(node,graph.edges||[]);
     el("p",`${identity.roleLabel} · ${identity.originLabel}`,panel);
+    if(identity.createdBy)el("p",t("agentIdentity.createdBy",{agent:identity.createdBy}),panel);
     if(runtime()) {
-      if(identity.createdBy)el("p",t("agentIdentity.createdBy",{agent:identity.createdBy}),panel);
       if(identity.dispatchedBy)el("p",t("agentIdentity.dispatchedBy",{agent:identity.dispatchedBy}),panel);
       if(identity.reportTo)el("p",t("agentIdentity.reportTo",{agent:identity.reportTo}),panel);
       if(identity.planTaskId)el("p",t("agentIdentity.planTask",{task:identity.planTaskId}),panel);

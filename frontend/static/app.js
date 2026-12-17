@@ -3,7 +3,7 @@ import {initNoteIndexSettings} from "./components/note-index-settings.js?v=notes
 import { agentIdentity } from "./components/agent-identity.js?v=agent-semantics-1";
 import { createCallReader } from "./components/call-reader.js?v=calls-2";
 import { createContextReader } from "./components/context-reader.js?v=context-copy-1";
-import { createAgentWorkspace } from "./components/agent-workspace.js?v=agent-semantics-1";
+import { createAgentWorkspace } from "./components/agent-workspace.js?v=creation-tree-3";
 import { createConnectorWorkspace } from "./components/connector-workspace.js";
 import { createConnector as saveNewConnector, updateConnector, deleteConnector as removeSavedConnector, testConnector } from "./runtime/connector-api.js";
 import { createModelPicker } from "./components/model-picker.js";

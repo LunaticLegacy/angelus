@@ -169,6 +169,9 @@ with tempfile.TemporaryDirectory(prefix='agent-workspace-browser-') as temporary
         assert js("return document.querySelector('[data-aw=add]').disabled && document.querySelector('[data-aw=save]').disabled")
         assert js("return document.querySelectorAll('.agent-graph-edge.delegation').length")>=1
         assert js("return document.querySelector('[data-agent-node=probe]').textContent.includes('Subagent')")
+        js("document.querySelector('#agent-workspace-dialog .agent-graph-edge.creation').dispatchEvent(new MouseEvent('click',{bubbles:true}))")
+        assert js("return document.querySelector('[data-aw=detail]').textContent.includes('创建关系') && !document.querySelector('[data-aw=delete-selection]')")
+
         js("document.querySelector('[data-agent-node=probe]').click()")
         assert js("return document.querySelector('[data-aw=detail]').textContent.includes('汇报给 coordinator') && document.querySelector('[data-aw=detail]').textContent.includes('probe-task')")
         wait("return !!document.querySelector('.agent-task-history select')")
@@ -225,6 +228,12 @@ with tempfile.TemporaryDirectory(prefix='agent-workspace-browser-') as temporary
             command('/actions',{'actions':[{'type':'pointer','id':'mouse','parameters':{'pointerType':'mouse'},'actions':[{'type':'pointerUp','button':0}]}]})
             wait(f'return window.pointerSelections==={count+1}')
             assert js("return document.getElementById('pointer-check').dataset.selected==='alpha' && document.querySelector('#pointer-check [data-agent-node=alpha]').getAttribute('aria-pressed')==='true'")
+        js("window.pointerView.render({nodes:[{id:'coordinator',participation:'workflow'},{id:'alpha',participation:'workflow'},{id:'orphan',participation:'workflow'},{id:'worker',participation:'task',created_by:'coordinator'}],edges:[{source:'coordinator',target:'alpha',kind:'dependency'}]})")
+        assert js("const pos=id=>document.querySelector('#pointer-check [data-agent-node='+id+']').getBoundingClientRect();return pos('orphan').left>pos('alpha').left && pos('orphan').left>pos('worker').left && document.querySelector('#pointer-check [data-agent-node=orphan]').dataset.layoutGroup==='unconnected-workflow' && document.querySelectorAll('#pointer-check .agent-graph-edge.dependency').length===1 && document.querySelectorAll('#pointer-check .agent-graph-edge.creation').length===1")
+        js("window.pointerView.render({nodes:[{id:'coordinator',participation:'workflow'},{id:'delta',participation:'task',created_by:'coordinator'},{id:'gamma',participation:'task',created_by:'coordinator'},{id:'nested',participation:'task',created_by:'delta'},{id:'unknown',participation:'task',reply_to:'coordinator'}],edges:[]})")
+        assert js("const pos=id=>document.querySelector('#pointer-check [data-agent-node='+id+']').getBoundingClientRect();return document.querySelectorAll('#pointer-check .agent-graph-edge.creation').length===3 && pos('delta').top>pos('coordinator').top && pos('gamma').top>pos('coordinator').top && pos('nested').top>pos('delta').top && document.querySelectorAll('#pointer-check .agent-graph-edge.dependency').length===0")
+        js("window.pointerView.render({nodes:[{id:'coordinator',participation:'workflow'},{id:'orphan',participation:'workflow'}],edges:[]})")
+        assert js("return document.querySelector('#pointer-check [data-agent-node=orphan]').getBoundingClientRect().left>document.querySelector('#pointer-check [data-agent-node=coordinator]').getBoundingClientRect().left")
         js("window.pointerView.destroy();document.getElementById('pointer-check').close();document.getElementById('pointer-check').remove()")
         # Navigation belongs exclusively to the open Session, not the chat header.
         def seed_many(attempt):

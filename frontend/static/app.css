@@ -1497,3 +1497,5 @@ body,button,input,select,textarea,option { font-family:var(--font-ui); }
 .composer .composer-meta-right > span { white-space:nowrap; }
 @media(max-width:1050px) { .composer #composer-hint-newline { display:none; } }
 @media(max-width:850px) { .composer .composer-meta-right > span { display:none; } }
+
+.agent-graph-edge.creation { stroke:var(--purple); stroke-dasharray:2 4; }

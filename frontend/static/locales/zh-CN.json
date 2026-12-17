@@ -189,7 +189,7 @@
   "agentEditor.search": "搜索并定位 Agent",
   "agentEditor.graph": "Agent 图",
   "agentEditor.edges": "依赖与委派连线",
-  "agentEditor.legend": "实线 → 数据与调度依赖　虚线 ⇢ 执行时委派；点击节点或连线查看详情。",
+  "agentEditor.legend": "实线 → 工作流依赖　紫色点线 → 创建关系树　蓝色虚线 → 派发　绿色虚线 → 报告；点击查看详情。",
   "agentEditor.saved": "已保存",
   "agentEditor.unsaved": "有未保存修改",
   "agentEditor.loading": "正在加载…",
@@ -411,5 +411,8 @@
   "agentTasks.handoff": "交接信息",
   "agentTasks.artifacts": "预期产物",
   "agentTasks.report": "结构化报告",
-  "composer.add": "＋ 添加"
+  "composer.add": "＋ 添加",
+  "agentEditor.creation": "创建关系",
+  "agentEditor.creationHelp": "依据 created_by 显示谁创建了该 Subagent；此关系只读，不增加调度依赖。",
+  "agentEditor.taskDispatchInput": "任务派发执行"
 }

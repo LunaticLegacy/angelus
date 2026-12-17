@@ -189,7 +189,7 @@
   "agentEditor.search": "Find an Agent",
   "agentEditor.graph": "Agent graph",
   "agentEditor.edges": "Dependency and delegation edges",
-  "agentEditor.legend": "Solid → data and scheduling dependency; dashed ⇢ runtime delegation. Select a node or edge for details.",
+  "agentEditor.legend": "Solid: workflow dependency; purple dotted: creation tree; blue dashed: dispatch; green dashed: report. Select for details.",
   "agentEditor.saved": "Saved",
   "agentEditor.unsaved": "Unsaved changes",
   "agentEditor.loading": "Loading…",
@@ -411,5 +411,8 @@
   "agentTasks.handoff": "Handoff",
   "agentTasks.artifacts": "Expected artifacts",
   "agentTasks.report": "Structured report",
-  "composer.add": "＋ Add"
+  "composer.add": "＋ Add",
+  "agentEditor.creation": "Creation",
+  "agentEditor.creationHelp": "Recorded created_by relationship. Read-only; this does not add a scheduling dependency.",
+  "agentEditor.taskDispatchInput": "Runs by task dispatch"
 }

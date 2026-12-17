@@ -356,8 +356,9 @@ Task/report metadata and Mapper/Router scope are visible in execution details.
 | [components/agent-graph-view.js](components/agent-graph-view.js#L6) | `createAgentGraphView` | `options: object` | `unknown` | Perform the browser runtime operation: create agent graph view. |
 | [components/agent-graph-view.js](components/agent-graph-view.js#L13) | `release` | `None` | `unknown` | Perform the browser runtime operation: release. |
 | [components/agent-graph-view.js](components/agent-graph-view.js#L22) | `render` | `options: object` | `unknown` | Perform the browser runtime operation: render. |
-| [components/agent-graph-view.js](components/agent-graph-view.js#L55) | `pick` | `None` | `unknown` | Perform the browser runtime operation: pick. |
-| [components/agent-graph-view.js](components/agent-graph-view.js#L75) | `focusNode` | `id: unknown` | `unknown` | Perform the browser runtime operation: focus node. |
+| [components/agent-graph-view.js](components/agent-graph-view.js#L70) | `place` | `node: unknown, depth: unknown` | `unknown` | Perform the browser runtime operation: place. |
+| [components/agent-graph-view.js](components/agent-graph-view.js#L83) | `pick` | `None` | `unknown` | Perform the browser runtime operation: pick. |
+| [components/agent-graph-view.js](components/agent-graph-view.js#L105) | `focusNode` | `id: unknown` | `unknown` | Perform the browser runtime operation: focus node. |
 | [components/agent-identity.js](components/agent-identity.js#L3) | `agentIdentity` | `agent: unknown, edges: unknown` | `unknown` | Perform the browser runtime operation: agent identity. |
 | [components/agent-task-history.js](components/agent-task-history.js#L4) | `createAgentTaskHistory` | `None` | `unknown` | Perform the browser runtime operation: create agent task history. |
 | [components/agent-task-history.js](components/agent-task-history.js#L9) | `element` | `parent: unknown, tag: unknown, text: unknown` | `unknown` | Perform the browser runtime operation: element. |
