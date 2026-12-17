@@ -260,6 +260,13 @@ class SessionService:
         # run would reuse a closed provider client.  Durable context preserves
         # conversation continuity across the rebuild.
         if session.coordinator_matches(fingerprint) and not session.runtime_agents_dirty:
+            # A cached role is usable only when the executable graph binds the
+            # same instance. Earlier materialization failures can leave an empty
+            # graph even though the configuration fingerprint matches.
+            if isinstance(session.coordinator, Agent) and session.swarm.get_agent(session.coordinator_name) is not session.coordinator:
+                session.runtime_agents_dirty = True
+                self._core.swarm_graph.materialize(session_id, connector_id=connector_id)
+                session.runtime_agents_dirty = False
             return
         workspace = self._core.workspaces.get(session_id)
         if session.artifacts is None:
@@ -298,12 +305,15 @@ class SessionService:
             tool_result_transformer=session.artifacts.transform_tool_result,
             image_resolver=session.attachments.resolve if session.attachments else None,
         )
+        # A partially prepared role must not be reused after graph assembly
+        # fails. Mark clean only once the matching executable graph exists.
+        session.runtime_agents_dirty = True
         session.set_coordinator(coordinator, fingerprint)
-        session.runtime_agents_dirty = False
         # Unit-test and alternate-host factories may supply a sentinel role;
         # only a concrete llmfetcher Agent is valid for graph registration.
         if isinstance(coordinator, Agent):
-            self._core.swarm_graph.materialize(session_id)
+            self._core.swarm_graph.materialize(session_id, connector_id=connector_id)
+        session.runtime_agents_dirty = False
 
     def compact(
         self,
@@ -375,11 +385,17 @@ class SessionService:
             raise RuntimeError(linear.last_compaction_error or "Context compaction failed")
         return agent
 
-    def rebuild_swarm(self, session_id: str) -> None:
+    def rebuild_swarm(self, session_id: str, *, connector_id: str | None = None) -> None:
         """Materialize the safe console blueprint into the Session's one swarm.
 
         Workers inherit the effective profile; their persisted blueprint has
         only a name and instructions, never a connector secret.
+
+        Args:
+            session_id: Session whose configured graph is materialized.
+            connector_id: Optional current-run selection. When absent, resolve
+                the Session default. The resolved choice is shared by all nodes
+                without changing the saved default connector.
         """
         from llmfetcher import AgentSwarm
         session = self._core.sessions.get(session_id)
@@ -387,7 +403,7 @@ class SessionService:
             return
         profile = self._core.run_profiles.effective(session_id)
         permissions = session.active_tool_policy or ToolPolicy.from_profile(profile.get("tool_permissions"))
-        connector_id = self._resolve_connector_id(session_id, None, profile)
+        connector_id = self._resolve_connector_id(session_id, connector_id, profile)
         api_key = self._core.connectors.api_key(connector_id)
         connector = self._core.connectors.config(connector_id)
         workspace = self._core.workspaces.get(session_id)

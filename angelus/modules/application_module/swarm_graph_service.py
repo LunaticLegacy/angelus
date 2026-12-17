@@ -261,7 +261,7 @@ class SwarmGraphService:
                     raise WorkflowError("workflow_locked", "Workflow editing is locked while an execution is active") from None
                 raise
 
-    def materialize(self, session_id: str) -> None:
+    def materialize(self, session_id: str, *, connector_id: str | None = None) -> None:
         """Rebuild the live swarm from the durable blueprint.
 
         This is the write path's only materializer; callers must reach it
@@ -270,6 +270,8 @@ class SwarmGraphService:
 
         Args:
             session_id: Stable Session identity whose live swarm is rebuilt.
+            connector_id: Optional explicit connector for this materialization;
+                passed through without modifying Session preferences.
 
         Returns:
             None. The Session's live ``AgentSwarm`` is replaced in place.
@@ -277,7 +279,10 @@ class SwarmGraphService:
         Raises:
             KeyError: If the Session does not exist.
         """
-        self._core.session_service.rebuild_swarm(session_id)
+        if connector_id is None:
+            self._core.session_service.rebuild_swarm(session_id)
+        else:
+            self._core.session_service.rebuild_swarm(session_id, connector_id=connector_id)
 
     def control_nodes(self, session_id: str) -> list[dict[str, object]]:
         """Return agent nodes used to pre-register control views.
