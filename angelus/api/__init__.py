@@ -22,6 +22,7 @@ from .attachments import router as attachments_router
 from .memory import router as memory_router
 from .compact import router as compact_router
 from .notes import router as notes_router
+from .projects import router as projects_router
 
 
 def include_api_routes(app: FastAPI, core: AngelusCore) -> None:
@@ -98,6 +99,7 @@ def include_api_routes(app: FastAPI, core: AngelusCore) -> None:
     app.include_router(memory_router)
     app.include_router(compact_router)
     app.include_router(notes_router)
+    app.include_router(projects_router)
     assets = frontend_dist / "assets"
     if assets.is_dir():
         app.mount("/assets", StaticFiles(directory=assets), name="frontend-assets")

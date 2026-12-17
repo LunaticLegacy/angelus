@@ -17,6 +17,7 @@ from .modules.execution_module.reconcile import reconcile_interrupted_attempts
 from .modules.workspace_module import WorkspaceCatalog
 from .modules.conversation_module import ConversationStore
 from .modules.application_module import ExecutionService, SessionService, SettingsService, SwarmGraphService
+from .modules.application_module.project_service import ProjectAccess, ProjectService
 from .modules.application_module.context_provider import workspace_context_registration
 from .modules.context_module import ContextProviderRegistry
 from .modules.console_module import ConsoleProjectionService, plan_context_registration
@@ -106,6 +107,7 @@ class AngelusCore:
         self.sessions = sessions or SessionHandler()
         # Durable list of selectable Sessions and their user project bindings.
         self.workspaces = WorkspaceCatalog(self.state_root / "workspaces.json")
+        self.project_access = ProjectAccess(self.workspaces, self.state_root)
         # Read/delete bridge for pre-refactor session archives; it is not a
         # write target for new state.
         self.legacy_workspace_index = Path.cwd() / "workspace" / "sessions.json"
@@ -198,6 +200,7 @@ class AngelusCore:
         # Application use cases: adapters call these rather than mutating a
         # store or Session aggregate directly.
         self.session_service = SessionService(self)
+        self.project_service = ProjectService(self, access=self.project_access)
         self.swarm_graph = SwarmGraphService(self)
         self.execution_service = ExecutionService(self)
         self.settings_service = SettingsService(self)

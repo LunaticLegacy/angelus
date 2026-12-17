@@ -1,4 +1,4 @@
-"""Durable editable notes scoped to a Agent, Session or Global."""
+"""Durable editable notes scoped to an Agent, Session, Project or Global."""
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
@@ -71,18 +71,32 @@ class Note:
 class NoteStore:
     """SQLite-backed notes with optimistic revision checks."""
 
-    def __init__(self, session_root: Path, global_root: Path | None = None, *, agent_name: str | None = None) -> None:
+    def __init__(self, session_root: Path, global_root: Path | None = None, *, agent_name: str | None = None,
+     project_root: Path | None = None) -> None:
+        """Bind one Session's note databases and its owning Project store.
+
+        Args:
+            session_root: Session state directory owning Session notes and pins.
+            global_root: Shared Global notes root; ``None`` disables it.
+            agent_name: Concrete Agent owning private notes, when selected.
+            project_root: Project state directory resolved from Session
+                ownership; ``None`` leaves project scope unavailable.
+        """
         self.session_db = Path(session_root) / "notes.sqlite3"
         self.global_db = Path(global_root) / "notes.sqlite3" if global_root is not None else None
         self.agent_name = self._agent_name(agent_name) if agent_name is not None else None
         self.agent_db = Path(session_root) / "agents" / self.agent_name / "notes.sqlite3" if self.agent_name else None
+        self.project_db = Path(project_root) / "notes.sqlite3" if project_root is not None else None
         # Session DB also owns pin references. Other scopes are created lazily.
         self.session_db.parent.mkdir(parents=True, exist_ok=True)
         self._initialize(self.session_db)
 
     def _path(self, scope: str) -> Path:
-        path = {"session": self.session_db, "global": self.global_db, "agent": self.agent_db}.get(scope)
+        path = {"session": self.session_db, "global": self.global_db, "agent": self.agent_db,
+         "project": self.project_db}.get(scope)
         if path is None:
+            if scope == "project":
+                raise NoteError("project notes require a Session assigned to a project")
             raise NoteError("invalid or unavailable note scope; select a concrete Agent for private notes")
         path.parent.mkdir(parents=True, exist_ok=True)
         self._initialize(path)
@@ -299,3 +313,14 @@ class NoteStore:
         needle = self._validate_text(query, "query").casefold()
         return [note for note in self.list(scope, limit=500) if needle in f"{note.title}\n{note.content}\n{' '.join(note.tags)}".casefold()][:max(1, min(int(limit), 100))]
 
+    @staticmethod
+    def clear_scope_pins(session_root: Path, scope: str) -> None:
+        """Remove all Agent pin references for one invalidated scope."""
+        path = Path(session_root) / "notes.sqlite3"
+        if not path.is_file():
+            return
+        with NoteStore._write_connection(path) as db:
+            db.execute(
+                "DELETE FROM note_pins WHERE scope = :scope",
+                {"scope": scope},
+            )

@@ -166,7 +166,7 @@ class SessionService:
             ),
         )
 
-    def create(self, session_id: str, name: str, project_path: Path | None = None) -> Workspace:
+    def create(self, session_id: str, name: str, project_path: Path | None = None, project_id: str | None = None) -> Workspace:
         """Register an empty Session and its durable workspace metadata.
 
         Agent configuration is deliberately a separate use case: a workspace
@@ -192,14 +192,15 @@ class SessionService:
             created_at=time.time(),
             updated_at=time.time(),
             last_activity_at=time.time(),
+            project_id=project_id,
         )
         self._core.sessions.create(session_id, execution_root=workspace.state_path)
         try:
-            self._core.workspaces.add(workspace)
+            stored_workspace = self._core.workspaces.add_session(workspace, default_project=project_id is None)
         except BaseException:
             self._core.sessions.remove(session_id)
             raise
-        return workspace
+        return stored_workspace
 
     def list(self) -> tuple[Workspace, ...]:
         """List durable workspace records, including sessions configured later.

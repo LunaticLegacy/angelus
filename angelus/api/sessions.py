@@ -15,6 +15,7 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
 from ..modules.console_module import ConsoleDomainError
+from ..modules.workspace_module import ProjectConflictError, ProjectError
 from .dependencies import get_core
 
 
@@ -36,6 +37,7 @@ class CreateSessionRequest(BaseModel):
     session_id: str | None = Field(default=None, min_length=1, max_length=80)
     name: str = Field(min_length=1, max_length=200)
     project_path: str | None = Field(default=None, max_length=16_384)
+    project_id: str | None = Field(default=None, min_length=1, max_length=64)
 
 
 class DeleteSessionRequest(BaseModel):
@@ -48,6 +50,13 @@ class RenameSessionRequest(BaseModel):
     """HTTP input for changing one Session's display name only."""
 
     name: str = Field(min_length=1, max_length=200)
+
+
+class MoveSessionRequest(BaseModel):
+    """HTTP input for atomically assigning one idle Session to a project."""
+
+    model_config = {"extra": "forbid"}
+    project_id: str = Field(min_length=1, max_length=64)
 
 
 def _core(request: Request) -> AngelusCore:
@@ -94,6 +103,7 @@ def list_sessions(request: Request) -> dict[str, list[dict[str, Any]]]:
                 "created_at": item.created_at,
                 "updated_at": item.updated_at,
                 "last_activity_at": item.last_activity_at,
+                "project_id": item.project_id,
                 "status": "deleting" if core.session_service.is_deleting(item.session_id) else (_session_status(core.execution_service.status(item.session_id)) if core.sessions.exists(item.session_id) else "idle"),
             }
             for item in core.session_service.list()
@@ -120,6 +130,7 @@ def create_session(payload: CreateSessionRequest, request: Request) -> dict[str,
             payload.session_id or f"session_{uuid.uuid4().hex[:12]}",
             payload.name,
             Path(payload.project_path) if payload.project_path else None,
+            payload.project_id,
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
@@ -127,6 +138,7 @@ def create_session(payload: CreateSessionRequest, request: Request) -> dict[str,
         "id": workspace.session_id,
         "name": workspace.name,
         "project_path": str(workspace.project_path) if workspace.project_path else None,
+        "project_id": workspace.project_id,
         "status": "idle",
     }
 
@@ -193,6 +205,21 @@ def rename_session(session_id: str, payload: RenameSessionRequest, request: Requ
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     return {"id": workspace.session_id, "name": workspace.name}
+
+
+@router.patch("/api/sessions/{session_id}/project")
+def move_session_project(session_id: str, payload: MoveSessionRequest, request: Request) -> dict[str, object]:
+    """Atomically assign or move one idle Session to an active project."""
+    core = _core(request)
+    try:
+        workspace = core.project_service.assign_session(session_id, payload.project_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="Unknown session") from exc
+    except ProjectConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except (ProjectError, ValueError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return {"id": workspace.session_id, "project_id": workspace.project_id}
 
 
 @router.get("/api/sessions/{session_id}/messages")
