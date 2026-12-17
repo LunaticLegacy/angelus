@@ -414,5 +414,9 @@
   "composer.add": "＋ Add",
   "agentEditor.creation": "Creation",
   "agentEditor.creationHelp": "Recorded created_by relationship. Read-only; this does not add a scheduling dependency.",
-  "agentEditor.taskDispatchInput": "Runs by task dispatch"
+  "agentEditor.taskDispatchInput": "Runs by task dispatch",
+  "callReader.copyRequest": "Copy complete request",
+  "callReader.copied": "Copied",
+  "callReader.partialRequest": "Request capture is incomplete; a complete request cannot be copied.",
+  "callReader.interruptedPrefix": "Saved prefix before interruption"
 }

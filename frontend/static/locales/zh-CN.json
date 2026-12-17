@@ -414,5 +414,9 @@
   "composer.add": "＋ 添加",
   "agentEditor.creation": "创建关系",
   "agentEditor.creationHelp": "依据 created_by 显示谁创建了该 Subagent；此关系只读，不增加调度依赖。",
-  "agentEditor.taskDispatchInput": "任务派发执行"
+  "agentEditor.taskDispatchInput": "任务派发执行",
+  "callReader.copyRequest": "复制完整请求",
+  "callReader.copied": "已复制",
+  "callReader.partialRequest": "请求记录不完整，无法作为完整请求复制。",
+  "callReader.interruptedPrefix": "中断前已保存的内容"
 }

@@ -17,7 +17,7 @@ export async function getGraphOptional(sessionId) {
 export const getGraphInfo = (sessionId) => apiJson(`${sessionPath(sessionId, "/graph")}/info`);
 export const getWorkflow = (sessionId) => apiJson(sessionPath(sessionId, "/workflow"));
 export const getPlan = (sessionId, agent) => apiJson(`${sessionPath(sessionId, "/plan")}${agent === "coordinator" ? "" : `?agent=${encodeURIComponent(agent)}`}`);
-export const getTrace = (sessionId, cursor) => apiJson(`${sessionPath(sessionId, "/events")}?limit=200${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`);
+export const getTrace = (sessionId, cursor) => apiJson(`${sessionPath(sessionId, "/events")}?limit=200${cursor ? `&before=${encodeURIComponent(cursor)}` : ""}`);
 export const getUsage = (sessionId) => apiJson(sessionPath(sessionId, "/usage"));
 export const getContext = (sessionId, agentId) => apiJson(sessionPath(sessionId, `/agents/${encodeURIComponent(agentId)}/context`));
 /**
@@ -76,3 +76,8 @@ export function getAgentTask(sessionId, agentId, taskId, executionId="") {
   const query=executionId?`?${new URLSearchParams({execution_id:executionId})}`:"";
   return apiJson(sessionPath(sessionId,`/agents/${encodeURIComponent(agentId)}/tasks/${encodeURIComponent(taskId)}${query}`));
 }
+
+export const getTraceCall=(sessionId,callId)=>apiJson(sessionPath(sessionId,`/trace/calls/${encodeURIComponent(callId)}`));
+export const getTraceRequest=(sessionId,attemptId)=>apiJson(sessionPath(sessionId,`/trace/requests/${encodeURIComponent(attemptId)}`));
+export const getTraceStreams=(sessionId)=>apiJson(sessionPath(sessionId,'/trace/streams'));
+export const getTraceStream=(sessionId,streamId,afterByte=0)=>apiJson(sessionPath(sessionId,`/trace/streams/${encodeURIComponent(streamId)}?after_byte=${afterByte}`));

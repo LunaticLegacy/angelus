@@ -13,7 +13,7 @@ function messageTitle(message) {
 }
 
 /** Copy within the active dialog, including browsers without Clipboard API access. */
-async function copyText(value, root) {
+export async function copyText(value, root) {
   try {
     if (navigator.clipboard?.writeText) {
       await navigator.clipboard.writeText(value);

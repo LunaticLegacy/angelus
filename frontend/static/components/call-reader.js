@@ -1,4 +1,5 @@
 /** Read-only call ledger navigation; APIs and execution ownership stay outside. */
+import { copyText } from "./context-reader.js?v=trace-1";
 import { t, currentLocale } from "../i18n.js";
 
 const l = (key, values) => t(`callReader.${key}`, values);
@@ -17,8 +18,9 @@ function title(record) {
   return ({compaction:l("compaction"),query:l("query"),extraction:l("extraction")})[kind] || kind || l("internal");
 }
 
-export function createCallReader({root, load}) {
+export function createCallReader({root, load, loadDetail, loadRequest}) {
   let serial=0, updateSequence=0, executionId="", ledger=null, attempts=[], selected="", pane="input", filter="all", query="", loading=false, updated=false, error="";
+  let detailSerial=0; const details=new Map(), pending=new Set();
   const q=name=>root.querySelector(`[data-cl="${name}"]`);
   root.innerHTML=`<header class="call-reader-head"><label><span data-cl="execution-label"></span><select data-cl="execution"></select></label><button data-cl="refresh" type="button"></button></header>
     <div class="call-reader-summary"><p data-cl="counts"></p><p data-cl="usage"></p><small data-cl="scope"></small></div>
@@ -80,7 +82,15 @@ export function createCallReader({root, load}) {
     block(target,`${heading}${meta?` · ${meta}`:""}`,value.text||l("emptyText"));return true;
   }
   function renderBody(preserve=true) {
-    const body=q("body"),scroll=preserve?body.scrollTop:0,record=(ledger?.calls||[]).find(item=>item.id===selected);
+    const base=(ledger?.calls||[]).find(item=>item.id===selected);
+    const record=base?{...base,...details.get(base.id)}:null;
+    const body=q("body"),scroll=preserve?body.scrollTop:0;
+    if(base && loadDetail && !details.has(base.id) && !pending.has(base.id)) {
+      const id=base.id, ticket=detailSerial; pending.add(id);
+      loadDetail(id).then(value=>{if(ticket!==detailSerial)return;details.set(id,value);if(selected===id)renderBody();})
+        .catch(failure=>{if(ticket===detailSerial&&selected===id){error=`${l("loadFailed")}${failure.message}`;renderSummary();}})
+        .finally(()=>{if(ticket===detailSerial)pending.delete(id);});
+    }
     q("title").textContent=record?`${title(record)} · ${l(record.kind==="internal"?"internal":"primary")}`:l("choose");
     q("meta").textContent=record?[record.model,timestamp(record.timestamp),record.kind!=="internal"?l("attempts",{attempts:record.attempts||0,retries:record.retries||0}):""].filter(Boolean).join(" · "):"";
     q("tabs").replaceChildren();
@@ -94,7 +104,7 @@ export function createCallReader({root, load}) {
       if(pane==="details"){
         const omitted=["input_message","request_messages","assistant_content","reasoning_content","tool_calls","tool_results"];
         block(body,l("details"),Object.fromEntries(Object.entries(record).filter(([key])=>!omitted.includes(key))));
-      }else if(record.kind==="internal"){
+      }else if(record.kind==="internal" && !record.dispatches){
         block(body,l("internal"),record.message||title(record));block(body,l("notRecorded"),l("internalNote"));
       }else if(pane==="input"){
         if(record.request_omitted_messages)block(body,l("omittedTitle"),l("omitted",{count:record.request_omitted_messages}));
@@ -102,12 +112,26 @@ export function createCallReader({root, load}) {
         else preview(body,l("input"),record.input_message);
       }else if(pane==="output"){
         preview(body,l("assistant"),record.assistant_content);preview(body,l("reasoning"),record.reasoning_content);
+        for(const part of record.stream_previews||[])block(body,`${l('interruptedPrefix')} · ${part.channel}`,part.text);
       }else{
         for(const tool of record.tool_calls||[])preview(body,`${l("arguments")} · ${tool.name}`,tool.args);
         for(const tool of record.tool_results||[])preview(body,`${l("result")} · ${tool.name}${tool.ok===false?` · ${l("failed")}`:""}`,tool.result);
         if(!body.childElementCount&&record.tool_names?.length)block(body,l("tools"),record.tool_names.join("\n"));
       }
-      if(!body.childElementCount)block(body,l("notRecorded"),l("missingContent"));
+      if(record.request_id && loadRequest && pane==='input') {
+        const button=document.createElement('button');button.type='button';button.textContent=l('copyRequest');
+        button.addEventListener('click',async()=>{
+          const ticket=detailSerial;button.disabled=true;
+          try {
+            const value=await loadRequest(record.request_id);
+            if(ticket!==detailSerial)return;
+            if(value.completeness!=='complete')throw new Error(l('partialRequest'));
+            await copyText(JSON.stringify(value.request,null,2),root);button.textContent=l('copied');
+          } catch(failure){if(ticket===detailSerial){error=`${l('loadFailed')}${failure.message}`;renderSummary();}}
+          finally{button.disabled=false;}
+        });body.append(button);
+      }
+      if(!body.childElementCount)block(body,l("notRecorded"),pending.has(record.id)?l('loading'):l("missingContent"));
     }
     body.scrollTop=scroll;
   }
@@ -125,13 +149,13 @@ export function createCallReader({root, load}) {
     const positions={list:q("list").scrollTop,body:q("body").scrollTop};
     try{
       const result=await load(requested);if(ticket!==serial)return;
-      ledger=result.ledger;attempts=result.attempts||[];updated=updateSequence!==updatesAtStart;render();
+      detailSerial++;details.clear();pending.clear();ledger=result.ledger;attempts=result.attempts||[];updated=updateSequence!==updatesAtStart;render();
       q("list").scrollTop=positions.list;q("body").scrollTop=positions.body;
     }catch(failure){if(ticket===serial){error=`${l("loadFailed")}${failure.message}`;renderSummary();}}
     finally{if(ticket===serial){loading=false;chrome();renderSummary();}}
   }
-  function reset(){serial++;executionId="";ledger=null;attempts=[];selected="";pane="input";filter="all";query="";loading=false;updated=false;error="";q("search").value="";q("config").open=false;render();q("list").scrollTop=0;q("body").scrollTop=0;}
-  q("execution").addEventListener("change",()=>{executionId=q("execution").value;ledger=null;selected="";updated=false;error="";render();q("list").scrollTop=0;q("body").scrollTop=0;refresh();});
+  function reset(){serial++;detailSerial++;details.clear();pending.clear();executionId="";ledger=null;attempts=[];selected="";pane="input";filter="all";query="";loading=false;updated=false;error="";q("search").value="";q("config").open=false;render();q("list").scrollTop=0;q("body").scrollTop=0;}
+  q("execution").addEventListener("change",()=>{detailSerial++;details.clear();pending.clear();executionId=q("execution").value;ledger=null;selected="";updated=false;error="";render();q("list").scrollTop=0;q("body").scrollTop=0;refresh();});
   q("refresh").addEventListener("click",refresh);
   q("search").addEventListener("input",()=>{query=q("search").value;const preserve=renderList();renderBody(preserve);});
   reset();

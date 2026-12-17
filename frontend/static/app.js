@@ -1,8 +1,9 @@
+import { createTraceStreamReader } from "./runtime/trace-stream-reader.js?v=trace-1";
 import {initComposerAdd} from "./components/composer-add.js?v=composer-1";
 import {initNoteIndexSettings} from "./components/note-index-settings.js?v=notes-2";
 import { agentIdentity } from "./components/agent-identity.js?v=agent-semantics-1";
-import { createCallReader } from "./components/call-reader.js?v=calls-2";
-import { createContextReader } from "./components/context-reader.js?v=context-copy-1";
+import { createCallReader } from "./components/call-reader.js?v=trace-1";
+import { createContextReader } from "./components/context-reader.js?v=trace-1";
 import { createAgentWorkspace } from "./components/agent-workspace.js?v=creation-tree-3";
 import { createConnectorWorkspace } from "./components/connector-workspace.js";
 import { createConnector as saveNewConnector, updateConnector, deleteConnector as removeSavedConnector, testConnector } from "./runtime/connector-api.js";
@@ -35,7 +36,7 @@ import { createEventStream, EVENT_STREAM_CLOSED } from "./runtime/backend-bridge
 import { createSession as createSessionRequest, deleteSession as deleteSessionRequest, listMessages, uploadSessionImage, uploadSessionArtifact } from "./runtime/session-api.js";
 import { deleteRunProfile, loadRunProfile, loadProviders as loadProvidersRequest, saveRunProfile, openSessionWorkspace as openSessionWorkspaceRequest, pickWorkspaceDirectory as pickWorkspaceDirectoryRequest, saveSessionPreferences } from "./runtime/settings-api.js";
 import { connectMcpOauth, disconnectMcpOauth } from "./runtime/mcp-api.js";
-import { getAgents, getGraph, getGraphOptional, getWorkflow, getPlan, getTrace, getUsage, getContext, previewContext, getCompactionInput, getCalls, getContextGraph, getExecutionAttempts } from "./runtime/inspector-api.js?v=calls-1";
+import { getAgents, getGraph, getGraphOptional, getWorkflow, getPlan, getTrace, getUsage, getContext, previewContext, getCompactionInput, getCalls, getContextGraph, getExecutionAttempts, getTraceCall, getTraceRequest, getTraceStreams, getTraceStream } from "./runtime/inspector-api.js?v=trace-1";
 import { getRunStatus } from "./runtime/run-api.js";
 import { element as shellElement, initShellLayout } from "./ui/shell.js?v=shell-escape-2";
 import { hydrateIcons, setIcon } from "./ui/icons.js?v=icon-3";
@@ -769,6 +770,8 @@ async function loadCompactionInput(agentId) { const payload=await getCompactionI
 /** Session/Agent-bound transport for the independently stateful call reader. */
 const callReader = createCallReader({
   root: $("context-panel-calls"),
+  loadDetail: callId=>getTraceCall(sessionId,callId),
+  loadRequest: attemptId=>getTraceRequest(sessionId,attemptId),
   load: async executionId => {
     const targetSession=sessionId, targetAgent=contextDialogAgent;
     const [ledger,history]=await Promise.all([getCalls(targetSession,targetAgent,{executionId}),getExecutionAttempts(targetSession)]);
@@ -849,7 +852,7 @@ const scheduleGraphPlanReload = debounce(() => {
   loadInspectorAgents().catch(error=>trace("执行图加载失败",error.message));
   loadPlan().catch(error=>trace("任务规划加载失败",error.message));
 }, 150, {maxWait: 1200});
-async function loadTrace(reset=true) { if(!hasSelectedSession()) { traceEvents=[]; traceBefore=null; durableEventOffset=0; renderInspectorEmpty("请先创建或选择一个会话。"); $("load-more-trace").hidden=true; return; } const page=await getTrace(sessionId, reset ? null : traceBefore); const events=(page.events || []).filter(isTraceVisible); const target=$("trace"); durableEventOffset=Number(page.durable_offset||0); if(reset){ traceEvents=events; traceBefore=page.next_cursor??null; target.innerHTML=""; } else { traceEvents.push(...events); traceBefore=page.next_cursor??null; } rebuildTraceEventIndex(); if(!traceEvents.length){target.innerHTML=`<p class="empty">当前 session 尚无事件。</p>`;} else { const fragment=document.createDocumentFragment(); for(const event of events) { const lifecycle=event.event === "lifecycle"; const type=String(event.type || event.event || "event"); const title=lifecycle ? type.replace("agent:","").replaceAll("_"," ") : type; fragment.append(traceView.build(title,event.message || "",event.data || event.usage || null,traceView.kindFor(event),{time:traceView.formatTime(event.timestamp),agent:lifecycle && event.agent ? event.agent : ""})); } target.append(fragment); } $("load-more-trace").hidden=!page.has_more; }
+async function loadTrace(reset=true) { if(!hasSelectedSession()) { traceEvents=[]; traceBefore=null; durableEventOffset=0; renderInspectorEmpty("请先创建或选择一个会话。"); $("load-more-trace").hidden=true; return; } const page=await getTrace(sessionId, reset ? null : traceBefore); const events=(page.events || []).filter(isTraceVisible); const target=$("trace"); durableEventOffset=Number(page.durable_offset||0); if(reset){ traceEvents=events; traceBefore=page.next_before??null; target.innerHTML=""; } else { traceEvents.push(...events); traceBefore=page.next_before??null; } rebuildTraceEventIndex(); if(!traceEvents.length){target.innerHTML=`<p class="empty">当前 session 尚无事件。</p>`;} else { const fragment=document.createDocumentFragment(); for(const event of events) { const lifecycle=event.event === "lifecycle"; const type=String(event.type || event.event || "event"); const title=lifecycle ? type.replace("agent:","").replaceAll("_"," ") : type; fragment.append(traceView.build(title,event.message || "",event.data || event.usage || null,traceView.kindFor(event),{time:traceView.formatTime(event.timestamp),agent:lifecycle && event.agent ? event.agent : ""})); } target.append(fragment); } $("load-more-trace").hidden=!page.has_more; }
 function agentContextStats(agent) {
   const ctx = agent.context || {};
   const messages = Number(ctx.messages || 0);
@@ -922,6 +925,7 @@ async function loadPlan() { renderPlanAgentPicker(); if(!hasSelectedSession()) {
 /** Rehydrate the aggregate view or one Agent's durable trajectory and transcript. */
 async function loadHistory() {
   streamController.clear();
+  traceStreamReader.reset();
   const snapshot={session:sessionId,agent:selectedAgent,generation:++historyGeneration};
   messageLoadPending=false;
   if (selectedAgent === "all") return loadAllAgentBehavior(snapshot);
@@ -1143,7 +1147,7 @@ function handleEvent(event) {
   // so an open inspector can safely refresh to the exact newest request.
   if(event.event === "lifecycle" && ["agent:remote_request","agent:llm_request","agent:round","agent:tools_completed"].includes(event.type) && $("context-graph-dialog").open && contextDialogAgent === (event.agent || "coordinator")) contextReader.markUpdated();
   if(event.event === "lifecycle" && ["agent:remote_request","agent:llm_request","agent:retry","agent:usage","agent:internal_usage","agent:round","agent:tools_requested","agent:tools_completed"].includes(event.type) && $("context-graph-dialog").open && contextDialogAgent === (event.agent || "coordinator")) refreshOpenContextCalls();
-  if(event.event === "lifecycle") { if(event.type === "agent:stream_delta") { const streamAgent=event.agent||"coordinator"; if(selectedAgent === "all" || selectedAgent === streamAgent) renderStreamDelta(streamAgent,event.data||{}); return; } if(event.type === "context:compact_delta") { compactCardEvent(event); return; } pushTraceEvent(event); indexTraceEvent(event); tracePayload(event); renderAgentSelector(currentAgents);
+  if(event.event === "lifecycle") { if(event.type === "agent:stream_delta") { const streamAgent=event.agent||"coordinator"; if(selectedAgent === "all" || selectedAgent === streamAgent) traceStreamReader.receive(streamAgent,event.data||{}); return; } if(event.type === "context:compact_delta") { compactCardEvent(event); return; } pushTraceEvent(event); indexTraceEvent(event); tracePayload(event); renderAgentSelector(currentAgents);
   if(event.type.startsWith("context:compact_")) { const cd=event.data||{}; const cagent=event.agent||"coordinator"; compactCardEvent(event);
     if(event.type==="context:compact_started") setStatus(`正在压缩 ${cagent} 的上下文…`, "running");
     else if(event.type==="context:compact_success") setStatus(`上下文压缩完成（${cagent}）`, "idle");
@@ -1164,6 +1168,12 @@ function handleEvent(event) {
   if(event.event === "stopped") { setWorkspaceIndicator(sessionId,"done"); pushTraceEvent(event); indexTraceEvent(event); tracePayload(event); }
   if(event.event === "done") { setWorkspaceIndicator(sessionId,"done"); finish(); refreshOpenContextGraph(); scheduleGraphPlanReload(); }
 }
+const traceStreamReader=createTraceStreamReader({
+  loadHeaders:()=>getTraceStreams(sessionId),
+  loadRange:(streamId,cursor)=>getTraceStream(sessionId,streamId,cursor),
+  onDelta:(agent,data)=>{if(selectedAgent==='all'||selectedAgent===agent)renderStreamDelta(agent,data);},
+  onError:error=>trace('Trace',error.message),
+});
 function finish() { clearCompactStatus(); streamController.clear(); runStreamController.closeGraph(); /* lifecycle SSE drains committed tail and closes itself */ setRunning(false); runRetryCount = 0; if(!$("status").classList.contains("error")) setStatus("准备就绪"); }
 /* ---- Slash commands -------------------------------------------------- */
 function showSlashHelp() {
@@ -1257,7 +1267,7 @@ function applyRunGraphEvent(event) { if(event?.kind!=="angelus.run-graph-event")
 function handleRunGraphEvent(event) { applyRunGraphEvent(event); scheduleGraphPlanReload(); if(event.type==="node.state_changed" && event.data?.to==="failed") appendRunErrorBlock(`Agent ${event.node_id||"未知"} 运行失败`,String(event.data?.error||event.data?.message||"未知错误")); if(event.type==="run.state_changed" && ["completed","failed","stopped","interrupted"].includes(event.data?.to)){ loadHistory().catch(error=>trace("会话历史刷新失败",error.message)); loadTrace(true).catch(error=>trace("Trace 刷新失败",error.message)); setWorkspaceIndicator(sessionId,event.data.to==="failed"?"error":"done"); finish(); } }
 function connectRunGraphEvents() { runStreamController.connectGraph(); }
 function connectLifecycleEvents() { runStreamController.connectLifecycle(); }
-async function restoreRunState() { if(!hasSelectedSession()) return; try { const [status,graph]=await Promise.all([getRunStatus(sessionId),getGraph(sessionId).catch(()=>null)]); if(graph?.kind==="angelus.run-graph") currentRunGraph=graph; const runState=String(status?.status||currentRunGraph.state||"idle"); const active=Boolean(status?.active)||["queued","preparing","materializing_tools","connecting_mcp","materializing_swarm","loading_context","running","stopping","force_stopping"].includes(runState); if(active){ setWorkspaceIndicator(sessionId,"running"); setRunning(true); setStatus("正在执行", "running"); connectRunGraphEvents(); connectLifecycleEvents(); return; } if(["failed","interrupted"].includes(runState)){ setWorkspaceIndicator(sessionId,"error"); setStatus("上次运行失败","error"); appendRunErrorBlock("上次运行失败",status?.error||currentRunGraph.error||""); } else if(runState === "completed"){ setWorkspaceIndicator(sessionId,"done"); setStatus("已完成"); } else if(runState === "stopped"){ setWorkspaceIndicator(sessionId,"done"); setStatus("已停止"); } else { setWorkspaceIndicator(sessionId,"idle"); setRunning(false); } } catch(error) { appendRunErrorBlock("运行状态加载失败",error.message); trace("运行状态加载失败", error.message); } }
+async function restoreRunState() { if(!hasSelectedSession()) return; try { const [status,graph]=await Promise.all([getRunStatus(sessionId),getGraph(sessionId).catch(()=>null)]); if(graph?.kind==="angelus.run-graph") currentRunGraph=graph; const runState=String(status?.status||currentRunGraph.state||"idle"); const active=Boolean(status?.active)||["queued","preparing","materializing_tools","connecting_mcp","materializing_swarm","loading_context","running","stopping","force_stopping"].includes(runState); if(active){ setWorkspaceIndicator(sessionId,"running"); setRunning(true); setStatus("正在执行", "running"); connectRunGraphEvents(); connectLifecycleEvents(); void traceStreamReader.refresh(); return; } if(["failed","interrupted"].includes(runState)){ setWorkspaceIndicator(sessionId,"error"); setStatus("上次运行失败","error"); appendRunErrorBlock("上次运行失败",status?.error||currentRunGraph.error||""); } else if(runState === "completed"){ setWorkspaceIndicator(sessionId,"done"); setStatus("已完成"); } else if(runState === "stopped"){ setWorkspaceIndicator(sessionId,"done"); setStatus("已停止"); } else { setWorkspaceIndicator(sessionId,"idle"); setRunning(false); } } catch(error) { appendRunErrorBlock("运行状态加载失败",error.message); trace("运行状态加载失败", error.message); } }
 slashPalette = createSlashPalette({
   input: $("message"),
   root: $("slash-palette"),
