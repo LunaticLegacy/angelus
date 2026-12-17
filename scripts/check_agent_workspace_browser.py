@@ -61,7 +61,7 @@ with tempfile.TemporaryDirectory(prefix='agent-workspace-browser-') as temporary
         wait("return !document.getElementById('open-agent-workspace').disabled")
         # Esc belongs to the top floating surface, not the Inspector behind it.
         for dialog_id in ('settings-dialog','context-graph-dialog','notes-edit-dialog',
-                          'new-session-dialog','external-agent-hub-dialog','mcp-approval-dialog'):
+                          'external-agent-hub-dialog','mcp-approval-dialog'):
             js(f"document.getElementById('{dialog_id}').showModal()")
             escape();wait(f"return !document.getElementById('{dialog_id}').open")
             assert js("return document.querySelector('.activity').dataset.inspectorOpen==='true'")

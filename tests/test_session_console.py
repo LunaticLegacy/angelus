@@ -312,7 +312,7 @@ class SessionConsoleTests(unittest.TestCase):
             self.assertEqual(
                 {
                     "swarm_connect", "swarm_disconnect", "swarm_set_mapper", "swarm_set_router",
-                    "swarm_add_worker", "swarm_remove_worker", "swarm_info", "dispatch_subagent",
+                    "swarm_add_worker", "swarm_remove_worker", "swarm_stop_worker", "swarm_info", "dispatch_subagent",
                     "dispatch_subagents", "revive_agent", "wait_for_reports",
                 },
                 {tool.id for tool in swarm.tools},

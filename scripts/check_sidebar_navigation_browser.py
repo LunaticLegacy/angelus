@@ -225,10 +225,10 @@ with tempfile.TemporaryDirectory(prefix='sidebar-navigation-browser-') as tempor
 
         open_via_rail('projects')
         js("document.querySelector('[data-rail-action=\"new-session\"]').click()")
-        wait("return document.getElementById('navigation-panel').hidden && document.getElementById('new-session-dialog').open")
+        wait("return document.getElementById('navigation-panel').hidden && (!document.getElementById('new-session-editor').hidden)")
         assert js("return document.getElementById('new-session-project').value==='personal'")
         js("document.getElementById('cancel-new-session').click()")
-        wait("return !document.getElementById('new-session-dialog').open")
+        wait("return !(!document.getElementById('new-session-editor').hidden)")
 
         open_via_rail('pinned')
         js("document.querySelector('[data-rail-action=\"settings\"]').click()")
