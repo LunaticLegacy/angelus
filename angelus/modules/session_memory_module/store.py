@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import shutil
 import sqlite3
 import threading
@@ -96,17 +97,42 @@ class SessionMemoryStore:
         artifact = next((item for item in manifest["artifacts"] if item["artifact_id"] == artifact_id), None)
         if artifact is None:
             raise SessionMemoryError("artifact not found")
-        project = self._project_root(source_session)
-        if project is None:
-            raise SessionMemoryError("Session has no project directory")
-        source = project / artifact["relative_path"]
-        if not source.is_file():
-            raise SessionMemoryError("artifact bytes unavailable")
-        target = self._session_root(target_session) / "imported-artifacts" / artifact["sha256"]
+        source = self._artifact_source(source_session, artifact)
+        digest = artifact.get("sha256")
+        if not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest):
+            raise SessionMemoryError("artifact digest is invalid")
+        target = self._session_root(target_session) / "imported-artifacts" / digest
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(source, target)
         target.chmod(0o400)
         return {**{k: v for k, v in artifact.items() if k != "relative_path"}, "readonly_copy": str(target)}
+
+    def _artifact_source(self, source_session: str, artifact: dict[str, Any]) -> Path:
+        """Resolve one artifact path confined to its Session-owned roots.
+
+        A project manifest lives in user-editable storage, so ``relative_path`` is
+        untrusted input: absolute paths, traversal parts and symlink escapes are
+        rejected before any bytes are copied.
+        """
+        relative = artifact.get("relative_path")
+        if not isinstance(relative, str) or not relative.strip():
+            raise SessionMemoryError("artifact bytes unavailable")
+        candidate = Path(relative)
+        if candidate.is_absolute() or ".." in candidate.parts:
+            raise SessionMemoryError("artifact path is outside the Session")
+        roots: list[Path] = [self._session_root(source_session)]
+        project = self._project_root(source_session)
+        if project is not None:
+            roots.insert(0, Path(project))
+        for root in roots:
+            try:
+                resolved_root = root.resolve()
+                source = (resolved_root / candidate).resolve()
+            except OSError:
+                continue
+            if source.is_file() and source.is_relative_to(resolved_root):
+                return source
+        raise SessionMemoryError("artifact bytes unavailable")
 
     def _session_root(self, session_id: str) -> Path:
         return self._root / validate_session_id(session_id)

@@ -8,6 +8,7 @@ from llmfetcher import Tool, ToolParameter, ToolSchema
 
 from ..tool_module import ToolCategory, ToolDefinition, ToolPolicy
 from ..tool_module.tool_registry import ToolProviderRegistration
+from ..workspace_module import ProjectAccessError
 from .store import SessionMemoryError, SessionMemoryStore
 
 if TYPE_CHECKING:
@@ -32,10 +33,27 @@ class SessionMemoryToolProvider:
         schema = lambda *p: ToolSchema(properties=list(p))
         tools: list[Tool] = []
         def allowed(kind: str, source: str) -> None:
-            if source not in grants[kind]: raise SessionMemoryError("session is not authorized for this operation")
+            if source not in grants[kind]:
+                raise SessionMemoryError("session is not authorized for this operation")
+            try:
+                self._core.project_access.assert_same_project(session_id, source)
+            except (ProjectAccessError, KeyError) as exc:
+                raise SessionMemoryError("target session is outside the current project") from exc
+
+        def project_sources(kind: str) -> list[str]:
+            """Return only granted sources that share the caller's project boundary."""
+            sources: list[str] = []
+            for source in sorted(grants[kind]):
+                try:
+                    self._core.project_access.assert_same_project(session_id, source)
+                except (ProjectAccessError, KeyError):
+                    continue
+                sources.append(source)
+            return sources
+
         def search(query: str, session_ids: list[str] | None = None, include_attachments: bool = False, include_handoffs: bool = True) -> str:
             results: list[dict[str, Any]] = []; needle = query.casefold()
-            for source in session_ids or sorted(grants["search"]):
+            for source in (session_ids if session_ids is not None else project_sources("search")):
                 allowed("search", source); manifest = self._store.snapshot(source)
                 results.extend({**{k: item.get(k) for k in ("evidence_id", "kind", "agent", "timeline", "summary")}, "session_id": source, "generation": manifest["generation"]} for item in manifest["evidence"] if needle in (item["summary"] + "\n" + item["body"]).casefold() and (include_handoffs or item["kind"] != "handoff"))
                 if include_attachments: results.extend({**{k: v for k, v in item.items() if k != "relative_path"}, "session_id": source, "generation": manifest["generation"]} for item in manifest["artifacts"] if needle in item["logical_name"].casefold())
