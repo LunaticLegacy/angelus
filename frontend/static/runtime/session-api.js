@@ -1,4 +1,4 @@
-import { apiJson, apiPost, request } from "./backend-bridge.js";
+import { apiJson, apiPatch, apiPost, request } from "./backend-bridge.js";
 
 function sessionPath(sessionId, suffix = "") {
   if (!sessionId) throw new Error("尚未选择会话");
@@ -9,8 +9,13 @@ export function listSessions() {
   return apiJson("/api/sessions");
 }
 
-export function createSession({ name, projectPath = null }) {
-  return apiPost("/api/sessions", { name, project_path: projectPath });
+export function createSession({ name, projectPath = null, projectId = null }) {
+  return apiPost("/api/sessions", { name, project_path: projectPath, ...(projectId ? { project_id: projectId } : {}) });
+}
+
+/** Move Session ownership through the backend, leaving navigation state to its controller. */
+export function moveSessionProject(sessionId, projectId) {
+  return apiPatch(sessionPath(sessionId, "/project"), { project_id: projectId ?? null });
 }
 
 export function deleteSession(sessionId) {

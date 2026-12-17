@@ -36,7 +36,12 @@ const ICONS = {
   moon: '<path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.6M12 18.9v2.6M2.5 12h2.6M18.9 12h2.6M5.2 5.2 7 7M17 17l1.8 1.8M18.8 5.2 17 7M7 17l-1.8 1.8"/>',
   model: '<path d="M12 3.2 20.8 12 12 20.8 3.2 12z"/>',
+  star: '<path d="M12 3.6 L14.7 9.1 L20.7 10 L16.4 14.2 L17.4 20.2 L12 17.4 L6.6 20.2 L7.6 14.2 L3.3 10 L9.3 9.1 Z"/>',
   collapse: '<path d="M14.5 6.5 9 12l5.5 5.5"/>',
+ expand: '<path d="M9.5,6.5L15,12L9.5,17.5"/>',
+ folder: '<path d="M3.5,7.5a1.5,1.5,0,0,1,1.5,-1.5h4l2,2.2h8a1.5,1.5,0,0,1,1.5,1.5v8.3a1.5,1.5,0,0,1,-1.5,1.5H5a1.5,1.5,0,0,1,-1.5,-1.5z"/>',
+ sessions: '<path d="M4,5.5h16v10H9l-4,3v-13z"/><path d="M8,9h8M8,12h5"/>',
+ move: '<path d="M3.5,7.5a1.5,1.5,0,0,1,1.5,-1.5h4l2,2.2h8a1.5,1.5,0,0,1,1.5,1.5v8.3a1.5,1.5,0,0,1,-1.5,1.5H5a1.5,1.5,0,0,1,-1.5,-1.5z"/><path d="M9,12.8h7M13.2,9.8l3,3-3,3"/>',
 };
 
 /**
@@ -66,7 +71,8 @@ export function icon(name) {
  */
 export function hydrateIcons(root = document) {
   const scope = typeof root.querySelectorAll === "function" ? root : document;
-  scope.querySelectorAll("[data-icon]").forEach((host) => {
+  const hosts = [...(scope.matches?.("[data-icon]") ? [scope] : []), ...scope.querySelectorAll("[data-icon]")];
+  hosts.forEach((host) => {
     if (host.querySelector(":scope > .icon")) return;
     host.insertAdjacentHTML("afterbegin", icon(host.dataset.icon));
   });

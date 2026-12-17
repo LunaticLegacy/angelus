@@ -20,8 +20,11 @@ import { createFileComposer } from "./components/file-composer.js";
 import { createTraceView } from "./components/trace-view.js";
 import { renderTaskPlanItem } from "./components/task-plan-view.js?v=task-plan-1";
 import { createExternalAgentHubView } from "./components/external-agent-hub-view.js?v=context-exchange-1";
-import { createNotesView } from "./components/notes-view.js?v=notes-4";
-import { createSessionController } from "./controllers/session-controller.js?v=session-agents-2";
+import { createNotesView } from "./components/notes-view.js?v=notes-5";
+import { createSessionController } from "./controllers/session-controller.js?v=projects-5";
+import { createWorkspaceController } from "./controllers/workspace-controller.js?v=projects-3";
+import { createNavigationPanel } from "./components/navigation-panel.js?v=nav-panel-1";
+import { UNASSIGNED_GROUP, groupKeyForSession } from "./state/workspace-model.js?v=projects-2";
 import { createConnectorController } from "./controllers/connector-controller.js";
 import { createStreamController } from "./controllers/stream-controller.js";
 import { createRunStreamController } from "./controllers/run-stream-controller.js";
@@ -33,13 +36,13 @@ import { createInspectorController } from "./controllers/inspector-controller.js
 import { createAgentStateController } from "./controllers/agent-state-controller.js";
 import { initPlugins, loadPlugins, unloadPlugin } from "./plugins.js?v=plugin-tab-5";
 import { createEventStream, EVENT_STREAM_CLOSED } from "./runtime/backend-bridge.js";
-import { createSession as createSessionRequest, deleteSession as deleteSessionRequest, listMessages, uploadSessionImage, uploadSessionArtifact } from "./runtime/session-api.js";
+import { createSession as createSessionRequest, deleteSession as deleteSessionRequest, listMessages, uploadSessionImage, uploadSessionArtifact } from "./runtime/session-api.js?v=project-membership-1";
 import { deleteRunProfile, loadRunProfile, loadProviders as loadProvidersRequest, saveRunProfile, openSessionWorkspace as openSessionWorkspaceRequest, pickWorkspaceDirectory as pickWorkspaceDirectoryRequest, saveSessionPreferences } from "./runtime/settings-api.js";
 import { connectMcpOauth, disconnectMcpOauth } from "./runtime/mcp-api.js";
 import { getAgents, getGraph, getGraphOptional, getWorkflow, getPlan, getTrace, getUsage, getContext, previewContext, getCompactionInput, getCalls, getContextGraph, getExecutionAttempts, getTraceCall, getTraceRequest, getTraceStreams, getTraceStream } from "./runtime/inspector-api.js?v=trace-1";
 import { getRunStatus } from "./runtime/run-api.js";
-import { element as shellElement, initShellLayout } from "./ui/shell.js?v=shell-escape-2";
-import { hydrateIcons, setIcon } from "./ui/icons.js?v=icon-3";
+import { element as shellElement, initShellLayout, refreshShellLabels } from "./ui/shell.js?v=shell-panel-2";
+import { hydrateIcons, setIcon } from "./ui/icons.js?v=icon-7";
 import { initI18n, t, onLocaleChange, translateRuntime, currentLocale } from "./i18n.js";
 
 /* ================================================================
@@ -49,13 +52,17 @@ import { initI18n, t, onLocaleChange, translateRuntime, currentLocale } from "./
  * ================================================================ */
 const THEME_KEY = "llmfetcherTheme";
 function applyTheme(theme) {
-  document.documentElement.dataset.theme = theme;
-  const btn = shellElement("theme-toggle");
-  if (btn) {
-    setIcon(btn, theme === "light" ? "sun" : "moon");
-    btn.title = theme === "light" ? (currentLocale() === "zh-CN" ? "切换到深色主题" : "Switch to dark theme") : (currentLocale() === "zh-CN" ? "切换到浅色主题" : "Switch to light theme");
-  }
-  try { localStorage.setItem(THEME_KEY, theme); } catch (e) { /* private mode etc. */ }
+ document.documentElement.dataset.theme = theme;
+ const light = theme === "light";
+ document.querySelectorAll("[data-theme-toggle]").forEach((btn) => {
+ setIcon(btn, light ? "sun" : "moon");
+ const label = light
+ ? (currentLocale() === "zh-CN" ? "切换到深色主题" : "Switch to dark theme")
+ : (currentLocale() === "zh-CN" ? "切换到浅色主题" : "Switch to light theme");
+ btn.title = label;
+ btn.setAttribute("aria-label", label);
+ });
+ try { localStorage.setItem(THEME_KEY, theme); } catch (e) { /* private mode etc. */ }
 }
 function initTheme() {
   let theme = "dark";
@@ -116,7 +123,8 @@ let currentAgents = [];
 let currentRunGraph = {kind:"angelus.run-graph",state:"idle",nodes:[],edges:[]};
 let agentWorkspace = null;
 let selectedPlanAgent = localStorage.llmfetcherPlanAgent || "coordinator";
-let availableSessions = [];
+let switchTicket =0;
+let navigationPanel = null;
 let runActive = false;
 let runRetryCount = 0;
 let pendingRoundTools = new Map();
@@ -185,7 +193,7 @@ async function saveSessionConnectorPreference(id, target=sessionId) {
   if(!target || $("profile-scope")?.value==="global") return;
   await saveSessionPreferences(target, {default_connector_id: id || null});
 }
-function applyProfile(profile) { const settings=profile.effective||{}; currentProfile=profile; agentSettingsIds.forEach(id=>{const key=id.replaceAll("-","_");const element=$(id);if(element&&settings[key]!==undefined)element.value=settings[key];}); const status=$("profile-status"),scope=$("profile-scope"),target=profileWorkspaceId||sessionId,targetName=availableSessions.find(item=>item.id===target)?.name||target; if(status)status.innerHTML=scope?.value==="global"?"<b>全局默认</b> · 新 Agent 会继承这些值。":profile.inherits_default?`<b>${escapeHtml(targetName)} · 继承全局默认</b> · 有效值由默认档案提供。`:`<b>${escapeHtml(targetName)} · Coordinator 覆盖</b> · 正在编辑该会话的完整 Agent 档案。`; renderToolPermissions(settings.tool_permissions||{}); renderMemorySessionPicker(); composerScope?.refresh(); }
+function applyProfile(profile) { const settings=profile.effective||{}; currentProfile=profile; agentSettingsIds.forEach(id=>{const key=id.replaceAll("-","_");const element=$(id);if(element&&settings[key]!==undefined)element.value=settings[key];}); const status=$("profile-status"),scope=$("profile-scope"),target=profileWorkspaceId||sessionId,targetName=workspaceController.getSessions().find(item=>item.id===target)?.name||target; if(status)status.innerHTML=scope?.value==="global"?"<b>全局默认</b> · 新 Agent 会继承这些值。":profile.inherits_default?`<b>${escapeHtml(targetName)} · 继承全局默认</b> · 有效值由默认档案提供。`:`<b>${escapeHtml(targetName)} · Coordinator 覆盖</b> · 正在编辑该会话的完整 Agent 档案。`; renderToolPermissions(settings.tool_permissions||{}); renderMemorySessionPicker(); composerScope?.refresh(); }
 async function persistSettings(overrides={}) { return settingsController.persist(overrides); }
 async function restoreSettings() { if(!$("profile-scope"))return; if($("profile-scope").value!=="global" && !(profileWorkspaceId||sessionId))return; return settingsController.restore(); }function bindSettingsPersistence() {
   /** Persist only completed field changes, leaving live typing responsive. */
@@ -261,7 +269,7 @@ function updateModelSummary() { $("model-label").textContent=$("model").value.tr
 /** Return explicitly selected, non-current session IDs for run-scoped memory grants. */
 function selectedMemorySessions() { return [...new Set($("session-memory-sessions").value.split(",").map(value=>value.trim()).filter(value=>value && value !== sessionId))]; }
 /** Render searchable session choices and removable selections without exposing session content. */
-function renderMemorySessionPicker() { const options=$("session-memory-options"), selected=$("session-memory-selected"), search=$("session-memory-search"); if(!options || !selected || !search) return; const chosen=selectedMemorySessions(), query=search.value.trim().toLowerCase(); const candidates=availableSessions.filter(item=>item.id !== sessionId && (`${item.name} ${item.id}`).toLowerCase().includes(query)); selected.innerHTML=chosen.length ? chosen.map(id=>{const item=availableSessions.find(candidate=>candidate.id===id); return `<button type="button" class="memory-session-chip" data-memory-session="${escapeHtml(id)}">${escapeHtml(item?.name || id)} ×</button>`;}).join("") : '<span class="memory-session-empty">未授权其他会话</span>'; options.innerHTML=candidates.length ? candidates.map(item=>`<button type="button" class="memory-session-option ${chosen.includes(item.id)?"selected":""}" data-memory-session="${escapeHtml(item.id)}"><strong>${escapeHtml(item.name)}</strong><small>${escapeHtml(item.id)}</small></button>`).join("") : '<p class="memory-session-empty">没有匹配的会话</p>'; document.querySelectorAll("[data-memory-session]").forEach(button=>button.addEventListener("click",()=>{const id=button.dataset.memorySession; const next=chosen.includes(id) ? chosen.filter(value=>value!==id) : [...chosen,id]; $("session-memory-sessions").value=next.join(","); persistSettings(); renderMemorySessionPicker();})); }
+function renderMemorySessionPicker() { const options=$("session-memory-options"), selected=$("session-memory-selected"), search=$("session-memory-search"); if(!options || !selected || !search) return; const chosen=selectedMemorySessions(), query=search.value.trim().toLowerCase(); const candidates=workspaceController.getSessions().filter(item=>item.id !== sessionId && (`${item.name} ${item.id}`).toLowerCase().includes(query)); selected.innerHTML=chosen.length ? chosen.map(id=>{const item=workspaceController.getSessions().find(candidate=>candidate.id===id); return `<button type="button" class="memory-session-chip" data-memory-session="${escapeHtml(id)}">${escapeHtml(item?.name || id)} ×</button>`;}).join("") : '<span class="memory-session-empty">未授权其他会话</span>'; options.innerHTML=candidates.length ? candidates.map(item=>`<button type="button" class="memory-session-option ${chosen.includes(item.id)?"selected":""}" data-memory-session="${escapeHtml(item.id)}"><strong>${escapeHtml(item.name)}</strong><small>${escapeHtml(item.id)}</small></button>`).join("") : '<p class="memory-session-empty">没有匹配的会话</p>'; document.querySelectorAll("[data-memory-session]").forEach(button=>button.addEventListener("click",()=>{const id=button.dataset.memorySession; const next=chosen.includes(id) ? chosen.filter(value=>value!==id) : [...chosen,id]; $("session-memory-sessions").value=next.join(","); persistSettings(); renderMemorySessionPicker();})); }
 const imageComposer = createImageComposer({
   input: $("message"), picker: $("image-picker"), button: $("attach-image"),
   previews: $("image-previews"), feedback: $("image-feedback"), dropTarget: $("composer"),
@@ -290,37 +298,56 @@ const runStreamController = createRunStreamController({
   onFinish: () => finish(),
   onTrace: (title, message) => trace(title, message),
 });
+const workspaceController = createWorkspaceController();
 const sessionController = createSessionController({
-  getSessionId: () => sessionId,
-  setSessionId: (value) => {
-    if (sessionId !== value) {
-      selectedAgent = "all";
-      currentAgents = [];
-      currentRunGraph = {kind:"angelus.run-graph",state:"idle",nodes:[],edges:[]};
-    }
-    sessionId = value; notesView.setSession(value);
-  },
-  setAvailableSessions: (value) => { availableSessions = value; },
-  getProfileWorkspaceId: () => profileWorkspaceId,
-  setProfileWorkspaceId: (value) => { profileWorkspaceId = value; },
-  setStoredSessionId: (value) => {
-    if (value) localStorage.llmfetcherSession = value;
-    else localStorage.removeItem("llmfetcherSession");
-  },
-  setImageSession: (value) => imageComposer.setSession(value),
-  renderMemorySessionPicker: () => renderMemorySessionPicker(),
-  getElements: () => ({ select: $("workspace"), recent: $("recent-sessions") }),
-  hydrateIcons,
-  onListRendered: () => { $("agent-search")?.addEventListener("input",filterAgentNavigation); renderAgentSelector(currentAgents); filterRecentSessions($("session-filter").value); },
-  onSelect: (id) => switchSession(id).catch((error) => {
-    setStatus(`会话切换失败：${error.message}`, "error");
-    trace("会话切换失败", error.message);
-  }),
-  onOpen: (id) => openSessionWorkspace(id).catch((error) => trace("无法打开工作目录", error.message)),
-  onDelete: (id, name) => deleteSession(id, name).catch((error) => {
-    setStatus(`删除失败：${error.message}`, "error");
-    trace("删除失败", error.message);
-  }),
+    workspace: workspaceController,
+    getElements: () => ({ select: $("workspace"), recent: $("recent-sessions"), pinned: $("pinned-items") }),
+    hydrateIcons,
+    renderMemorySessionPicker: () => renderMemorySessionPicker(),
+    onListRendered: () => { $("agent-search")?.addEventListener("input",filterAgentNavigation); renderAgentSelector(currentAgents); filterRecentSessions($("session-filter").value); navigationPanel?.refresh(); },
+    onSelectProject: (projectId) => selectProject(projectId),
+    onToggleProject: (projectId) => toggleProject(projectId),
+    onPin: (type, id, pinned) => toggleNavigationPin(type, id, pinned),
+    onReorderPins: (items) => reorderNavigationPins(items),
+    onOpenProjectNotes: () => openProjectNotes(),
+    onDeleteProject: (projectId, projectName) => deleteProject(projectId, projectName),
+    onMoveSession: (sessionId, sessionName) => openMoveSessionDialog(sessionId, sessionName),
+    onSelect: (id) => switchSession(id).catch((error) => {
+        setStatus(`会话切换失败：${error.message}`, "error");
+        trace("会话切换失败", error.message);
+    }),
+    onOpen: (id) => openSessionWorkspace(id).catch((error) => trace("无法打开工作目录", error.message)),
+    onDelete: (id, name) => deleteSession(id, name).catch((error) => {
+        setStatus(`删除失败：${error.message}`, "error");
+        trace("删除失败", error.message);
+    }),
+});
+navigationPanel = createNavigationPanel({
+ root: $("navigation-panel"),
+ backdrop: $("navigation-panel-backdrop"),
+ getSnapshot: () => ({
+ sessions: workspaceController.getSessions(),
+ projects: workspaceController.getProjects(),
+ pins: workspaceController.getPins(),
+ selectedSessionId: workspaceController.getSelectedSessionId(),
+ activeGroupId: workspaceController.getActiveGroupId(),
+ currentSessionId: sessionId,
+ agents: currentAgents,
+ selectedAgent,
+ graphEdges: currentRunGraph.edges || [],
+ agentState: (agentId) => agentStateView(agentId),
+ }),
+ onSelectProject: (projectId) => selectProject(projectId),
+ onSelectSession: (id) => switchSession(id).catch((error) => {
+ setStatus(`会话切换失败：${error.message}`, "error");
+ trace("会话切换失败", error.message);
+ }),
+ onSelectAgent: (agentId) => selectAgent(agentId).catch((error) => trace("Agent会话加载失败", error.message)),
+ onNewSession: () => $("new-workspace")?.click(),
+ onNewProject: () => $("new-project")?.click(),
+ onOpenHub: () => $("open-external-agent-hub")?.click(),
+ onOpenSettings: () => $("open-settings")?.click(),
+ onToggleTheme: () => $("theme-toggle")?.click(),
 });
 const connectorController = createConnectorController({
   getSelectedId: () => connectorId,
@@ -458,9 +485,102 @@ async function sendSteer(message) { const receipt=await runController.control({a
 /** Load every session into the select and independently scrollable quick list. */
 function setWorkspaceIndicator(id,status) { const item=document.querySelector(`[data-session-id="${CSS.escape(id)}"]`); if(!item)return; item.dataset.status=status; item.title=`会话状态：${({idle:"待机",running:"运行中",error:"错误",done:"已完成"})[status]||"待机"}`; }
 async function loadWorkspaces(selected=sessionId) {
-  await sessionController.load(selected);
+    const result = await workspaceController.refresh(selected);
+    if (result.stale) return result;
+    if (!result.sessions.length) {
+        applySelectedSession(null);
+        localStorage.removeItem("llmfetcherSession");
+        sessionController.renderEmpty();
+        imageComposer.setSession(null);
+        return result;
+    }
+    applySelectedSession(result.selectedId);
+    if (!profileWorkspaceId) profileWorkspaceId = result.selectedId;
+    localStorage.llmfetcherSession = result.selectedId;
+    imageComposer.setSession(result.selectedId);
+    sessionController.render();
+    return result;
 }
-function filterRecentSessions(query="") { const normalized=query.trim().toLowerCase(); document.querySelectorAll("#recent-sessions .recent-session").forEach((item)=>{ const text=(item.querySelector(".recent-session-select")?.textContent||"").toLowerCase(); item.hidden=Boolean(normalized && !text.includes(normalized)); }); }
+function applySelectedSession(value) {
+    if (sessionId !== value) {
+        selectedAgent = "all";
+        currentAgents = [];
+        currentRunGraph = {kind:"angelus.run-graph",state:"idle",nodes:[],edges:[]};
+    }
+    sessionId = value;
+    notesView.setSession(value);
+}
+function selectProject(projectId) {
+    if (!workspaceController.selectGroup(projectId)) return;
+    sessionController.render();
+    const project = workspaceController.getProjects().find((item) => item.id === projectId);
+    trace("已切换项目组", project ? project.name : (projectId === UNASSIGNED_GROUP ? t("nav.unassigned") : projectId));
+}
+function toggleProject(projectId) {
+    workspaceController.toggleGroup(projectId);
+    sessionController.render();
+}
+async function toggleNavigationPin(targetType, targetId, pinned = true) {
+    try {
+        await workspaceController.setPin(targetType, targetId, pinned);
+        sessionController.render();
+    } catch(error) {
+        setStatus(`置顶操作失败：${error.message}`, "error");
+        trace("置顶失败", error.message);
+    }
+}
+async function reorderNavigationPins(items) {
+    try {
+        await workspaceController.reorderPins(items);
+        sessionController.render();
+    } catch(error) {
+        setStatus(`调整置顶顺序失败：${error.message}`, "error");
+        trace("调整置顶顺序失败", error.message);
+    }
+}
+async function deleteProject(projectId, projectName="") {
+    if (!projectId || projectId === UNASSIGNED_GROUP) return;
+    if (!window.confirm(`删除项目组「${projectName || projectId}」？项目组笔记等 Angelus数据会被移除；会话工作目录不受影响。此操作不可恢复。`)) return;
+    try {
+        await workspaceController.deleteProject(projectId);
+        sessionController.render();
+        trace("已删除项目组", projectName || projectId);
+    } catch (error) {
+        setStatus(`删除项目组失败：${error.message}`, "error");
+        trace("删除项目组失败", error.message);
+    }
+}
+function openProjectNotes() {
+  notesView.setScope?.("project");
+  selectInspectorPanel("inspector-notes", false, true);
+}
+function filterRecentSessions(query="") {
+  const normalized = query.trim().toLocaleLowerCase();
+  document.querySelectorAll("#recent-sessions .project-group").forEach((group) => {
+    const projectMatches = Boolean(normalized) && (group.dataset.projectName || "").toLocaleLowerCase().includes(normalized);
+    let visibleSessions =0;
+    group.querySelectorAll(".recent-session").forEach((row) => {
+      const sessionText = `${row.dataset.sessionName || ""} ${row.dataset.sessionId || ""}`.toLocaleLowerCase();
+      const matched = !normalized || projectMatches || sessionText.includes(normalized);
+      row.hidden = !matched;
+      if (matched) visibleSessions +=1;
+    });
+    const notesLink = group.querySelector(".project-notes-link");
+    if (notesLink) notesLink.hidden = Boolean(normalized) && !projectMatches;
+    group.hidden = Boolean(normalized) && !projectMatches && visibleSessions ===0;
+  });
+  const pinned = $("pinned-items");
+  if (!pinned) return;
+  let visiblePins =0;
+  pinned.querySelectorAll(".pinned-item").forEach((item) => {
+    const matched = !normalized || (item.dataset.searchText || "").toLocaleLowerCase().includes(normalized);
+    item.hidden = !matched;
+    if (matched) visiblePins +=1;
+  });
+  const section = pinned.closest(".pinned-section");
+  const totalPins = pinned.querySelectorAll(".pinned-item").length;
+  if (section) section.hidden = totalPins ===0 || (Boolean(normalized) && visiblePins ===0);
+}
 /** Mark the connector editor as carrying changes 保存 has not written yet. */
 function markConnectorDirty() { connectorWorkspace?.markDirty(); }
 /** Binding a saved connector never replaces the independent editor draft. */
@@ -585,7 +705,7 @@ function renderAgentSelector(agents=[]) {
   notesView.setAgent?.(selectedAgent);
   if(!visible.some(agent=>agent.id===selectedAgent)) selectedAgent="all";
   const breadcrumb=$("agent-location");
-  const session=availableSessions.find(item=>item.id===sessionId);
+  const session=workspaceController.getSessions().find(item=>item.id===sessionId);
   const active=visible.find(agent=>agent.id===selectedAgent);
   breadcrumb.textContent=session && active ? `${session.name} / ${active.name||active.id}${active.id!=="all"?` · ${agentIdentity(active,currentRunGraph.edges||[]).roleLabel}`:""}` : "";
   breadcrumb.hidden=!session;
@@ -606,6 +726,7 @@ function renderAgentSelector(agents=[]) {
     row.querySelectorAll("[data-ack-agent]").forEach(dot=>dot.addEventListener("click",event=>{event.stopPropagation();const agentId=dot.dataset.ackAgent;if(agentStateView(agentId).canonical==="succeeded") acknowledgeAgent(agentId);}));
   }
   renderPlanAgentPicker(); updateStopAvailability();
+ if (navigationPanel?.getView?.() === "agent") navigationPanel.refresh();
 }
 
 /** Filter navigation without changing the selected Agent or execution scope. */
@@ -995,9 +1116,11 @@ async function loadOlderMessages() {
 async function rehydrateSelectedView({reloadAgents=false}={}) { if(reloadAgents) await loadAgents(); await loadHistory(); await restoreRunState(); }
 async function switchSession(selected) {
   if(agentWorkspace && !await agentWorkspace.beforeSessionChange()){ $("workspace").value=sessionId || ""; return; }
-  if (!availableSessions.some((item) => item.id === selected)) {
+  const ticket = ++switchTicket;
+  if (!workspaceController.getSessions().some((item) => item.id === selected)) {
     await loadWorkspaces(selected);
-    if (!availableSessions.some((item) => item.id === selected)) throw new Error("未知会话");
+    if (ticket !== switchTicket) return;
+    if (!workspaceController.getSessions().some((item) => item.id === selected)) throw new Error("未知会话");
   }
   clearCompactStatus();
   slashPalette?.close();
@@ -1006,9 +1129,9 @@ async function switchSession(selected) {
   composerScope?.refresh();
   // The previous session's blocks describe the previous session: drop them and
   // retire any read still in flight instead of painting them for this one.
-  contextOrderTicket += 1;
+  contextOrderTicket +=1;
   contextOrder = { sessionId: "", rows: [], handler: "", error: "", busy: false };
-  historyGeneration += 1;
+  historyGeneration +=1;
   runStreamController.reset();
   // Settled rounds describe the session being left; keep them out of the new one.
   streamController.reset();
@@ -1019,9 +1142,10 @@ async function switchSession(selected) {
   traceBefore = null;
   messagesBefore = null;
   traceEvents = [];
-  durableEventCount = 0;
-  durableEventOffset = 0;
+  durableEventCount =0;
+  durableEventOffset =0;
   await loadWorkspaces(selected);
+  if (ticket !== switchTicket) return;
 
   // History is the primary Session surface. Start it immediately after the
   // identity changes; optional profile, connector, and Agent resources must
@@ -1029,10 +1153,13 @@ async function switchSession(selected) {
   const history = loadHistory();
   await Promise.all([
     restoreSettings().catch((error) => trace("加载运行档案失败", error.message)).then(() => loadConnectors(connectorId)).catch((error) => trace("加载连接列表失败", error.message)),
-    loadAgents().catch((error) => trace("Agent 列表加载失败", error.message)),
+    loadAgents().catch((error) => trace("Agent列表加载失败", error.message)),
   ]);
+  if (ticket !== switchTicket) return;
   await history;
+  if (ticket !== switchTicket) return;
   await restoreRunState();
+  if (ticket !== switchTicket) return;
   refreshActiveInspector();
   if (!runActive) setStatus("准备就绪");
 }
@@ -1189,7 +1316,7 @@ function showSlashHelp() {
   el.innerHTML=`<div class="message-meta"><div class="role role-agent"><i></i><span>斜杠指令</span></div><small>帮助 · 输入 / 唤起面板</small></div><div class="bubble markdown"><table><thead><tr><th>指令</th><th>说明</th></tr></thead><tbody>${body}</tbody></table><p>参数支持引号分组、反斜杠转义与 <code>--key=value</code> 命名参数。</p></div>`;
   $("chat").append(el); chatView.scrollToLatestIfFollowing();
 }
-function sessionByName(name) { return availableSessions.find(item=>item.name===name || item.id===name); }
+function sessionByName(name) { return workspaceController.getSessions().find(item=>item.name===name || item.id===name); }
 async function switchSessionByName(name) { const target=sessionByName(name); if(!target){ setStatus(`未找到会话「${name}」`,"error"); return; } await switchSession(target.id); trace("已切换会话", target.name); }
 async function deleteSessionByName(name) { const target=sessionByName(name); if(!target){ setStatus(`未找到会话「${name}」`,"error"); return; } await deleteSession(target.id, target.name); }
 
@@ -1239,7 +1366,7 @@ function handleCompactStage(record, startedSession, requestedAgent="coordinator"
 }
 const slashHandlers = {
   help: ()=> showSlashHelp(),
-  "new": (args)=> args.length ? createAndSwitchSession(args.join(" ")) : setStatus("用法：/new <会话名>", "error"),
+  "new": (args)=> args.length ? createAndSwitchSession(args.join(" "), null, workspaceController.getDefaultNewSessionProjectId()) : setStatus("用法：/new <会话名>", "error"),
   "switch": (args)=> args.length ? switchSessionByName(args.join(" ")).catch(error=>setStatus(`切换失败：${error.message}`,"error")) : setStatus("用法：/switch <会话名>", "error"),
   clear: ()=> { renderMessagesInto([]); trace("聊天区已清空","仅清空当前视图，会话记录仍会保留。"); },
   connectors: ()=> openConnectorDialog(),
@@ -1389,7 +1516,7 @@ async function resetContextOrder() {
 // only ever reads a snapshot and reports changes.
 agentWorkspace = createAgentWorkspace({
   dialog:$("agent-workspace-dialog"),unsavedDialog:$("agent-workspace-unsaved"),
-  readSession:()=>sessionId?{id:sessionId,name:availableSessions.find(row=>row.id===sessionId)?.name||sessionId}:null,
+  readSession:()=>sessionId?{id:sessionId,name:workspaceController.getSessions().find(row=>row.id===sessionId)?.name||sessionId}:null,
   onSaved:()=>{loadInspectorAgents().catch(error=>trace("执行图加载失败",error.message));},
   onContext:id=>openAgentContextInspector(id).catch(error=>trace("上下文加载失败",error.message)),
   onSettings:()=>openSettings("agent"),
@@ -1494,12 +1621,12 @@ $("workspace").addEventListener("change", event=>{const nextWorkspaceId=event.ta
 $("session-filter")?.addEventListener("input", (event)=>filterRecentSessions(event.target.value));
 /** Ask the loopback backend to show the host operating system's folder picker. */
 async function pickWorkspaceDirectory() { const payload=await pickWorkspaceDirectoryRequest(); return payload.cancelled ? null : String(payload.path||""); }
-async function createAndSwitchSession(name, projectPath=null) {
+async function createAndSwitchSession(name, projectPath=null, projectId=null) {
   if(!name?.trim()) return;
   try {
     const selectedPath=projectPath || null;
-    const session=await createSessionRequest({name,projectPath:selectedPath});
-    // Refresh before switchSession validates membership.  The old list is a
+    const session=await createSessionRequest({name,projectPath:selectedPath,projectId:projectId || null});
+    // Refresh before switchSession validates membership. The old list is a
     // snapshot from before POST, so validating first falsely reported a
     // successfully created Session as unknown.
     await loadWorkspaces(session.id);
@@ -1512,6 +1639,15 @@ async function createAndSwitchSession(name, projectPath=null) {
     alert(`无法创建或切换会话：${error.message}`);
   }
 }
+function populateNewSessionProjects() {
+    const select=$("new-session-project");
+    if(!select) return;
+    const allProjects=workspaceController.getProjects();
+    const active=allProjects.filter((project)=>!project.archived_at);
+    const options=active.length ? active : allProjects;
+    select.innerHTML=options.map((project)=>`<option value="${escapeHtml(project.id)}">${escapeHtml(project.name)}（${escapeHtml(project.id)}）</option>`).join("");
+    select.value=workspaceController.getDefaultNewSessionProjectId() || "";
+}
 /** Open an in-page dialog so session creation does not depend on browser prompts. */
 $("new-workspace").addEventListener("click", ()=>{
   const dialog=$("new-session-dialog");
@@ -1519,6 +1655,7 @@ $("new-workspace").addEventListener("click", ()=>{
   const path=$("new-session-path");
   input.value="";
   path.value="";
+  populateNewSessionProjects();
   $("new-session-feedback").textContent="";
   dialog.showModal();
   input.focus();
@@ -1531,8 +1668,93 @@ $("new-session-form").addEventListener("submit", async event=>{
   const name=input.value.trim();
   if(!name) { input.focus(); return; }
   const projectPath=$("new-session-path").value.trim();
+  const projectId=$("new-session-project")?.value || null;
   $("new-session-dialog").close();
-  await createAndSwitchSession(name,projectPath);
+  await createAndSwitchSession(name,projectPath,projectId);
+});
+$("new-project")?.addEventListener("click", ()=>{
+  const dialog=$("new-project-dialog");
+  $("new-project-name").value="";
+  $("new-project-id").value="";
+  $("new-project-feedback").textContent="";
+  dialog.showModal();
+  $("new-project-name").focus();
+});
+$("cancel-new-project")?.addEventListener("click", ()=>$("new-project-dialog").close());
+$("new-project-form")?.addEventListener("submit", async event=>{
+    event.preventDefault();
+    const name=$("new-project-name").value.trim();
+    const projectId=$("new-project-id").value.trim();
+    const feedback=$("new-project-feedback");
+    if(!name){ $("new-project-name").focus(); return; }
+    try{
+        const created=await workspaceController.createProject(name, projectId || null);
+        $("new-project-dialog").close();
+        sessionController.render();
+        trace("已创建项目组",`${created?.name || name}（${created?.id || ""}）`);
+    }catch(error){
+        feedback.textContent=`无法创建项目组：${error.message}`;
+    }
+});
+function moveSessionGroupLabel(groupId) {
+    if (groupId === UNASSIGNED_GROUP) return t("nav.unassigned");
+    return workspaceController.getProjects().find((item) => item.id === groupId)?.name || groupId;
+}
+function updateMoveSessionSubmit() {
+    const dialog = $("move-session-dialog");
+    const submit = $("move-session-submit");
+    if (!dialog || !submit) return;
+    const target = $("move-session-target")?.value || "";
+    submit.disabled = !target || target === dialog.dataset.currentGroup;
+}
+function openMoveSessionDialog(targetSessionId, sessionName = "") {
+    const dialog = $("move-session-dialog");
+    const session = workspaceController.getSessions().find((item) => item.id === targetSessionId);
+    if (!dialog || !session) return;
+    const currentGroup = groupKeyForSession(session);
+    const projects = workspaceController.getProjects().filter((project) => !project.archived_at);
+    const options = projects.map((project) => ({ id: project.id, label: project.name }));
+    options.push({ id: UNASSIGNED_GROUP, label: t("nav.unassigned") });
+    const select = $("move-session-target");
+    select.innerHTML = options.map((option) => `<option value="${escapeHtml(option.id)}">${escapeHtml(option.label)}</option>`).join("");
+    select.value = options.some((option) => option.id === currentGroup) ? currentGroup : (options[0]?.id || "");
+    dialog.dataset.sessionId = targetSessionId;
+    dialog.dataset.currentGroup = currentGroup;
+    $("move-session-summary").textContent = t("session.moveSummary", { name: sessionName || session.name, group: moveSessionGroupLabel(currentGroup) });
+    $("move-session-feedback").textContent = "";
+    updateMoveSessionSubmit();
+    dialog.showModal();
+    select.focus();
+}
+$("move-session-target")?.addEventListener("change", updateMoveSessionSubmit);
+$("cancel-move-session")?.addEventListener("click", () => $("move-session-dialog").close());
+$("move-session-form")?.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const dialog = $("move-session-dialog");
+    const targetSessionId = dialog.dataset.sessionId || "";
+    const targetGroupId = $("move-session-target").value || "";
+    const feedback = $("move-session-feedback");
+    const submit = $("move-session-submit");
+    if (!targetSessionId || !targetGroupId || targetGroupId === dialog.dataset.currentGroup) return;
+    const idleLabel = submit?.textContent || "";
+    if (submit) { submit.disabled = true; submit.textContent = t("session.movePending"); }
+    feedback.textContent = "";
+    try {
+        await workspaceController.moveSession(targetSessionId, targetGroupId);
+        dialog.close();
+        sessionController.render();
+        if (targetSessionId === sessionId) notesView.setSession(sessionId);
+        const message = t("session.moved");
+        setStatus(message, "idle");
+        trace(message, moveSessionGroupLabel(targetGroupId));
+    } catch (error) {
+        feedback.textContent = t("session.moveFailed", { detail: error.message });
+        setStatus(t("session.moveFailed", { detail: error.message }), "error");
+        trace("移动会话失败", error.message);
+    } finally {
+        if (submit) submit.textContent = idleLabel;
+        updateMoveSessionSubmit();
+    }
 });
 // Desktop sidecars can briefly serve a cached template while a fresh script
 // is loaded. Optional profile controls must not prevent every later event
@@ -1596,7 +1818,10 @@ function renderContextHandlerOptions() { const select=$("context-handler"); if(!
 /** Load the selectable context handlers once; the labels follow the locale. */
 async function loadContextHandlers() { try { await settingsController.loadContextCatalog(); } catch(error) { trace("上下文管理器列表加载失败", error.message); } }
 onLocaleChange(() => {
+ refreshShellLabels();
+ navigationPanel?.localeChanged();
   if($("agent-search")) { $("agent-search").placeholder=t("agentNav.search"); $("agent-search").previousElementSibling.textContent=t("agentNav.search"); }
+  sessionController.render();
   renderAgentSelector(currentAgents);
   renderContextHandlerOptions();
   modelPicker?.refresh();
@@ -1613,6 +1838,8 @@ $("context-handler")?.addEventListener("change", () => renderContextHandlerOptio
 $("context-handler-settings")?.addEventListener("change", () => persistSettings().catch(error => trace("上下文设置保存失败", error.message)));
 async function initializeConsole() {
   await initI18n();
+ refreshShellLabels();
+ navigationPanel?.refresh();
   modelPicker?.refresh();
   agentWorkspace?.localeChanged();
   contextReader.localeChanged();

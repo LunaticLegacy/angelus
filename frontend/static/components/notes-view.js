@@ -13,12 +13,12 @@ const formatDate = (value) => { const date = new Date(Number(value || 0) * 1000)
 
 /** Agent/Session/Global note browser. Editing is deliberately handled by a modal. */
 export function createNotesView(root) {
-  if (!root) return { setSession() {}, refresh() {} };
+  if (!root) return { setSession() {}, setScope() {}, refresh() {} };
   let agent="", navAgent="", generation=0, pins=[];
   let sessionId = ""; let scope = "session"; let query = ""; let notes = []; let selected = null; let loading = false;
   const dialog = document.getElementById("notes-edit-dialog");
   const form = document.getElementById("notes-edit-form"); const title = document.getElementById("notes-edit-title-input"); const editor = document.getElementById("notes-edit-content"); const tags = document.getElementById("notes-edit-tags"); const preview = document.querySelector("[data-notes-pane=preview]"); const feedback = document.getElementById("notes-edit-feedback"); const count = document.getElementById("notes-edit-count");
-  root.innerHTML = `<div class="notes-heading"><div><p class="eyebrow">DURABLE NOTES</p><h3>笔记</h3></div><button type="button" class="notes-new" title="新建笔记">＋ 新建</button></div><div class="notes-toolbar"><div class="notes-scope-tabs" role="tablist" aria-label="笔记范围"><button type="button" class="notes-scope-tab active" data-scope="session" role="tab">Session</button><button type="button" class="notes-scope-tab" data-scope="project" role="tab">Project</button><button type="button" class="notes-scope-tab" data-scope="agent" role="tab">Agent</button><button type="button" class="notes-scope-tab" data-scope="global" role="tab">Global</button></div><label class="notes-search-wrap"><span aria-hidden="true">⌕</span><input class="notes-search" type="search" placeholder="搜索标题、内容或标签" aria-label="搜索笔记" /></label></div><div class="notes-list-wrap"><div class="notes-list" role="list"></div></div><p class="notes-error" role="alert" hidden></p>`;
+  root.innerHTML = `<div class="notes-heading"><div><p class="eyebrow">DURABLE NOTES</p><h3>笔记</h3></div><button type="button" class="notes-new" title="新建笔记">＋ 新建</button></div><div class="notes-toolbar"><div class="notes-scope-tabs" role="tablist" aria-label="笔记范围"><button type="button" class="notes-scope-tab active" data-scope="session" role="tab" aria-selected="true">Session</button><button type="button" class="notes-scope-tab" data-scope="project" role="tab" aria-selected="false">Project</button><button type="button" class="notes-scope-tab" data-scope="agent" role="tab" aria-selected="false">Agent</button><button type="button" class="notes-scope-tab" data-scope="global" role="tab" aria-selected="false">Global</button></div><label class="notes-search-wrap"><span aria-hidden="true">⌕</span><input class="notes-search" type="search" placeholder="搜索标题、内容或标签" aria-label="搜索笔记" /></label></div><div class="notes-list-wrap"><div class="notes-list" role="list"></div></div><p class="notes-error" role="alert" hidden></p>`;
   const owner=document.createElement("select");owner.setAttribute("aria-label","笔记所属 Agent");owner.id="notes-current-agent";
   const ownerLabel=document.createElement("label");ownerLabel.className="notes-agent-owner";
   const ownerCaption=document.createElement("span");ownerCaption.textContent="当前 Agent";ownerLabel.append(ownerCaption,owner);
@@ -41,7 +41,8 @@ export function createNotesView(root) {
   const setError = (message = "") => { error.textContent = message; error.hidden = !message; };
   const url = (suffix = "") => `/api/sessions/${encodeURIComponent(sessionId)}/notes${suffix}`;
   const updateCount = () => { count.textContent = `${editor.value.length.toLocaleString()} 字`; };
-  function renderList() {
+  const syncScopeTabs=()=>{root.querySelectorAll(".notes-scope-tab").forEach((tab)=>{const active=tab.dataset.scope===scope;tab.classList.toggle("active",active);tab.setAttribute("aria-selected",String(active));});};
+ function renderList() {
     root.querySelector(".notes-new").disabled=scope==="agent"&&!agent;
     if(scope==="agent"&&!agent){list.textContent="请先选择具体 Agent，再管理私有笔记。";return;}
 
@@ -80,12 +81,13 @@ export function createNotesView(root) {
     catch (err) { feedback.textContent = err.status === 409 ? "笔记已被修改，请刷新后再删除" : `删除失败：${err.message}`; } finally { loading = false; }
   }
   root.querySelector(".notes-new").addEventListener("click", () => openEditor());
-  root.querySelectorAll(".notes-scope-tab").forEach((button) => button.addEventListener("click", () => { if (scope === button.dataset.scope) return; scope = button.dataset.scope; selected = null; root.querySelectorAll(".notes-scope-tab").forEach((tab) => tab.classList.toggle("active", tab === button)); load(); }));
+  root.querySelectorAll(".notes-scope-tab").forEach((button) => button.addEventListener("click", () => setScope(button.dataset.scope)));
+ function setScope(next) { if (!next || next === scope) { syncScopeTabs(); return; } scope = next; selected = null; closeEditor(); syncScopeTabs(); load(); }
   root.querySelector(".notes-search").addEventListener("input", (event) => { query = event.target.value; clearTimeout(root._notesSearchTimer); root._notesSearchTimer = setTimeout(load, 220); });
   form?.addEventListener("submit", save); document.getElementById("close-notes-edit")?.addEventListener("click", closeEditor); document.getElementById("notes-edit-delete")?.addEventListener("click", remove); [title, editor].forEach((field) => field?.addEventListener("input", () => { updateCount(); updatePreview(); }));
   root.ownerDocument.querySelectorAll("[data-notes-tab]").forEach((tab) => tab.addEventListener("click", () => { const mode = tab.dataset.notesTab; root.ownerDocument.querySelectorAll("[data-notes-tab]").forEach((item) => { const active = item === tab; item.classList.toggle("active", active); item.setAttribute("aria-selected", String(active)); }); root.ownerDocument.querySelectorAll("[data-notes-pane]").forEach((pane) => { pane.hidden = pane.dataset.notesPane !== mode; pane.classList.toggle("active", pane.dataset.notesPane === mode); }); if (mode === "preview") updatePreview(); }));
   dialog?.addEventListener("click", (event) => { if (event.target === dialog) closeEditor(); });
   document.addEventListener("angelus:note-index-updated",()=>load());
   async function owners(){if(!sessionId)return;const current=sessionId;try{const result=await jsonRequest(`/api/sessions/${encodeURIComponent(current)}/agents`);if(current!==sessionId)return;owner.innerHTML='<option value="">全部（未指定 Agent）</option>'+(result.agents||[]).filter(row=>row.id&&row.id!=="all").map(row=>`<option value="${escapeHtml(row.id)}">${escapeHtml(row.name||row.id)}</option>`).join("");owner.value=agent;}catch(err){setError(err.message);}}
-  return { setSession(nextSessionId) { generation++;sessionId = nextSessionId || "";agent="";navAgent=""; selected = null;closeEditor(); owners();load(); }, setAgent(next){next=next==="all"?"":next;if(next===navAgent)return;navAgent=next;agent=next;owner.value=agent;selected=null;closeEditor();load();}, refresh() {owners();load();} };
+  return { setSession(nextSessionId) { generation++;sessionId = nextSessionId || "";agent="";navAgent=""; selected = null;closeEditor(); owners();load(); }, setAgent(next){next=next==="all"?"":next;if(next===navAgent)return;navAgent=next;agent=next;owner.value=agent;selected=null;closeEditor();load();}, setScope, refresh() {owners();load();} };
 }

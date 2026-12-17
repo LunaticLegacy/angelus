@@ -9,7 +9,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Angelus · Agent Workbench</title>
     <link rel="icon" type="image/svg+xml" href="/static/angelus-icon.svg?v=2" />
-    <link rel="stylesheet" href="/static/app.css?v=creation-tree-39" />
+    <link rel="stylesheet" href="/static/app.css?v=pp06-1" />
   </head>
   <body>
     <dialog id="notes-edit-dialog" class="session-dialog notes-edit-dialog" aria-labelledby="notes-edit-title">
@@ -25,17 +25,41 @@
     <dialog id="mcp-approval-dialog" class="session-dialog" aria-labelledby="mcp-approval-title">
       <form id="mcp-approval-form" class="session-dialog-form"><input id="mcp-approval-id" type="hidden" /><h2 id="mcp-approval-title">MCP 请求授权</h2><p id="mcp-approval-summary"></p><div id="mcp-approval-fields" class="mcp-approval-fields"></div><label class="toggle-line"><span>允许并在当前会话记住</span><input id="mcp-approval-remember" type="checkbox" /><i></i></label><div class="session-dialog-actions"><button id="reject-mcp-approval" type="button">拒绝</button><button type="submit">仅本次允许</button></div></form>
     </dialog>
-    <dialog id="new-session-dialog" class="session-dialog" aria-labelledby="new-session-title">
-      <form id="new-session-form" class="session-dialog-form">
-        <h2 id="new-session-title">新建会话</h2>
-        <label for="new-session-name">会话名称</label>
-        <input id="new-session-name" name="name" maxlength="80" required autocomplete="off" placeholder="例如：资料检索" />
-        <label for="new-session-path">已有项目目录（可选）</label>
-        <div class="session-path-picker"><input id="new-session-path" name="project_path" placeholder="留空则使用会话专属工作目录" /><button id="choose-session-directory" type="button" title="选择已有项目目录">选择目录</button></div>
-        <p id="new-session-feedback" class="session-dialog-feedback" aria-live="polite"></p>
-        <div class="session-dialog-actions"><button id="cancel-new-session" type="button">取消</button><button type="submit">创建并进入</button></div>
-      </form>
-    </dialog>
+     <dialog id="new-session-dialog" class="session-dialog" aria-labelledby="new-session-title">
+ <form id="new-session-form" class="session-dialog-form">
+ <h2 id="new-session-title">新建会话</h2>
+ <label for="new-session-project" data-i18n="dialog.projectGroup">项目组</label>
+ <select id="new-session-project" name="project_id" aria-label="项目组" data-i18n-aria-label="dialog.projectGroup"></select>
+ <label for="new-session-name">会话名称</label>
+ <input id="new-session-name" name="name" maxlength="80" required autocomplete="off" placeholder="例如：资料检索" />
+ <label for="new-session-path">已有项目目录（可选）</label>
+ <div class="session-path-picker"><input id="new-session-path" name="project_path" placeholder="留空则使用会话专属工作目录" /><button id="choose-session-directory" type="button" title="选择已有项目目录">选择目录</button></div>
+ <p id="new-session-feedback" class="session-dialog-feedback" aria-live="polite"></p>
+ <div class="session-dialog-actions"><button id="cancel-new-session" type="button">取消</button><button type="submit">创建并进入</button></div>
+ </form>
+ </dialog>
+  <dialog id="new-project-dialog" class="session-dialog" aria-labelledby="new-project-title">
+ <form id="new-project-form" class="session-dialog-form">
+ <h2 id="new-project-title" data-i18n="dialog.newProject">新建项目组</h2>
+ <label for="new-project-name" data-i18n="dialog.projectName">项目组名称</label>
+ <input id="new-project-name" name="name" maxlength="200" required autocomplete="off" placeholder="例如：日常研究" data-i18n-placeholder="dialog.projectNamePlaceholder" />
+ <label for="new-project-id" data-i18n="dialog.projectId">项目组 ID（可选）</label>
+ <input id="new-project-id" name="project_id" maxlength="64" autocomplete="off" pattern="[A-Za-z0-9][A-Za-z0-9_-]{0,63}" placeholder="留空自动生成" data-i18n-placeholder="dialog.projectIdPlaceholder" />
+ <p id="new-project-feedback" class="session-dialog-feedback" aria-live="polite"></p>
+ <div class="session-dialog-actions"><button id="cancel-new-project" type="button" data-i18n="dialog.cancel">取消</button><button type="submit" data-i18n="dialog.createProject">创建项目组</button></div>
+ </form>
+ </dialog>
+ <dialog id="move-session-dialog" class="session-dialog" aria-labelledby="move-session-title">
+ <form id="move-session-form" class="session-dialog-form">
+ <h2 id="move-session-title" data-i18n="dialog.moveSessionTitle">移动会话</h2>
+ <p id="move-session-summary" class="session-dialog-summary"></p>
+ <label for="move-session-target" data-i18n="dialog.moveSessionTarget">目标项目组</label>
+ <select id="move-session-target" name="project_id" aria-label="目标项目组" data-i18n-aria-label="dialog.moveSessionTarget"></select>
+ <p class="session-dialog-note" data-i18n="dialog.moveSessionHint">运行中的会话需先停止才能移动。</p>
+ <p id="move-session-feedback" class="session-dialog-feedback" aria-live="polite"></p>
+ <div class="session-dialog-actions"><button id="cancel-move-session" type="button" data-i18n="dialog.cancel">取消</button><button id="move-session-submit" type="submit" data-i18n="dialog.moveSessionSubmit">移动会话</button></div>
+ </form>
+ </dialog>
     <dialog id="new-connector-dialog" class="session-dialog" aria-labelledby="new-connector-title">
       <form id="new-connector-form" class="session-dialog-form">
         <h2 id="new-connector-title">保存连接器</h2>
@@ -136,17 +160,35 @@
       <button id="toggle-sidebar" class="shell-toggle sidebar-toggle" type="button" aria-controls="sidebar" aria-expanded="true" title="收起侧栏" aria-label="收起侧栏"><span aria-hidden="true" data-icon="collapse"></span></button>
       <a class="brand" href="/" aria-label="Angelus 工作台首页"><span class="brand-mark"><img src="/static/angelus-icon.svg?v=2" alt="" /></span><span class="brand-copy"><strong>Angelus</strong><small>AGENT WORKBENCH</small></span></a>
 
-       <section class="side-block workspace-section">
-         <span class="side-block-icon" data-icon="sidebar" aria-hidden="true"></span>
-         <div class="side-heading"><span>Workspaces</span><div class="session-actions"><button id="new-workspace" class="plus-button" type="button" data-icon="plus" title="New task" aria-label="New task"></button></div></div>
-         <label class="session-filter"><span aria-hidden="true" data-icon="search"></span><input id="session-filter" type="search" placeholder="Filter sessions" autocomplete="off" /></label>
-         <div class="workspace-picker"><div class="select-field"><select id="workspace" aria-label="Select session"></select><span data-icon="chevron"></span></div></div>
-         <div class="session-list-heading"><span data-i18n="session.recent">Recent sessions</span></div>
-         <div id="recent-sessions" class="recent-sessions"></div>
-       </section>
+        <section class="side-block workspace-section">
+ <span class="side-block-icon" data-icon="sidebar" aria-hidden="true"></span>
+ <button id="new-workspace" class="new-session-button" type="button" title="新建会话" aria-label="新建会话"><span aria-hidden="true">＋</span><span data-i18n="session.new">新建会话</span></button>
+ <label class="session-filter"><span aria-hidden="true" data-icon="search"></span><input id="session-filter" type="search" placeholder="搜索会话或项目组…" autocomplete="off" data-i18n-placeholder="session.filter" /></label>
+ <div id="pinned-section" class="pinned-section" hidden><div class="side-heading"><span data-i18n="nav.pinned">置顶</span></div><div id="pinned-items" class="pinned-items"></div></div>
+ <div class="side-heading project-heading"><span data-i18n="nav.projects">项目组</span><div class="session-actions"><button id="new-project" class="plus-button" type="button" data-icon="plus" title="新建项目组" aria-label="新建项目组" data-i18n-title="dialog.newProject" data-i18n-aria-label="dialog.newProject"></button></div></div>
+ <div class="workspace-picker"><div class="select-field"><select id="workspace" aria-label="Select session"></select><span data-icon="chevron"></span></div></div>
+ <div id="recent-sessions" class="recent-sessions project-tree" aria-label="项目组与会话"></div>
+ </section>
 
-       <div class="side-footer"><button id="open-external-agent-hub" type="button" data-icon="external" title="打开 External Agent Hub" aria-label="打开 External Agent Hub"></button><button id="open-settings" type="button" data-icon="settings" title="打开设置" onclick="document.getElementById('settings-dialog').showModal()"></button><button id="theme-toggle" type="button" data-icon="moon" title="切换浅色/深色主题"></button></div>
-    </aside>
+       <div class="side-footer"><button id="open-external-agent-hub" type="button" data-icon="external" title="打开 External Agent Hub" aria-label="打开 External Agent Hub"></button><button id="open-settings" type="button" data-icon="settings" title="打开设置" onclick="document.getElementById('settings-dialog').showModal()"></button><button id="theme-toggle" type="button" data-icon="moon" data-theme-toggle title="切换浅色/深色主题"></button></div>
+
+ <nav id="sidebar-rail" class="sidebar-rail" aria-label="收缩导航" data-i18n-aria-label="navRail.label">
+ <div class="sidebar-rail-primary">
+ <button class="rail-button" type="button" data-rail-action="new-session" data-icon="plus" aria-controls="navigation-panel" title="新建会话" aria-label="新建会话" data-i18n-title="session.new" data-i18n-aria-label="session.new"></button>
+ <button class="rail-button" type="button" data-rail-view="pinned" data-icon="star" aria-controls="navigation-panel" aria-expanded="false" title="置顶" aria-label="置顶" data-i18n-title="nav.pinned" data-i18n-aria-label="nav.pinned"></button>
+ <button class="rail-button" type="button" data-rail-view="projects" data-icon="folder" aria-controls="navigation-panel" aria-expanded="false" title="项目组" aria-label="项目组" data-i18n-title="nav.projects" data-i18n-aria-label="nav.projects"></button>
+ <button class="rail-button" type="button" data-rail-view="sessions" data-icon="sessions" aria-controls="navigation-panel" aria-expanded="false" title="会话" aria-label="会话" data-i18n-title="navRail.sessions" data-i18n-aria-label="navRail.sessions"></button>
+ <button class="rail-button" type="button" data-rail-view="agent" data-icon="agents" aria-controls="navigation-panel" aria-expanded="false" title="请先选择会话后查看 Agent" aria-label="请先选择会话后查看 Agent"></button>
+ </div>
+ <div class="sidebar-rail-secondary">
+ <button class="rail-button" type="button" data-rail-action="hub" data-icon="external" title="打开 External Agent Hub" aria-label="打开 External Agent Hub" data-i18n-title="footer.external" data-i18n-aria-label="footer.external"></button>
+ <button class="rail-button" type="button" data-rail-action="settings" data-icon="settings" title="打开设置" aria-label="打开设置" data-i18n-title="footer.settings" data-i18n-aria-label="footer.settings"></button>
+ <button class="rail-button" type="button" data-rail-action="theme" data-icon="moon" data-theme-toggle title="切换浅色/深色主题" aria-label="切换浅色/深色主题"></button>
+ </div>
+ </nav>
+ </aside>
+ <div id="navigation-panel-backdrop" class="navigation-panel-backdrop" hidden></div>
+ <aside id="navigation-panel" class="navigation-panel" role="dialog" aria-modal="false" aria-labelledby="navigation-panel-title" aria-label="导航面板" hidden></aside>
      <main class="main-panel">
       <header class="topbar">
         <div class="title"><p>ACTIVE WORKSPACE</p><h1>与你的 Agent 一起工作</h1></div>
@@ -183,7 +225,7 @@
     <dialog id="connector-unsaved-dialog" class="connector-unsaved-dialog"><h3 data-i18n="connectors.unsavedTitle">有未保存的修改</h3><p data-i18n="connectors.unsavedBody">保存后继续，或放弃本次修改。</p><div><button id="connector-keep-editing" type="button" data-i18n="connectors.keepEditing">继续编辑</button><button id="connector-discard" type="button" data-i18n="connectors.discard">放弃修改</button><button id="connector-save-continue" type="button" data-i18n="connectors.saveContinue">保存并继续</button></div></dialog>
     <dialog id="agent-workspace-dialog" class="agent-workspace-dialog" aria-label="Agent 执行图"></dialog>
     <dialog id="agent-workspace-unsaved" class="connector-unsaved-dialog"></dialog>
-    <script type="module" src="/static/app-loader.js?v=loader-21"></script>
+    <script type="module" src="/static/app-loader.js?v=loader-27"></script>
   </body>
 </html>
 

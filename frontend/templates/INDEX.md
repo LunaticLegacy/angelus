@@ -43,6 +43,16 @@ selection and refresh, counts/usage, kind filters/search, navigation/detail pane
 and a run-configuration disclosure. Shared reader geometry becomes stacked on
 narrow screens. Tab identity remains independent from translated labels.
 
+## Project group and move session shell
+`new-project-dialog`, `new-session-project` and `move-session-dialog` add project-group creation, new-Session ownership selection and moving an idle Session between project groups. The move dialog lists active projects plus the unassigned group, preselects the current group, disables submit for an unchanged target and surfaces conflict failures inline; app.js refreshes canonical workspace state after the PATCH response.
+
+## Collapsed sidebar rail and navigation panel
+`#sidebar-rail` provides the collapsed-state entries for new Session, Pinned,
+Projects, Sessions, Agent, External Agent Hub, Settings and theme; expanded
+sidebar blocks are hidden while collapsed. `#navigation-panel-backdrop` and
+`#navigation-panel` mount beside the rail as temporary overlays that do not
+reflow `main.main-panel`, with a near-full-width narrow-screen sheet.
+
 ## Session Agent navigation
 The Agent selector is mounted inside the active recent-session row by session-list;
 there is no permanent Agent strip in the template. `agent-location` is the compact
