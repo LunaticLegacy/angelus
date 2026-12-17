@@ -163,7 +163,7 @@ class ExecutionService:
         # scheduler starts, so even a very fast root Agent cannot outrun the
         # durable trace subscription.
         binding = _JournalBinding()
-        def journal_hook(event: Any) -> None:
+        def _journal_hook(event: Any) -> None:
             """Journal one swarm event and commit a safe graph generation.
 
             Args:
@@ -181,7 +181,7 @@ class ExecutionService:
                 linear=getattr(getattr(agent,'context_handler',None),'linear',None)
                 if linear is not None and hasattr(linear,'execution_id'):linear.execution_id=attempt.execution_id
             data = event.data if isinstance(event.data, dict) else {"event_data": event.data}
-            data = {**data, "agent": event.agent_name, "message": event.message}
+            data = dict(data)  # Envelope identity/message are stored once by TraceStore.
             usage = data.get("usage") or data.get("round_usage") or {}
             if event.event_type == "agent:stream_delta":
                 attempt.publish_ephemeral(
@@ -193,6 +193,8 @@ class ExecutionService:
             if event.event_type in {"task:dispatched", "task:redispatched", "task:reported", "task:finalized", "task:report_missing", "agent:context_checkpoint"}:
                 from .task_history_service import persist_task_history
                 persist_task_history(session)
+            if event.event_type in {'agent:model_response', 'agent:model_failed', 'agent:internal_response', 'agent:internal_failed', 'agent:retry'}:
+                attempt.flush_trace()
             attempt.journal.append(
                 event.event_type or "swarm_event", data, agent=event.agent_name,
                 message=event.message, usage=usage if isinstance(usage, dict) else {},
@@ -236,6 +238,13 @@ class ExecutionService:
                     run_graph=run_graph,
                     recovery=recovery_descriptor,
                 )
+        def journal_hook(event):
+            from llmfetcher.events import TracePersistenceError
+            try:
+                return _journal_hook(event)
+            except Exception as exc:
+                raise TracePersistenceError('cannot persist execution trace') from exc
+
         def install_hook(attempt: Any) -> None:
             binding.attempt = attempt
             if recovery is not None:

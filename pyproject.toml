@@ -31,6 +31,7 @@ angelus-web = "angelus.cli:main"
 include = ["angelus*", "frontend*"]
 
 [tool.setuptools.package-data]
+"angelus.modules.execution_module" = ["trace_schema.sql"]
 frontend = ["templates/*", "static/*", "static/**/*", "dist/*", "dist/**/*"]
 
 [tool.setuptools.dynamic]

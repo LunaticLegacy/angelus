@@ -1,5 +1,6 @@
 """Regression coverage for Session-swarm execution outcome ownership."""
 from __future__ import annotations
+from trace_fixtures import write_facts
 
 import base64
 import hashlib
@@ -131,10 +132,7 @@ class ExecutionServiceTests(unittest.TestCase):
                     "recovery": {"schema_version": 1, "strategy": "new_attempt"},
                 },
             }), encoding="utf-8")
-            (source_root / "execution.events.ndjson").write_text(
-                json.dumps({"type": "execution_started", "data": {"message": "original request"}}) + "\n",
-                encoding="utf-8",
-            )
+            write_facts(source_root / 'execution.events.ndjson',[{'type':'execution_started','data':{'message':'original request'}}])
             swarm = _FailingSwarm()
             session.swarm = swarm  # type: ignore[assignment]
             session.agents = [object()]  # type: ignore[list-item]

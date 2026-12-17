@@ -1,5 +1,6 @@
 """Calls replay from durable execution journals without reviving runtime attempts."""
 from __future__ import annotations
+from trace_fixtures import dispatch, usage
 
 import hashlib
 import json
@@ -36,25 +37,16 @@ class CallLedgerReplayTests(unittest.TestCase):
         (directory/'execution-manifest.json').write_text(json.dumps({
             'execution_id':identity,'attempt':1,'state':'completed','started_at':started,'finished_at':started+1}))
         journal=ExecutionJournal(directory/'execution.events.ndjson',identity)
-        journal.append('agent:llm_request',{'round':1,'system_prompt':'Be precise',
-            'message':'Find evidence','backend':{'model':'demo-model'},
-            'tools':[{'name':'read_file','description':'Read evidence'}]},agent=agent)
-        journal.append('agent:remote_request',{'round':1,'request':{
-            'round':1,'model':'demo-model','request_id':identity,'message_count':2,
-            'input_characters':40,'estimated_input_tokens':10},
-            'request_content':{'messages':[{'role':'user','content':'Find evidence','characters':13}]}},agent=agent)
-        journal.append('agent:usage',{'round':1,'kind':'primary',
-            'usage':{'input':10,'output':3,'total':13,'cached':4,'reasoning':1}},agent=agent)
-        journal.append('agent:round',{'round':1,'content':'Evidence found','round_usage':{'input':10,'output':3,'total':13}},agent=agent)
-        journal.append('agent:tools_completed',{'round':1,'tool_calls':[
-            {'name':'read_file','arguments':{'path':'notes.md'},'result':'Evidence'}]},agent=agent)
-        journal.append('agent:internal_usage',{'kind':'compaction',
-            'usage':{'input':2,'output':1,'total':3}},agent=agent,message='Summary')
+        ids=dispatch(journal,agent=agent)
+        journal.append('agent:model_response',{**ids,'assistant_content':'Evidence found','usage':{'input':10,'output':3,'total':13,'cached':4,'reasoning':1}},agent=agent)
+        usage(journal,ids,{'input':10,'output':3,'total':13,'cached':4,'reasoning':1},agent)
+        internal=dispatch(journal,'internal',agent=agent,internal=True)
+        usage(journal,internal,{'input':2,'output':1,'total':3},agent,internal=True)
         return journal
 
     def fingerprint(self):
         return {str(path.relative_to(self.state)):hashlib.sha256(path.read_bytes()).hexdigest()
-                for path in self.state.rglob('*') if path.is_file()}
+                for path in self.state.rglob('*') if path.is_file() and not path.name.endswith(('-wal','-shm'))}
 
     def test_restart_replays_identical_records_and_config_without_writes(self):
         journal=self.persisted()
@@ -68,7 +60,9 @@ class CallLedgerReplayTests(unittest.TestCase):
         self.assertEqual(before,after)
         self.assertEqual(2,after['stats']['total'])
         self.assertEqual(16,after['stats']['usage']['total'])
-        self.assertEqual('Be precise',after['request_config']['system_prompt']['text'])
+        self.assertIsNone(after['request_config'])
+        detail=restarted.console_service.trace_call('demo',after['calls'][0]['id'])
+        self.assertEqual('Be precise',detail['request_messages'][0]['text'])
         self.assertEqual('old',after['execution_id'])
         self.assertIsNone(restarted.sessions.get('demo').execution.attempt)
         self.assertEqual(ExecutionState.IDLE,restarted.sessions.get('demo').execution.snapshot().state)
@@ -77,9 +71,11 @@ class CallLedgerReplayTests(unittest.TestCase):
 
     def test_actual_live_attempt_survives_repeat_reads_then_replays_after_restart(self):
         executor=self.session.execution
-        attempt=executor.start(lambda controller:None)
+        def record(attempt):
+            ids=dispatch(attempt.journal,internal=True)
+            usage(attempt.journal,ids,{'input':8,'output':2,'total':10},internal=True)
+        attempt=executor.start(lambda controller:None,before_start=record)
         self.assertTrue(executor.wait(5))
-        attempt.journal.append('agent:internal_usage',{'kind':'compaction','usage':{'input':8,'output':2,'total':10}},agent='coordinator')
         before=self.core.console_service.calls('demo','coordinator').as_wire()
         self.assertEqual(1,before['stats']['total'])
         self.assertEqual(before,self.core.console_service.calls('demo','coordinator').as_wire())
@@ -120,7 +116,8 @@ class CallLedgerReplayTests(unittest.TestCase):
     def test_agent_filter_and_window_stats_remain_intact(self):
         journal=self.persisted()
         self.session.console.add_worker('worker','Inspect sources')
-        journal.append('agent:internal_usage',{'kind':'query','usage':{'total':5}},agent='worker')
+        ids=dispatch(journal,'query',agent='worker',internal=True)
+        usage(journal,ids,{'total':5},agent='worker',internal=True)
         payload=self.core.console_service.calls('demo','coordinator',limit=1)
         self.assertEqual(1,len(payload.calls))
         self.assertTrue(payload.has_more)
@@ -132,7 +129,7 @@ class CallLedgerReplayTests(unittest.TestCase):
     def test_replayed_cache_observes_appended_events(self):
         journal=self.persisted()
         self.assertEqual(2,self.core.console_service.calls('demo','coordinator').stats.total)
-        journal.append('agent:internal_usage',{'kind':'query'},agent='coordinator')
+        dispatch(journal,'query',internal=True)
         self.assertEqual(3,self.core.console_service.calls('demo','coordinator').stats.total)
 
     def test_invalid_and_cross_directory_execution_ids_are_rejected(self):
@@ -145,7 +142,6 @@ class CallLedgerReplayTests(unittest.TestCase):
         (self.execution_root/'linked').symlink_to(outside,target_is_directory=True)
         with self.assertRaises(ConsoleDomainError):
             self.core.console_service.calls('demo','coordinator',execution_id='linked')
-        (self.execution_root/'old'/'execution.events.ndjson').unlink()
         (self.execution_root/'old'/'execution.events.ndjson').symlink_to(outside/'data')
         with self.assertRaises(ConsoleDomainError):
             self.core.console_service.calls('demo','coordinator',execution_id='old')

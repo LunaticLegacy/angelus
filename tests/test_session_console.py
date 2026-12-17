@@ -1,7 +1,9 @@
 """Regression tests for typed Session-console durability and controlled tools."""
 from __future__ import annotations
+from trace_fixtures import write_facts, dispatch, usage
 
 import asyncio
+import threading
 import json
 import os
 import re
@@ -334,8 +336,8 @@ class SessionConsoleTests(unittest.TestCase):
             core = AngelusCore(state_root=root / "state")
             core.session_service.create("demo", "Demo", project)
             session = core.sessions.get("demo")
-            attempt = session.execution.start(lambda _control: None)
-            self.assertTrue(session.execution.wait(1))
+            gate = threading.Event()
+            attempt = session.execution.start(lambda _control: gate.wait(2))
             attempt.journal.append(
                 "agent:control",
                 {"action": "steer", "agent_id": "all", "steer_id": "steer-1",
@@ -348,6 +350,8 @@ class SessionConsoleTests(unittest.TestCase):
                 agent="worker",
             )
 
+            gate.set()
+            self.assertTrue(session.execution.wait(1))
             records = core.console_service.steering("demo")
             self.assertEqual(1, len(records))
             self.assertEqual("Use primary sources.", records[0]["text"])
@@ -485,8 +489,7 @@ class SessionConsoleTests(unittest.TestCase):
                     "data": {"round": 1, "archived_messages": 5},
                 },
             ]
-            (execution / "execution.events.ndjson").write_text(
-                "\n".join(json.dumps(event) for event in events), encoding="utf-8")
+            write_facts(execution / 'execution.events.ndjson', events)
 
             series = core.console_service.usage_series("demo")
 
@@ -527,10 +530,7 @@ class SessionConsoleTests(unittest.TestCase):
                     "finished_at": modified + 1.0,
                     "state": "completed",
                 }), encoding="utf-8")
-                journal = execution_path / "execution.events.ndjson"
-                journal.write_text(
-                    "\n".join(json.dumps(event) for event in events), encoding="utf-8")
-                os.utime(journal, (modified, modified))
+                write_facts(execution_path / 'execution.events.ndjson', events)
 
             seed("exec-old", [
                 {
@@ -603,11 +603,10 @@ class GraphEventStreamTests(unittest.TestCase):
         core = AngelusCore(state_root=root / "state")
         core.session_service.create("demo", "Demo", root / "project")
         session = core.sessions.get("demo")
-        attempt = session.execution.start(lambda _control: None)
+        def record(attempt):
+            attempt.journal.append('agent:failed',{'error':'bad schema'},agent='worker',message='bad schema')
+        attempt=session.execution.start(lambda _control:None,before_start=record)
         self.assertTrue(session.execution.wait(2))
-        attempt.journal.append("execution_started", {"message": "original request"})
-        attempt.journal.append(
-            "agent:failed", {"error": "bad schema"}, agent="worker", message="bad schema")
         return core
 
     def test_graph_events_sse_frames_use_real_newlines(self) -> None:
@@ -624,7 +623,7 @@ class GraphEventStreamTests(unittest.TestCase):
             self.assertEqual(body.count(b"\\n"), 0, "literal backslash-n leaked into the stream")
             self.assertIn(b"\n", body)
             frames = [frame for frame in body.decode("utf-8").split("\n\n") if frame]
-            self.assertEqual(4, len(frames))
+            self.assertEqual(3, len(frames))
             for index, frame in enumerate(frames, start=1):
                 lines = frame.split("\n")
                 self.assertEqual(f"id: {index}", lines[0])
@@ -720,8 +719,10 @@ class JournalProjectionCacheTests(unittest.TestCase):
             self.assertEqual(["steer-1"], [record["id"] for record in first])
             self.assertEqual(["worker"], first[0]["applied_agents"])
 
-            def _forbidden_transcript():
-                raise AssertionError("steering re-read the whole journal instead of the appended tail")
+            original=journal.events
+            def _forbidden_transcript(*,after=0,**options):
+                self.assertGreater(after,0)
+                return original(after=after,**options)
 
             journal.events = _forbidden_transcript  # type: ignore[assignment]
             journal.append(
@@ -735,23 +736,15 @@ class JournalProjectionCacheTests(unittest.TestCase):
             self.assertEqual(["coordinator"], second[1]["applied_agents"])
             self.assertEqual(["steer-2"], [record["id"] for record in service.steering("demo", "coordinator")])
 
-    def test_steering_cache_discards_prefix_when_journal_shrinks(self) -> None:
+    def test_steering_cache_observes_new_execution_identity(self):
         with TemporaryDirectory() as directory:
-            service, journal = self._service(Path(directory))
-            journal.append(
-                "agent:control",
-                {"action": "steer", "agent_id": "all", "steer_id": "old", "target_agents": ["worker"]},
-                message="old",
-            )
-            self.assertEqual(["old"], [record["id"] for record in service.steering("demo")])
-            rewritten = json.dumps({
-                "type": "agent:control",
-                "message": "rotated",
-                "data": {"action": "steer", "agent_id": "all", "steer_id": "new", "target_agents": ["worker"]},
-            }) + "\n"
-            journal.path.write_text(rewritten, encoding="utf-8")
-
-            self.assertEqual(["new"], [record["id"] for record in service.steering("demo")])
+            service,journal=self._service(Path(directory))
+            journal.append('agent:control',{'action':'steer','agent_id':'all','steer_id':'old','target_agents':['worker']},message='old')
+            self.assertEqual(['old'],[record['id'] for record in service.steering('demo')])
+            replacement=ExecutionJournal(Path(directory)/'executions'/'run-2'/'execution.events.ndjson','run-2')
+            replacement.append('agent:control',{'action':'steer','agent_id':'all','steer_id':'new','target_agents':['worker']},message='new')
+            service._session('demo').execution.attempt=_FakeAttempt(replacement)
+            self.assertEqual(['new'],[record['id'] for record in service.steering('demo')])
 
     def test_events_page_streams_from_cursor_with_bounded_lookahead(self) -> None:
         with TemporaryDirectory() as directory:
@@ -760,14 +753,10 @@ class JournalProjectionCacheTests(unittest.TestCase):
                 journal.append("agent:activity", {"index": index}, agent="worker", message=str(index))
             attempt = service._session("demo").execution.attempt
             consumed: list[dict[str, object]] = []
-            original = attempt.journal.events
-
-            def counting_events():
-                for item in original():
-                    consumed.append(item)
-                    yield item
-
-            attempt.journal.events = counting_events  # type: ignore[assignment]
+            original=attempt.journal.store.events
+            def counting_events(*args,**kwargs):
+                values=original(*args,**kwargs);consumed.extend(values);return values
+            attempt.journal.store.events=counting_events
             first = service.events("demo", cursor=0, limit=2)
             self.assertEqual([0, 1], [event["data"]["index"] for event in first["events"]])
             self.assertTrue(first["has_more"])
@@ -951,463 +940,71 @@ class _LedgerCore:
 
 
 class CallLedgerProjectionTests(unittest.TestCase):
-    """The journal-derived call ledger must expose real calls without prompts."""
+    """Normalized lists are light; request/output/tool bodies load on selection."""
+    def _service(self,root):
+        journal=ExecutionJournal(root/'executions'/'run-1'/'execution.events.ndjson','run-1')
+        return ConsoleProjectionService(_LedgerCore(_LedgerSession(_FakeAttempt(journal)))),journal
 
-    def _service(self, root: Path) -> tuple[ConsoleProjectionService, ExecutionJournal]:
-        journal = ExecutionJournal(root / "executions" / "run-1" / "execution.events.ndjson", "run-1")
-        service = ConsoleProjectionService(_LedgerCore(_LedgerSession(_FakeAttempt(journal))))
-        return service, journal
-
-    def _request(self, **overrides: object) -> dict[str, object]:
-        request: dict[str, object] = {
-            "request_id": "req-1", "round": 1, "model": "test-model", "stream": False,
-            "message_count": 3, "message_roles": {"system": 1, "user": 2},
-            "source_ids": ["entity:a", "entity:b"], "input_characters": 400,
-            "estimated_input_tokens": 100, "input_sha256": "sha-1", "tool_count": 2,
-            "tool_schema_hashes": ["h1", "h2"], "temperature": 0.2, "max_tokens": 512,
-        }
-        request.update(overrides)
-        return request
-
-    def test_calls_project_attempts_usage_and_internal_entries(self) -> None:
+    def test_calls_project_attempts_usage_and_internal_entries(self):
         with TemporaryDirectory() as directory:
-            service, journal = self._service(Path(directory))
-            journal.append("agent:remote_request", {"round": 1, "request": self._request()}, agent="coordinator")
-            # A provider attempt re-emits remote_request when a timeout forces a retry.
-            journal.append("agent:remote_request", {"round": 1, "request": self._request()}, agent="coordinator")
-            journal.append("agent:retry", {"round": 1, "retry_index": 0, "attempt": 1}, agent="coordinator")
-            journal.append("agent:usage", {
-                "kind": "primary", "round": 1, "duration_ms": 1500.0,
-                "usage": {"input": 100, "output": 20, "total": 120, "cached": 5, "reasoning": 3},
-            }, agent="coordinator")
-            journal.append("agent:round", {
-                "round": 1, "tool_call_count": 1, "duration_ms": 2000.0, "model_duration_ms": 1500.0,
-                "round_usage": {"input": 1, "output": 1, "total": 2},
-            }, agent="coordinator")
-            journal.append("agent:internal_usage", {
-                "kind": "compaction", "usage": {"input": 10, "output": 5, "total": 15},
-            }, agent="coordinator", message="summary request")
-            journal.append("agent:remote_request",
-                           {"round": 1, "request": self._request(request_id="req-worker")}, agent="worker")
+            service,journal=self._service(Path(directory));ids=dispatch(journal)
+            journal.append('agent:model_response',{**ids,'assistant_content':'answer','usage':{'input':100,'output':20,'total':120}},agent='coordinator')
+            usage(journal,ids,{'input':100,'output':20,'total':120})
+            internal=dispatch(journal,'internal',internal=True);usage(journal,internal,{'input':10,'output':5,'total':15},internal=True)
+            worker=dispatch(journal,'worker',agent='worker')
+            payload=service.calls('demo','coordinator').as_wire()
+            self.assertEqual(2,payload['stats']['total']);self.assertEqual(135,payload['stats']['usage']['total'])
+            self.assertEqual(['primary','internal'],[c['kind'] for c in payload['calls']])
+            self.assertEqual(1,service.calls('demo','worker').stats.total)
+            self.assertFalse(any(c['agent']=='worker' for c in payload['calls']))
+            self.assertNotIn('sequence',payload['calls'][0])
 
-            payload = service.calls("demo", "coordinator").as_wire()
-            self.assertEqual("coordinator", payload["agent"])
-            self.assertEqual(["coordinator:primary:1", "coordinator:internal:0"],
-                             [record["id"] for record in payload["calls"]])
-            self.assertFalse(payload["has_more"])
-            primary, internal = payload["calls"]
-            self.assertEqual("primary", primary["kind"])
-            self.assertEqual(2, primary["attempts"])
-            self.assertEqual(1, primary["retries"])
-            self.assertEqual("test-model", primary["model"])
-            self.assertEqual(3, primary["message_count"])
-            self.assertEqual({"system": 1, "user": 2}, primary["message_roles"])
-            self.assertEqual(["entity:a", "entity:b"], primary["source_ids"])
-            self.assertEqual(400, primary["input_characters"])
-            self.assertEqual(100, primary["estimated_input_tokens"])
-            self.assertEqual("sha-1", primary["input_sha256"])
-            self.assertEqual(1, primary["tool_call_count"])
-            self.assertEqual(2000.0, primary["round_duration_ms"])
-            self.assertEqual(1500.0, primary["model_duration_ms"])
-            # agent:usage is canonical; agent:round only supplies a fallback.
-            self.assertEqual({"input": 100, "output": 20, "total": 120, "cached": 5, "reasoning": 3},
-                             primary["usage"])
-            self.assertEqual("internal", internal["kind"])
-            self.assertEqual("compaction", internal["internal_kind"])
-            self.assertNotIn("sequence", internal)
-            self.assertEqual(
-                {"total": 2, "primary": 1, "internal": 1, "retries": 1, "input_tokens": 100,
-                 "usage": {"input": 110, "output": 25, "total": 135, "cached": 5, "reasoning": 3}},
-                payload["stats"],
-            )
-            # A different Agent's real calls never leak into this ledger.
-            worker = service.calls("demo", "worker").as_wire()
-            self.assertEqual(["worker:primary:1"], [record["id"] for record in worker["calls"]])
-            self.assertFalse(any(record.get("agent") == "worker" for record in payload["calls"]))
-            # The ledger projects sizing and provenance, never prompt text.
-            self.assertNotIn("messages", primary)
-            self.assertNotIn("prompt", primary)
-
-    def test_calls_window_bounds_and_reports_more(self) -> None:
+    def test_list_does_not_read_request_or_output_bodies(self):
         with TemporaryDirectory() as directory:
-            service, journal = self._service(Path(directory))
-            for round_idx in range(1, 6):
-                journal.append("agent:remote_request",
-                               {"round": round_idx, "request": self._request(round=round_idx)}, agent="coordinator")
-            page = service.calls("demo", "coordinator", limit=2).as_wire()
-            self.assertEqual(["coordinator:primary:4", "coordinator:primary:5"],
-                             [record["id"] for record in page["calls"]])
-            self.assertTrue(page["has_more"])
-            self.assertEqual(5, page["stats"]["total"])
-            # limit below one is clamped to a single safe window row.
-            self.assertEqual(1, len(service.calls("demo", "coordinator", limit=0).as_wire()["calls"]))
-            full = service.calls("demo", "coordinator", limit=10).as_wire()
-            self.assertFalse(full["has_more"])
-            self.assertEqual(5, len(full["calls"]))
+            service,journal=self._service(Path(directory));ids=dispatch(journal)
+            original=journal.store.get
+            def read(db,identity):
+                row=db.execute('SELECT media_type FROM content_blocks WHERE content_id=?',(identity,)).fetchone() if identity else None
+                if row and row[0].startswith('text/'):raise AssertionError('list read output')
+                return original(db,identity)
+            journal.append('agent:model_response',{**ids,'assistant_content':'x'*300000},agent='coordinator')
+            with patch.object(journal.store,'get',side_effect=read):
+                record=service.calls('demo','coordinator').calls[0]
+            self.assertIsNone(record.assistant_content);self.assertEqual([],record.request_messages)
 
-    def test_calls_cache_reads_only_appended_journal_bytes(self) -> None:
+    def test_window_stats_and_clamping(self):
         with TemporaryDirectory() as directory:
-            service, journal = self._service(Path(directory))
-            journal.append("agent:remote_request", {"round": 1, "request": self._request()}, agent="coordinator")
-            self.assertEqual(["coordinator:primary:1"],
-                             [record["id"] for record in service.calls("demo", "coordinator").as_wire()["calls"]])
+            service,journal=self._service(Path(directory))
+            for index in range(1,6):dispatch(journal,str(index),round=index)
+            payload=service.calls('demo','coordinator',2)
+            self.assertEqual([4,5],[r.round for r in payload.calls]);self.assertEqual(5,payload.stats.total);self.assertTrue(payload.has_more)
+            self.assertEqual(1,len(service.calls('demo','coordinator',0).calls))
 
-            def _forbidden_transcript():
-                raise AssertionError("calls re-read the whole journal instead of the appended tail")
-
-            journal.events = _forbidden_transcript  # type: ignore[assignment]
-            journal.append("agent:remote_request",
-                           {"round": 2, "request": self._request(round=2)}, agent="coordinator")
-            self.assertEqual(["coordinator:primary:1", "coordinator:primary:2"],
-                             [record["id"] for record in service.calls("demo", "coordinator").as_wire()["calls"]])
-
-    def test_calls_cache_discards_prefix_when_journal_shrinks(self) -> None:
+    def test_calls_use_entities_without_replaying_journal(self):
         with TemporaryDirectory() as directory:
-            service, journal = self._service(Path(directory))
-            journal.append("agent:remote_request", {"round": 1, "request": self._request()}, agent="coordinator")
-            self.assertEqual(["coordinator:primary:1"],
-                             [record["id"] for record in service.calls("demo", "coordinator").as_wire()["calls"]])
-            rewritten = json.dumps({
-                "type": "agent:remote_request", "agent": "coordinator", "timestamp": 1.0, "message": "",
-                "data": {"round": 7, "request": self._request(request_id="req-rotated")},
-            }) + "\n"
-            journal.path.write_text(rewritten, encoding="utf-8")
-            self.assertEqual(["coordinator:primary:7"],
-                             [record["id"] for record in service.calls("demo", "coordinator").as_wire()["calls"]])
+            service,journal=self._service(Path(directory));dispatch(journal)
+            with patch.object(journal,'events',side_effect=AssertionError('full replay')):
+                self.assertEqual(1,service.calls('demo','coordinator').stats.total)
+                dispatch(journal,'2',round=2)
+                self.assertEqual(2,service.calls('demo','coordinator').stats.total)
 
-    def test_calls_copies_isolate_cached_records_from_caller_mutation(self) -> None:
+    def test_caller_mutation_does_not_change_persisted_calls(self):
         with TemporaryDirectory() as directory:
-            service, journal = self._service(Path(directory))
-            journal.append("agent:remote_request", {"round": 1, "request": self._request()}, agent="coordinator")
-            journal.append("agent:usage", {
-                "kind": "primary", "round": 1, "duration_ms": 10.0,
-                "usage": {"input": 1, "output": 2, "total": 3},
-            }, agent="coordinator")
-            first = service.calls("demo", "coordinator").as_wire()
-            first["calls"][0]["usage"]["total"] = 999
-            first["calls"][0]["source_ids"].append("mutated")
-            second = service.calls("demo", "coordinator").as_wire()
-            self.assertEqual(3, second["calls"][0]["usage"]["total"])
-            self.assertEqual(["entity:a", "entity:b"], second["calls"][0]["source_ids"])
-            self.assertEqual(3, second["stats"]["usage"]["total"])
+            service,journal=self._service(Path(directory));ids=dispatch(journal);usage(journal,ids,{'total':3})
+            first=service.calls('demo','coordinator').as_wire();first['calls'][0]['usage']['total']=999
+            self.assertEqual(3,service.calls('demo','coordinator').stats.usage.total)
 
-    def test_calls_ignore_legacy_prompt_and_tool_bodies(self) -> None:
-        """The ledger projects index keys only, even from a legacy full body."""
+    def test_detail_and_complete_request_are_not_truncated(self):
         with TemporaryDirectory() as directory:
-            service, journal = self._service(Path(directory))
-            journal.append("agent:remote_request", {
-                "round": 1,
-                "request": {
-                    "request_id": "req-legacy", "round": 1, "model": "legacy-model",
-                    "stream": False, "temperature": 0.0, "max_tokens": 128,
-                    "messages": [{"role": "user", "content": "SECRET PROMPT"}],
-                    "tools": [{"name": "danger", "description": "SECRET TOOL SCHEMA"}],
-                    "base_url": "https://secret.example/v1",
-                },
-            }, agent="coordinator")
-
-            payload = service.calls("demo", "coordinator").as_wire()
-            record = payload["calls"][0]
-            self.assertEqual("legacy-model", record["model"])
-            for leaked in ("messages", "tools", "prompt", "content", "description", "base_url"):
-                self.assertNotIn(leaked, record)
-            serialized = json.dumps(payload, ensure_ascii=False, default=str)
-            self.assertNotIn("SECRET PROMPT", serialized)
-            self.assertNotIn("SECRET TOOL SCHEMA", serialized)
-            self.assertNotIn("secret.example", serialized)
-
-    def test_ledger_projects_per_round_content_from_new_events(self) -> None:
-        """New-format events, and only those, supply per-round input/output."""
-        with TemporaryDirectory() as directory:
-            service, journal = self._service(Path(directory))
-            journal.append("agent:llm_request", {
-                "round": 1,
-                "message": "SECRET USER MESSAGE",
-                "msg": "first user message",
-                "system_prompt": "you are precise",
-                "temperature": 0.4,
-                "max_tokens": 4096,
-                "backend": {"name": "test", "provider": "openai", "model": "test-model"},
-                "tools": [{"name": "plan_read", "description": "reads the plan"}],
-            }, agent="coordinator")
-            journal.append("agent:tools_completed", {
-                "round": 1, "duration_ms": 12,
-                "tool_calls": [{
-                    "call_id": "call-1", "name": "plan_read",
-                    "ok": True, "result": "SECRET TOOL RESULT", "duration_ms": 12,
-                }],
-            }, agent="coordinator")
-            journal.append("agent:round", {
-                "round": 1, "tool_call_count": 1,
-                "tool_calls": [{"name": "plan_read", "args": {"token": "sk-secret"}}],
-                "duration_ms": 2000.0, "model_duration_ms": 1500.0,
-                "round_usage": {"input": 1, "output": 1, "total": 2},
-                "assistant_content": "final answer",
-                "reasoning_content": "because plan",
-            }, agent="coordinator")
-
-            payload = service.calls("demo", "coordinator").as_wire()
-            primary = payload["calls"][0]
-            self.assertEqual("first user message", primary["input_message"]["text"])
-            self.assertEqual("final answer", primary["assistant_content"]["text"])
-            self.assertEqual("because plan", primary["reasoning_content"]["text"])
-            self.assertEqual([{"name": "plan_read", "args": {"text": '{"token": "sk-secret"}',
-                              "characters": 22, "truncated": False}}],
-                             primary["tool_calls"])
-            self.assertEqual("SECRET TOOL RESULT", primary["tool_results"][0]["result"]["text"])
-            self.assertEqual("plan_read", primary["tool_results"][0]["name"])
-            # The run-invariant request config is stored once per Agent.
-            config = payload["request_config"]
-            self.assertEqual("you are precise", config["system_prompt"]["text"])
-            self.assertEqual("first user message", config["message"]["text"])
-            self.assertEqual(0.4, config["temperature"])
-            self.assertEqual(4096, config["max_tokens"])
-            self.assertEqual("test-model", config["backend"]["model"])
-            self.assertEqual("reads the plan", config["tools"][0]["description"]["text"])
-
-    def test_ledger_preview_is_capped_at_2000_characters(self) -> None:
-        """One oversized value is truncated but reports its true size."""
-        long_text = "x" * 2500
-        with TemporaryDirectory() as directory:
-            service, journal = self._service(Path(directory))
-            journal.append("agent:llm_request", {
-                "round": 1, "msg": long_text, "system_prompt": long_text,
-                "message": long_text, "temperature": 0.0, "max_tokens": 1,
-                "backend": {}, "tools": [],
-            }, agent="coordinator")
-            journal.append("agent:round", {
-                "round": 1, "tool_call_count": 0, "duration_ms": 1.0,
-                "assistant_content": long_text,
-            }, agent="coordinator")
-
-            payload = service.calls("demo", "coordinator").as_wire()
-            primary = payload["calls"][0]
-            self.assertEqual(2000, len(primary["input_message"]["text"]))
-            self.assertEqual(2500, primary["input_message"]["characters"])
-            self.assertTrue(primary["input_message"]["truncated"])
-            self.assertEqual(2000, len(primary["assistant_content"]["text"]))
-            self.assertEqual(2500, primary["assistant_content"]["characters"])
-            self.assertTrue(primary["assistant_content"]["truncated"])
-            self.assertEqual(2000, len(payload["request_config"]["system_prompt"]["text"]))
-            self.assertEqual(2500, payload["request_config"]["system_prompt"]["characters"])
-
-    def test_ledger_copies_isolate_new_content_from_caller_mutation(self) -> None:
-        """Mutating a returned per-round content row cannot poison the cache."""
-        with TemporaryDirectory() as directory:
-            service, journal = self._service(Path(directory))
-            journal.append("agent:llm_request", {
-                "round": 1, "msg": "original input", "system_prompt": "original system",
-                "message": "original message", "temperature": 0.0, "max_tokens": 1,
-                "backend": {"model": "test-model"}, "tools": [],
-            }, agent="coordinator")
-            journal.append("agent:round", {
-                "round": 1, "tool_call_count": 1,
-                "tool_calls": [{"name": "plan_read", "args": {"token": "sk-secret"}}],
-                "duration_ms": 1.0, "assistant_content": "original answer",
-            }, agent="coordinator")
-
-            first = service.calls("demo", "coordinator").as_wire()
-            first["calls"][0]["input_message"]["text"] = "mutated"
-            first["calls"][0]["tool_calls"][0]["args"]["text"] = "mutated"
-            first["request_config"]["system_prompt"]["text"] = "mutated"
-            second = service.calls("demo", "coordinator").as_wire()
-            self.assertEqual("original input", second["calls"][0]["input_message"]["text"])
-            self.assertEqual('{"token": "sk-secret"}',
-                             second["calls"][0]["tool_calls"][0]["args"]["text"])
-            self.assertEqual("original system", second["request_config"]["system_prompt"]["text"])
-
-    def test_legacy_remote_request_yields_no_ledger_content(self) -> None:
-        """A legacy request body supplies index keys only, never content."""
-        with TemporaryDirectory() as directory:
-            service, journal = self._service(Path(directory))
-            journal.append("agent:remote_request", {
-                "round": 1,
-                "request": {
-                    "request_id": "req-legacy", "round": 1, "model": "legacy-model",
-                    "stream": False, "temperature": 0.0, "max_tokens": 128,
-                    "messages": [{"role": "user", "content": "SECRET PROMPT"}],
-                    "tools": [{"name": "danger", "description": "SECRET TOOL SCHEMA"}],
-                    "base_url": "https://secret.example/v1",
-                },
-            }, agent="coordinator")
-
-            payload = service.calls("demo", "coordinator").as_wire()
-            primary = payload["calls"][0]
-            self.assertIsNone(payload["request_config"])
-            for empty in ("input_message", "assistant_content", "reasoning_content"):
-                self.assertIsNone(primary[empty])
-            self.assertEqual([], primary["tool_calls"])
-            self.assertEqual([], primary["tool_results"])
-            serialized = json.dumps(payload, ensure_ascii=False, default=str)
-            for secret in ("SECRET PROMPT", "SECRET TOOL SCHEMA", "secret.example"):
-                self.assertNotIn(secret, serialized)
-
-
-    def test_ledger_projects_request_messages_from_new_events(self) -> None:
-        """The new ``request_content`` sibling, and only it, supplies the input."""
-        with TemporaryDirectory() as directory:
-            service, journal = self._service(Path(directory))
-            journal.append("agent:remote_request", {
-                "round": 1,
-                "request": {"request_id": "req-1", "round": 1, "model": "test-model",
-                            "stream": False, "message_count": 3, "temperature": 0.2,
-                            "max_tokens": 512},
-                "request_content": {
-                    "round": 1, "model": "test-model", "omitted_messages": 2,
-                    "messages": [
-                        {"role": "system", "content": "you are precise",
-                         "characters": 15, "truncated": False},
-                        {"role": "user", "content": "hello there",
-                         "characters": 11, "truncated": False},
-                    ],
-                },
-            }, agent="coordinator")
-
-            payload = service.calls("demo", "coordinator").as_wire()
-            primary = payload["calls"][0]
-            self.assertEqual("test-model", primary["model"])
-            self.assertEqual(2, primary["request_omitted_messages"])
-            self.assertEqual(
-                [{"role": "system", "text": "you are precise", "characters": 15,
-                  "truncated": False},
-                 {"role": "user", "text": "hello there", "characters": 11,
-                  "truncated": False}],
-                primary["request_messages"],
-            )
-            # The projection field is request_messages, never the leak-prone
-            # bare ``messages`` key the ledger guards against.
-            self.assertNotIn("messages", primary)
-
-    def test_ledger_request_messages_are_capped_at_2000_characters(self) -> None:
-        """One oversized projected request message reports its true size."""
-        long_text = "y" * 2500
-        with TemporaryDirectory() as directory:
-            service, journal = self._service(Path(directory))
-            journal.append("agent:remote_request", {
-                "round": 1,
-                "request": self._request(),
-                "request_content": {
-                    "round": 1, "model": "test-model", "omitted_messages": 0,
-                    "messages": [{"role": "user", "content": long_text,
-                                  "characters": 2500, "truncated": True}],
-                },
-            }, agent="coordinator")
-
-            primary = service.calls("demo", "coordinator").as_wire()["calls"][0]
-            self.assertEqual(2000, len(primary["request_messages"][0]["text"]))
-            self.assertEqual(2500, primary["request_messages"][0]["characters"])
-            self.assertTrue(primary["request_messages"][0]["truncated"])
-
-    def test_legacy_remote_request_yields_no_request_messages(self) -> None:
-        """A legacy body never populates the new per-round request_messages."""
-        with TemporaryDirectory() as directory:
-            service, journal = self._service(Path(directory))
-            journal.append("agent:remote_request", {
-                "round": 1,
-                "request": {
-                    "request_id": "req-legacy", "round": 1, "model": "legacy-model",
-                    "stream": False, "temperature": 0.0, "max_tokens": 128,
-                    "messages": [{"role": "user", "content": "SECRET PROMPT"}],
-                },
-            }, agent="coordinator")
-
-            primary = service.calls("demo", "coordinator").as_wire()["calls"][0]
-            self.assertEqual([], primary["request_messages"])
-            self.assertEqual(0, primary["request_omitted_messages"])
-            serialized = json.dumps(primary, ensure_ascii=False, default=str)
-            self.assertNotIn("SECRET PROMPT", serialized)
-
-    def test_request_messages_copies_isolate_from_caller_mutation(self) -> None:
-        """Mutating a returned request_messages row cannot poison the cache."""
-        with TemporaryDirectory() as directory:
-            service, journal = self._service(Path(directory))
-            journal.append("agent:remote_request", {
-                "round": 1,
-                "request": self._request(),
-                "request_content": {
-                    "round": 1, "model": "test-model", "omitted_messages": 0,
-                    "messages": [{"role": "user", "content": "original",
-                                  "characters": 8, "truncated": False}],
-                },
-            }, agent="coordinator")
-            first = service.calls("demo", "coordinator").as_wire()
-            first["calls"][0]["request_messages"][0]["text"] = "mutated"
-            first["calls"][0]["request_omitted_messages"] = 99
-            second = service.calls("demo", "coordinator").as_wire()
-            self.assertEqual("original", second["calls"][0]["request_messages"][0]["text"])
-            self.assertEqual(0, second["calls"][0]["request_omitted_messages"])
-
-
-    def test_calls_returns_typed_records_for_read_only_access(self) -> None:
-        """``calls`` yields typed dataclasses; callers only read their fields."""
-        with TemporaryDirectory() as directory:
-            service, journal = self._service(Path(directory))
-            journal.append("agent:llm_request", {
-                "round": 1, "msg": "hello", "system_prompt": "sys",
-                "temperature": 0.2, "max_tokens": 512,
-                "backend": {"name": "test", "provider": "openai", "model": "test-model"},
-                "tools": [{"name": "plan_read", "description": "reads the plan"}],
-            }, agent="coordinator")
-            journal.append("agent:remote_request", {
-                "round": 1, "request": self._request(),
-                "request_content": {
-                    "round": 1, "model": "test-model", "omitted_messages": 1,
-                    "messages": [{"role": "user", "content": "hello",
-                                  "characters": 5, "truncated": False}],
-                },
-            }, agent="coordinator")
-            journal.append("agent:usage", {
-                "kind": "primary", "round": 1, "duration_ms": 10.0,
-                "usage": {"input": 1, "output": 2, "total": 3},
-            }, agent="coordinator")
-            journal.append("agent:internal_usage", {
-                "kind": "compaction", "usage": {"input": 4, "output": 5, "total": 9},
-            }, agent="coordinator", message="summary")
-
-            payload = service.calls("demo", "coordinator")
-            self.assertIsInstance(payload, CallsPayload)
-            self.assertEqual("coordinator", payload.agent)
-            self.assertIsInstance(payload.stats, CallsStats)
-            self.assertEqual(2, payload.stats.total)
-            self.assertIsInstance(payload.stats.usage, CallUsage)
-            self.assertEqual(5, payload.stats.usage.input)  # 1 + 4
-            self.assertIsInstance(payload.request_config, RequestConfig)
-            self.assertIsInstance(payload.request_config.backend, BackendInfo)
-            self.assertIsInstance(payload.request_config.system_prompt, ContentPreview)
-            self.assertEqual("test-model", payload.request_config.backend.model)
-            self.assertEqual("sys", payload.request_config.system_prompt.text)
-            self.assertEqual("plan_read", payload.request_config.tools[0].name)
-
-            primary, internal = payload.calls
-            self.assertIsInstance(primary, PrimaryCall)
-            self.assertIsInstance(internal, InternalCall)
-            # Typed fields carry native Python values, not dict lookups.
-            self.assertEqual(1, primary.round)
-            self.assertEqual("test-model", primary.model)
-            self.assertEqual(["entity:a", "entity:b"], primary.source_ids)
-            self.assertEqual("coordinator:primary:1", primary.id)
-            self.assertIsInstance(primary.sequence, int)
-            self.assertIsInstance(primary.request_messages, list)
-            self.assertIsInstance(primary.request_messages[0], RequestMessage)
-            self.assertEqual("hello", primary.request_messages[0].text)
-            self.assertEqual(1, primary.request_omitted_messages)
-            self.assertIsInstance(primary.usage, CallUsage)
-            self.assertEqual(3, primary.usage.total)
-            self.assertEqual("compaction", internal.internal_kind)
-            self.assertIsNotNone(internal.usage)
-            self.assertEqual(9, internal.usage.total)
-
-            # ``as_wire`` restores the exact JSON contract: plain JSON values,
-            # no leaked dataclasses, and the internal ``sequence`` stripped.
-            wire = payload.as_wire()
-            self.assertIsInstance(wire, dict)
-            self.assertEqual(["coordinator:primary:1", "coordinator:internal:0"],
-                             [row["id"] for row in wire["calls"]])
-            for row in wire["calls"]:
-                self.assertNotIn("sequence", row)
-            json.dumps(wire, ensure_ascii=False, default=str)
-            self.assertEqual("sys", wire["request_config"]["system_prompt"]["text"])
-
+            service,journal=self._service(Path(directory))
+            request={'model':'m','messages':[{'role':'user','content':'x'*250000}],'tools':[]}
+            ids=dispatch(journal,request=request)
+            full=journal.store.request(ids['trace_attempt_id'])
+            self.assertEqual(request,full['request']);self.assertEqual('complete',full['completeness'])
+            from angelus.modules.console_module.projection_service.trace_calls import call_detail
+            detail=call_detail(service,journal.store,ids['trace_call_id'])
+            self.assertTrue(detail['request_messages'][0]['truncated'])
+            self.assertEqual(250000,detail['request_messages'][0]['characters'])
 
 
 @unittest.skip("legacy static frontend retired; React/Tauri frontend is canonical")

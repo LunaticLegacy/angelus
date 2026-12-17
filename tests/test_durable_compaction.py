@@ -215,6 +215,8 @@ class DurableCompactionTests(unittest.TestCase):
         generation=handler._durable.head().checkpoint_generation
         self.assertEqual('started',core.console_service.compaction_record('demo','coordinator',identity)['status'])
         directory=session_root/'executions/dead-execution';directory.mkdir(parents=True)
+        from angelus.modules.execution_module.journal import ExecutionJournal
+        ExecutionJournal(directory/'execution.events.ndjson','dead-execution').append('execution_started',{})
         (directory/'execution-manifest.json').write_text(json.dumps({'execution_id':'dead-execution','state':'running','started_at':1}))
         restarted=AngelusCore(state_root=core.state_root)
         detail=restarted.console_service.compaction_record('demo','coordinator',identity)

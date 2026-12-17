@@ -139,7 +139,7 @@ def _call(fn):
         JSON-safe service result.
     """
     try: return fn()
-    except KeyError as exc: raise HTTPException(404, "Unknown execution" if exc.args == ("unknown execution",) else "Unknown compaction" if exc.args == ("unknown compaction",) else "Unknown session") from exc
+    except KeyError as exc: raise HTTPException(404, "Unknown trace record" if exc.args and str(exc.args[0]).startswith("unknown trace") else "Unknown execution" if exc.args == ("unknown execution",) else "Unknown compaction" if exc.args == ("unknown compaction",) else "Unknown session") from exc
     except ConsoleDomainError as exc: raise HTTPException(409, str(exc)) from exc
     except (ValueError, RuntimeError) as exc: raise HTTPException(422, str(exc)) from exc
 
@@ -349,7 +349,7 @@ def events_stream(session_id: str, request: Request, cursor: int = 0, ephemeral_
                 page = _service(request).events(session_id, next_cursor, 500)
                 records = page["events"]
                 for event in records:
-                    next_cursor += 1
+                    next_cursor = int(event.get("seq",next_cursor+1))
                     yield f"id: {next_cursor}\ndata: {json.dumps(event, ensure_ascii=False)}\n\n"
                 core = get_core(request)
                 status = core.execution_service.status(session_id)
@@ -541,3 +541,19 @@ def compaction_history(session_id: str, agent: str, request: Request, before: in
 @router.get('/agents/{agent}/context/compactions/{compaction_id}')
 def compaction_record(session_id: str, agent: str, compaction_id: str, request: Request):
     return _call(lambda: _service(request).compaction_record(session_id,agent,compaction_id))
+
+@router.get('/trace/calls/{call_id}')
+def trace_call(session_id: str, call_id: str, request: Request):
+    return _call(lambda:_service(request).trace_call(session_id,call_id))
+
+@router.get('/trace/requests/{attempt_id}')
+def trace_request(session_id: str, attempt_id: str, request: Request):
+    return _call(lambda:_service(request).trace_request(session_id,attempt_id))
+
+@router.get('/trace/streams')
+def trace_streams(session_id: str, request: Request, execution_id: str | None = None):
+    return _call(lambda:_service(request).trace_streams(session_id,execution_id))
+
+@router.get('/trace/streams/{stream_id}')
+def trace_stream(session_id: str, stream_id: str, request: Request, after_byte: int = 0, max_bytes: int = 65536):
+    return _call(lambda:_service(request).trace_stream(session_id,stream_id,after_byte,max_bytes))

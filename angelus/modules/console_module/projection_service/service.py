@@ -35,6 +35,7 @@ from llmfetcher.llm_types import (
 from ..console_state import ConsoleDomainError
 from ...execution_module import ExecutionJournal, ExecutionState
 from ...execution_module.journal_tail import read_journal_before
+from ...execution_module.trace_store import TraceStore
 from ...run_graph_module import RunGraphProjector
 from .types import (
     CONTEXT_BLOCK_LABELS,
@@ -291,26 +292,22 @@ class ConsoleProjectionService:
         scopes: dict[str, UsageScope] = {}
         journal_mtimes: dict[str, float] = {}
         found = False
+        seen_usage_attempts=set()
         executions = root / "executions"
-        for journal_path in executions.glob("*/execution.events.ndjson"):
-            try:
-                lines = journal_path.read_text(encoding="utf-8").splitlines()
-                modified = journal_path.stat().st_mtime
-            except OSError:
-                continue
-            execution = journal_path.parent.name
-            scope = scopes.setdefault(
-                execution, UsageScope(all=CallUsage(), primary=CallUsage())
-            )
-            journal_mtimes[execution] = modified
-            for line in lines:
-                try:
-                    event = json.loads(line)
-                except (TypeError, ValueError):
-                    continue
+        store = TraceStore(root)
+        for directory in executions.glob('*'):
+            if not directory.is_dir(): continue
+            execution = directory.name
+            scope = scopes.setdefault(execution, UsageScope(all=CallUsage(), primary=CallUsage()))
+            journal_mtimes[execution] = self._execution_manifest(directory / 'execution-manifest.json').get('started_at') or 0
+            journal = ExecutionJournal(directory / 'execution.events.ndjson', execution, store=store)
+            for event in journal.events(hydrate=False):
                 if not isinstance(event, dict) or event.get("type") not in {"agent:usage", "agent:internal_usage"}:
                     continue
                 data = event.get("data") if isinstance(event.get("data"), dict) else {}
+                trace_attempt=data.get('attempt_id')
+                if trace_attempt and trace_attempt in seen_usage_attempts:continue
+                if trace_attempt:seen_usage_attempts.add(trace_attempt)
                 value = data.get("usage") if isinstance(data, dict) else None
                 value = value if value is not None else event.get("usage")
                 if not self._add_call_usage(lifetime.all, value):
@@ -361,14 +358,12 @@ class ConsoleProjectionService:
         timeline; the aggregate ``usage`` projection keeps its own fallback.
         """
         root = self._core.workspaces.get(session_id).state_path
-        points: dict[tuple[str, str, int, str], dict[str, object]] = {}
+        points: dict[tuple, dict[str, object]] = {}
+        seen_usage_attempts=set()
         attempts: list[dict[str, object]] = []
         compactions: dict[tuple[str, int], dict[str, object]] = {}
 
         for execution_dir in sorted((root / "executions").glob("*")):
-            journal_path = execution_dir / "execution.events.ndjson"
-            if not journal_path.is_file():
-                continue
             manifest = self._execution_manifest(execution_dir / "execution-manifest.json")
             execution_id = str(manifest.get("execution_id") or execution_dir.name)
             attempt = manifest.get("attempt")
@@ -379,20 +374,16 @@ class ConsoleProjectionService:
                 "finished_at": manifest.get("finished_at"),
                 "state": manifest.get("state"),
             })
-            try:
-                lines = journal_path.read_text(encoding="utf-8").splitlines()
-            except OSError:
-                continue
-            for line in lines:
-                try:
-                    event = json.loads(line)
-                except (TypeError, ValueError):
-                    continue
+            journal = ExecutionJournal(execution_dir / 'execution.events.ndjson', execution_id,create=False)
+            for event in journal.events(hydrate=False):
                 if not isinstance(event, dict):
                     continue
                 etype = event.get("type")
                 data = event.get("data") if isinstance(event.get("data"), dict) else {}
                 if etype in {"agent:usage", "agent:internal_usage"}:
+                    trace_attempt=data.get('attempt_id')
+                    if trace_attempt and trace_attempt in seen_usage_attempts:continue
+                    if trace_attempt:seen_usage_attempts.add(trace_attempt)
                     usage = self._usage_values(data.get("usage") if isinstance(data.get("usage"), dict) else event.get("usage"))
                     if usage is None or not any(usage.values()):
                         continue
@@ -401,7 +392,7 @@ class ConsoleProjectionService:
                         continue
                     agent = str(event.get("agent") or data.get("agent") or "unknown")
                     kind = "internal" if etype == "agent:internal_usage" else str(data.get("kind") or "primary")
-                    key = (execution_id, agent, round_idx, kind)
+                    key = (execution_id, agent, round_idx, kind, data.get("call_id") or data.get("invocation_id"))
                     point = points.get(key)
                     if point is None:
                         point = self._series_point(execution_id, attempt, round_idx, agent, kind,
@@ -422,7 +413,7 @@ class ConsoleProjectionService:
                     if not isinstance(round_idx, int):
                         continue
                     agent = str(event.get("agent") or "unknown")
-                    key = (execution_id, agent, round_idx, "primary")
+                    key = (execution_id, agent, round_idx, "primary", data.get("call_id") or data.get("invocation_id"))
                     point = points.get(key)
                     if point is None:
                         point = self._series_point(execution_id, attempt, round_idx, agent, "primary",
@@ -597,22 +588,15 @@ class ConsoleProjectionService:
         Returns:
             Events plus pagination cursor and durable offset.
         """
-        session=self._session(session_id); attempt=session.execution.attempt if session.execution else None
-        start=max(0, cursor); maximum=max(1,min(limit,500))
-        if attempt is None:
-            return {"events": [], "next_cursor": None, "has_more": False, "durable_offset": 0}
-        # Stream the append-only file and stop once the page is full plus one
-        # look-ahead fact, so a page never materializes the whole journal.
-        page=[]; has_more=False
-        for index, item in enumerate(attempt.journal.events()):
-            if index < start:
-                continue
-            if len(page) >= maximum:
-                has_more=True
-                break
-            page.append(self._event_payload(item))
-        next_cursor=start+len(page)
-        return {"events": page, "next_cursor": next_cursor if has_more else None, "has_more": has_more, "durable_offset": page[-1].get("offset", 0) if page else 0}
+        source = self._call_journal_source(session_id, None)
+        if source is None:
+            return {'events': [], 'next_cursor': None, 'has_more': False, 'durable_offset': 0}
+        maximum=max(1,min(limit,500))
+        page=source.journal.store.events(source.execution_id,after=max(0,cursor),limit=maximum+1,hydrate=True)
+        more=len(page)>maximum;page=page[:maximum]
+        next_cursor=page[-1]['seq'] if page else cursor
+        return {'events':[self._event_payload(e) for e in page], 'next_cursor':next_cursor if more else None,
+                'has_more':more,'durable_offset':next_cursor}
 
     def event_page(self, session_id: str, execution_id: str | None = None,
                    before: int | None = None, limit: int = 200) -> dict[str, object]:
@@ -626,7 +610,7 @@ class ConsoleProjectionService:
         Args:
             session_id: Stable Session identity to inspect.
             execution_id: Attempt to read; ``None`` selects the newest one.
-            before: Byte offset returned as ``next_before`` by a prior page.
+            before: Exclusive durable sequence returned as ``next_before``.
             limit: Maximum events, bounded to 1-500.
 
         Returns:
@@ -642,6 +626,7 @@ class ConsoleProjectionService:
             "next_before": page.next_before,
             "has_more": page.has_more,
             "execution_id": attempt_root.name,
+            "durable_offset": TraceStore(self._execution_root(session_id)).last_seq(attempt_root.name),
         }
 
     def event_attempts(self, session_id: str) -> list[dict[str, object]]:
@@ -707,11 +692,15 @@ class ConsoleProjectionService:
         """Resolve one attempt directory, or the newest one when unspecified."""
         executions = root / "executions"
         if execution_id:
+            if execution_id in {'.','..'} or '/' in execution_id or '\\' in execution_id:
+                raise ConsoleDomainError('invalid execution id')
             candidate = executions / execution_id
+            if candidate.is_symlink() or candidate.resolve().parent != executions.resolve():
+                raise ConsoleDomainError('execution is outside this Session')
             return candidate if candidate.is_dir() else None
         if not executions.is_dir():
             return None
-        candidates = [path for path in executions.iterdir() if path.is_dir()]
+        candidates = [path for path in executions.iterdir() if path.is_dir() and not path.is_symlink()]
         if not candidates:
             return None
         return max(
@@ -735,54 +724,38 @@ class ConsoleProjectionService:
         return attempt.ephemeral_cursor() if attempt is not None else 0
 
     def ephemeral_events(self, session_id: str, cursor: int = 0) -> dict[str, object]:
-        """Page live deltas, falling back to the write-behind file after restart.
+        """Page the active attempt's live transport events.
 
-        The in-memory attempt disappears with its process, but the buffer
-        fsynced the last window to ``execution.stream.ndjson``; the fallback
-        keeps those deltas readable instead of reporting an empty stream.
+        Restart recovery uses trace_streams/trace_stream byte ranges; persisted
+        text is never expanded back into individual token delta envelopes.
         """
         session = self._session(session_id)
         attempt = session.execution.attempt if session.execution else None
         events = (
             attempt.ephemeral_events(cursor)
             if attempt is not None
-            else self._persisted_stream_events(session_id, cursor)
+            else []
         )
         next_cursor = max([cursor, *(int(item.get("ephemeral_sequence", cursor)) for item in events)])
         return {"events": events, "next_cursor": next_cursor}
 
-    def _persisted_stream_events(self, session_id: str, cursor: int) -> list[dict[str, object]]:
-        """Read the newest attempt's write-behind stream without a live attempt."""
-        attempt_root = self._attempt_root(self._execution_root(session_id), None)
-        if attempt_root is None:
-            return []
-        path = attempt_root / "execution.stream.ndjson"
-        if not path.is_file():
-            return []
-        events: list[dict[str, object]] = []
-        for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
-            try:
-                value = json.loads(line)
-            except json.JSONDecodeError:
-                continue
-            if not isinstance(value, dict):
-                continue
-            sequence = value.get("stream_sequence")
-            if not isinstance(sequence, int) or isinstance(sequence, bool) or sequence <= cursor:
-                continue
-            events.append({
-                "event": "lifecycle",
-                "type": value.get("type", "agent:stream_delta"),
-                "agent": value.get("agent", ""),
-                "message": value.get("message", ""),
-                "usage": value.get("usage", {}),
-                "data": value.get("data", {}),
-                "ephemeral": True,
-                "ephemeral_sequence": sequence,
-            })
-            if len(events) >= 500:
-                break
-        return events
+    def trace_streams(self, session_id, execution_id=None):
+        source=self._call_journal_source(session_id,execution_id)
+        return {'execution_id':source.execution_id if source else None,
+                'streams':source.journal.store.stream_headers(source.execution_id) if source else []}
+
+    def trace_stream(self, session_id, stream_id, after_byte=0, max_bytes=65536):
+        self._session(session_id)
+        return TraceStore(self._execution_root(session_id)).stream(stream_id,after_byte=after_byte,max_bytes=max_bytes)
+
+    def trace_call(self, session_id, call_id):
+        self._session(session_id)
+        from .trace_calls import call_detail
+        return call_detail(self, TraceStore(self._execution_root(session_id)), call_id)
+
+    def trace_request(self, session_id, attempt_id):
+        self._session(session_id)
+        return TraceStore(self._execution_root(session_id)).request(attempt_id)
 
     def add_worker(self, session_id: str, name: str, system_prompt: str) -> dict[str, object]:
         """Add one worker to an idle Session graph.
@@ -1194,14 +1167,9 @@ class ConsoleProjectionService:
 
     def _journal_signature(self, attempt: object) -> tuple[str, int, str] | None:
         """Return the (path, committed byte size, execution id) cache key."""
-        path = getattr(getattr(attempt, "journal", None), "path", None)
-        if path is None:
-            return None
-        try:
-            size = Path(path).stat().st_size
-        except OSError:
-            return None
-        return (str(path), size, str(getattr(attempt, "execution_id", "")))
+        journal = getattr(attempt, 'journal', None)
+        if journal is None or not hasattr(journal, 'cursor'): return None
+        return (str(journal.path), journal.cursor, str(getattr(attempt,'execution_id','')))
 
     def _cached_steering(self, attempt: object) -> list[dict[str, object]]:
         """Reduce steering records once per journal state, appending only new lines.
@@ -1235,18 +1203,8 @@ class ConsoleProjectionService:
                 # the durable bytes; discard it and re-read from the start.
                 state = {"records": {}, "cursor": 0}
             if size > state["cursor"]:
-                with open(path, "rb") as handle:
-                    handle.seek(state["cursor"])
-                    chunk = handle.read(size - state["cursor"])
-                for line in chunk.split(b"\n"):
-                    if not line:
-                        continue
-                    try:
-                        event = json.loads(line)
-                    except (json.JSONDecodeError, UnicodeDecodeError):
-                        continue
-                    if isinstance(event, dict):
-                        self._reduce_steering_event(state["records"], event)
+                for event in attempt.journal.events(after=state['cursor']):
+                    self._reduce_steering_event(state['records'], event)
                 state["cursor"] = size
             records = self._steering_records(state["records"])
             self._steering_state = (path, execution, state)
@@ -1333,22 +1291,8 @@ class ConsoleProjectionService:
                              execution_id=getattr(getattr(attempt, "journal", None), "execution_id", None))
         if attempt is None:
             return empty
-        state = self._cached_calls(attempt)
-        records = [record for record in self._calls_records(state)
-                   if record.agent == name]
-        if not records:
-            return empty
-        maximum = max(1, min(int(limit), self._CALLS_WINDOW_LIMIT))
-        bucket = state.agents.get(name)
-        return CallsPayload(
-            agent=name,
-            calls=records[-maximum:],
-            available_tools=available_tools,
-            request_config=bucket.request if bucket is not None else None,
-            stats=self._calls_stats(records),
-            has_more=len(records) > maximum,
-            execution_id=empty.execution_id,
-        )
+        from .trace_calls import calls_payload
+        return calls_payload(self, attempt.journal.store, attempt.execution_id, name, limit, available_tools)
 
     def _call_journal_source(self, session_id: str, execution_id: str | None):
         """Resolve live or persisted journal data without mutating the executor."""
@@ -1372,7 +1316,7 @@ class ConsoleProjectionService:
         if journal_path.is_symlink():
             raise ConsoleDomainError("execution journal must not be a symbolic link")
         return _CallJournalSource(
-            attempt_root.name, ExecutionJournal(journal_path, attempt_root.name),
+            attempt_root.name, ExecutionJournal(journal_path, attempt_root.name,create=False),
         )
 
     @staticmethod
@@ -1428,18 +1372,8 @@ class ConsoleProjectionService:
                 # so the cached prefix no longer matches the durable bytes.
                 state = CallsState()
             if size > state.cursor:
-                with open(path, "rb") as handle:
-                    handle.seek(state.cursor)
-                    chunk = handle.read(size - state.cursor)
-                for line in chunk.split(b"\n"):
-                    if not line:
-                        continue
-                    try:
-                        event = json.loads(line)
-                    except (json.JSONDecodeError, UnicodeDecodeError):
-                        continue
-                    if isinstance(event, dict):
-                        self._reduce_calls_event(state, event)
+                for event in attempt.journal.events(after=state.cursor):
+                    self._reduce_calls_event(state, event)
                 state.cursor = size
             self._calls_state = (path, execution, state)
             self._calls_cache[signature] = state

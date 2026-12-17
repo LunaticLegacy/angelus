@@ -17,6 +17,7 @@ from .checkpoint_store import CheckpointStore, _write_json_atomically
 from .journal import ExecutionJournal
 from .state import ExecutionSnapshot, ExecutionState
 from .trace_buffer import TraceBuffer
+from .trace_store import TraceStore
 
 
 ResultT = TypeVar("ResultT")
@@ -82,7 +83,9 @@ class ExecutionAttempt(Generic[ResultT]):
         # Cancellation/resource authority consumed by Agent, LLM, and tools.
         self.controller = ExecutionController()
         # Append-only source of durable lifecycle facts for this attempt.
-        self.journal = ExecutionJournal(self.root / "execution.events.ndjson", self.execution_id)
+        self.trace = TraceStore(root, session_id, create=True)
+        self.trace.register_execution(self.execution_id, attempt)
+        self.journal = ExecutionJournal(self.trace.path, self.execution_id, store=self.trace)
         # Generation writer for graph/context snapshots associated with journal.
         self.checkpoints = CheckpointStore(self.root, self.journal)
         # Current lifecycle state, changed only while holding _lock.
@@ -102,7 +105,7 @@ class ExecutionAttempt(Generic[ResultT]):
         self._ephemeral_sequence = 0
         # Coalescing durable copy of the same deltas: a hard kill loses at most
         # one flush window instead of the whole in-flight round.
-        self._stream = TraceBuffer(self.root / "execution.stream.ndjson")
+        self._stream = TraceBuffer(self.trace, self.execution_id)
         # Serializes lifecycle fields, journal ordering, and manifest updates.
         self._lock = threading.RLock()
 
@@ -115,11 +118,14 @@ class ExecutionAttempt(Generic[ResultT]):
                 "message": message, "usage": usage or {}, "data": data,
                 "ephemeral": True, "ephemeral_sequence": self._ephemeral_sequence,
             }
+            self._stream.append(record)
             self._ephemeral_events.append(record)
             if len(self._ephemeral_events) > 4096:
                 del self._ephemeral_events[:-2048]
-        # Disk I/O stays outside the lifecycle lock; the buffer coalesces it.
-        self._stream.append(record)
+
+
+    def flush_trace(self) -> None:
+        self._stream.flush()
 
     def ephemeral_cursor(self) -> int:
         with self._lock:
@@ -219,7 +225,7 @@ class ExecutionAttempt(Generic[ResultT]):
             self._finished_at = time.time()
             try:
                 self._stream.flush()
-            except OSError as exc:
+            except Exception as exc:
                 # Record the failure; the interruption itself must still land.
                 self._error = f"{reason}; TraceFlushError: {exc}"
             self.journal.append("execution_interrupted", {"reason": reason})
@@ -232,36 +238,45 @@ class ExecutionAttempt(Generic[ResultT]):
         journal event.  A previously recorded interruption is intentionally
         not overwritten when a late worker finally returns.
         """
+        failure = None
         try:
             result = operation(self.controller)
+            self._stream.flush()
         except BaseException as exc:
-            with self._lock:
-                if self._state is not ExecutionState.INTERRUPTED:
-                    self._error = f"{type(exc).__name__}: {exc}"
-                    stopped = self.controller.should_stop() or isinstance(exc, AgentRunStopped)
-                    self._state = ExecutionState.STOPPED if stopped else ExecutionState.FAILED
-                    self.journal.append("execution_stopped" if self._state is ExecutionState.STOPPED else "execution_failed", {"error": self._error})
-        else:
-            with self._lock:
-                self._result = result
-                if self._state is not ExecutionState.INTERRUPTED:
-                    self._state = ExecutionState.STOPPED if self.controller.should_stop() else ExecutionState.COMPLETED
-                    self.journal.append("execution_stopped" if self._state is ExecutionState.STOPPED else "execution_completed", {})
-        finally:
+            failure = exc
             try:
-                with self._lock:
+                self._stream.flush()
+            except Exception as flush_error:
+                failure = RuntimeError(f'{exc}; TraceFlushError: {flush_error}')
+        try:
+            with self._lock:
+                if self._state is not ExecutionState.INTERRUPTED:
+                    if failure is not None:
+                        self._error = f'{type(failure).__name__}: {failure}'
+                        stopped = self.controller.should_stop() or isinstance(failure, AgentRunStopped)
+                        self._state = ExecutionState.STOPPED if stopped else ExecutionState.FAILED
+                    else:
+                        self._result = result
+                        self._state = ExecutionState.STOPPED if self.controller.should_stop() else ExecutionState.COMPLETED
+                    event_type = {ExecutionState.COMPLETED:'execution_completed',
+                                  ExecutionState.STOPPED:'execution_stopped',
+                                  ExecutionState.FAILED:'execution_failed'}[self._state]
                     try:
-                        self._stream.close()
-                    except (OSError, RuntimeError) as exc:
-                        if self._error is None:
-                            self._error = f"TraceFlushError: {exc}"
+                        self.journal.append(event_type, {'error':self._error} if self._error else {})
+                    except Exception as commit_error:
+                        # A failed trace commit must never leave a successful
+                        # status in the independently readable manifest.
+                        self._state = ExecutionState.FAILED
+                        self._error = f'{self._error or ""}; TraceCommitError: {commit_error}'.lstrip('; ')
+                try:
+                    self._stream.close()
+                except Exception as close_error:
+                    self._error = f'{self._error or ""}; TraceFlushError: {close_error}'.lstrip('; ')
+                if self._finished_at is None:
                     self._finished_at = time.time()
-                    self._write_manifest()
-            finally:
-                # Always release waiters, even when persisting the manifest
-                # fails: otherwise a manifest write error would hang
-                # ``wait()`` until its timeout and mask the original failure.
-                self._done.set()
+                self._write_manifest()
+        finally:
+            self._done.set()
 
     def _write_manifest(self) -> None:
         """Atomically project current lifecycle and latest checkpoint to manifest.
