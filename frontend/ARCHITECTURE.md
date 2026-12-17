@@ -75,6 +75,13 @@ locale is stored as `angelusLocale`; unsupported or failed locale loads fall
 back to English. Adding a language means adding a JSON file and registering its
 locale code in `LOCALE_FILES`, without adding language branches to components.
 
+`scripts/check_i18n_coverage.py` audits template and runtime JS copy against the
+locale dictionaries and generates `static/i18n-coverage.js`; settings → Language
+renders that report (dictionary completeness, UI copy coverage and unfinished
+areas). Run the script after changing copy and use `--check` to catch locale drift
+or missing keys.
+
+
 ## Named-export module cache consistency
 
 When a runtime API gains a named export, every consumer must reference the same

@@ -1,5 +1,26 @@
 # scripts/ — Desktop Build Scripts INDEX
 
+`check_dual_pane_browser.py` uses temporary Session data and Chromium to check
+startup, independent drafts, navigation, split persistence, reload and narrow
+layout. It primes the previous versioned Session API without `renameSession` and
+an unversioned file composer without `setSession`; negative controls confirm both
+old modules remain cached while the new workbench succeeds. Attachment drafts
+stay independent across panes and Session switches.
+The check also covers six Session menu actions, pin/unpin, Escape ownership,
+workflow/Subagent split targets, per-pane Agent restoration after refresh and
+collapsed navigation. Pane-heading/peer-marker checks include focus switching,
+same-Agent sharing, cross-Session and narrow isolation. Scroll checks grow both
+transcripts, compare button/chat/composer rectangles and click the secondary
+button to assert that only its own transcript scrolls. Startup failures stop the check immediately; severe browser
+errors fail it.
+
+`check_project_membership_browser.py` also verifies inline Session/project
+creation and Session moves, backend rejection feedback with retained inputs,
+directory-picker cancellation, duplicate-submit prevention, Escape ownership and
+refresh persistence. A single injected create-request 503 is expected and filtered
+specifically; other severe browser errors still fail the check. Navigation browser
+checks verify temporary sidebar expansion and restoration from the rail.
+
 供 Tauri 桌面封装使用的 Python sidecar 入口和构建脚本。
 
 | File | Responsibility |
@@ -7,6 +28,7 @@
 | `backend_entry.py` | PyInstaller sidecar 入口；在 bundle 内设置前端与 starter plugins 资源根目录后启动 `angelus web`。 |
 | `build-backend.mjs` | `npm run build:backend` 的无 Shell 启动器：按 `ANGELUS_PYTHON`、项目 `.venv`、系统 Python/Windows `py` 的顺序选择 Python。 |
 | `build_backend.py` | 跨平台 PyInstaller 构建逻辑：收集官方 `mcp` SDK，并将前端和默认示例插件作为数据打入 sidecar，随后放入 `src-tauri/binaries/`。 |
+| `check_i18n_coverage.py` |扫描模板与运行期 JS统计 i18n覆盖率、校验词典对齐与缺失 key，并生成/校验 `frontend/static/i18n-coverage.js`。 |
 | `sync_indexes.py` | 扫描最近 `INDEX.md` 所拥有的 Python/JavaScript/Rust 源码，生成 Function/Class Map；`--check` 只检测漂移。 |
 | `migrate_context_checkpoints.py` | 一次性把旧版完整 JSON context checkpoint 转为 schema 3 SQLite 行存储；之后恢复与分页只读取所需的 200 条记录。 |
 | `migrate_legacy_session.py` | 将旧 `workspace/<session>` 的 coordinator context 与任务计划迁入新的 Session state；源文件保留不动。 |
@@ -126,6 +148,8 @@ python scripts/check_sidebar_navigation_browser.py
 | [check_connector_workspace_browser.py](check_connector_workspace_browser.py#L19) | `req` | `url: Any, data: Any, method: Any` | `Any` | Implement `req`. |
 | [check_context_reader_browser.py](check_context_reader_browser.py#L20) | `freeport` | `None` | `Any` | Implement `freeport`. |
 | [check_context_reader_browser.py](check_context_reader_browser.py#L26) | `req` | `url: Any, data: Any, method: Any` | `Any` | Implement `req`. |
+| [check_dual_pane_browser.py](check_dual_pane_browser.py#L21) | `freeport` | `None` | `Any` | Implement `freeport`. |
+| [check_dual_pane_browser.py](check_dual_pane_browser.py#L27) | `req` | `url: Any, data: Any, method: Any` | `Any` | Implement `req`. |
 | [check_project_membership_browser.py](check_project_membership_browser.py#L21) | `freeport` | `None` | `Any` | Implement `freeport`. |
 | [check_project_membership_browser.py](check_project_membership_browser.py#L27) | `req` | `url: Any, data: Any, method: Any` | `Any` | Implement `req`. |
 | [check_sidebar_navigation_browser.py](check_sidebar_navigation_browser.py#L20) | `freeport` | `None` | `Any` | Implement `freeport`. |

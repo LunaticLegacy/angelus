@@ -1,9 +1,46 @@
 # frontend/static/ — Browser Runtime INDEX
 
+Refresh startup repair (2026-12-17): `renderSessionList` forwards its runtime
+`statusFor` callback to each project renderer. Session API, navigation controllers,
+icons, stylesheet and entry URLs advance together to avoid mixed cached modules.
+Pane draft components and run transports also use versioned imports: an old
+`file-composer.js` lacks `setSession` and has incompatible send semantics. The
+dual-pane Chromium check keeps that old component and an API without
+`renameSession` cached while checking new startup, attachment isolation and reload
+restoration.
+
+Session navigation (2026-12-18): `session-list` owns a native top-layer `…`
+menu for six Session actions. `SessionPane` owns its Agent filter and emits a
+Session/Agent split intent without changing the source filter. Pane manager
+waits for the target Session before selecting its Agent, serializes repeated
+requests, and persists each pane's Agent. Expanded and collapsed navigation
+share this intent; narrow layouts disable it with a localized reason. Escape
+ownership includes open popovers so their dismissal retains Inspector.
+
+Pane identity (2026-12-18): pane manager derives `getPaneViews()` from live
+controllers and visible panes. SessionPane renders top identity/focus labels and
+same-Session peer markers; collapsed navigation consumes the same snapshot.
+Peer badges focus their pane without changing either Agent filter. Single-pane
+and narrow fallback clear peer markers. Chat/composer grid placement uses
+`data-pane-field` in both panes, so the no-ID right pane keeps its scroll-to-bottom
+button at the bottom of its own chat viewport rather than an auto-placed track.
+
+Sidebar inline editors (2026-12-18): AppShell coordinates Session creation,
+project creation and Session moves using stable sidebar sections outside the
+rendered Session tree. Only one form is visible; in-flight submissions lock the
+form. Errors retain inputs, directory cancellation retains the draft, and Escape
+cancels without closing Inspector. A collapsed sidebar expands temporarily and
+restores its earlier state after completion/cancel. Captured move targets and
+backend access checks remain unchanged; Session creation errors no longer alert.
+
+Expanded desktop sidebar width is 304px (previously 272px), giving Agent names
+and inline forms 32px more room. Collapsed rail and narrow layout rules retain
+their existing dimensions.
+
 | File / directory | Responsibility |
 |---|---|
 | `app-loader.js` | Retryable browser entry that imports the composition root after transient static-request failures. |
-| `app.js` | Main workbench state/controller: selected Session, history, settings, Session-run control, image composer wiring and Session-console inspector calls. |
+| `app.js` | Composition root for the shared shell and independent Session panes; startup errors appear in the visible status, console and Trace. |
 | `app.css` | Workbench visual layout, dialogs, session controls and responsive styling. |
 | `plugins.js` | Loads active plugin assets and renders manifest-declared, host-owned Inspector panels with validated action submissions. |
 | `components/` | DOM, session list, chat transcript, task-plan, trace, Notes, and External Agent Hub rendering helpers. |
@@ -92,6 +129,8 @@ the active entry is `app.js` and the active transcript renderer is `components/c
 | [components/navigation-panel.js](components/navigation-panel.js) | Shared temporary Pinned/Projects/Sessions/Agent panel over canonical workspace state; owns search/scope/scroll retention, focus return and disabled Agent reason. |
 | [ui/shell.js](ui/shell.js) | Collapsed-sidebar persistence, toggle icon/label, rail tooltip and panel-first Escape handling around Inspector navigation. |
 | [ui/icons.js](ui/icons.js) | Stroke-icon registry and idempotent hydration; setIcon swaps stateful glyphs including a root host. |
+| [i18n-coverage.js](i18n-coverage.js) | Generated i18n coverage report consumed by settings → Language; regenerate with `scripts/check_i18n_coverage.py`. |
+| [components/language-settings.js](components/language-settings.js) | Settings → Language coverage card: current dictionary completeness, UI copy coverage %, unfinished counts by area. |
 | [i18n.js](i18n.js), [locales/en.json](locales/en.json), [locales/zh-CN.json](locales/zh-CN.json) | Shared locale instance, static/runtime translations and connector/model feedback. |
 
 Session preferences are restored before refreshing connectors. The editor draft is
@@ -191,201 +230,14 @@ Trace reverse pagination now passes before seq. No provider SDK or SQLite access
 | [app-loader.js](app-loader.js#L11) | `delay` | `milliseconds: unknown` | `unknown` | Perform the browser runtime operation: delay. |
 | [app-loader.js](app-loader.js#L15) | `showBootFailure` | `error: unknown` | `unknown` | Perform the browser runtime operation: show boot failure. |
 | [app-loader.js](app-loader.js#L26) | `isModuleLoadFailure` | `error: unknown` | `unknown` | Perform the browser runtime operation: is module load failure. |
-| [app.js](app.js#L54) | `applyTheme` | `theme: unknown` | `unknown` | Perform the browser runtime operation: apply theme. |
-| [app.js](app.js#L67) | `initTheme` | `None` | `unknown` | Perform the browser runtime operation: init theme. |
-| [app.js](app.js#L144) | `value` | `id: unknown` | `unknown` | Perform the browser runtime operation: value. |
-| [app.js](app.js#L146) | `config` | `None` | `unknown` | Perform the browser runtime operation: config. |
-| [app.js](app.js#L162) | `persistedFields` | `ids: unknown` | `unknown` | Perform the browser runtime operation: persisted fields. |
-| [app.js](app.js#L166) | `profileSettings` | `overrides: unknown` | `unknown` | Perform the browser runtime operation: profile settings. |
-| [app.js](app.js#L191) | `profileUrl` | `None` | `unknown` | Perform the browser runtime operation: profile url. |
-| [app.js](app.js#L192) | `saveSessionConnectorPreference` | `id: unknown, target: unknown` | `Promise<unknown>` | Perform the browser runtime operation: save session connector preference. |
-| [app.js](app.js#L196) | `applyProfile` | `profile: unknown` | `unknown` | Perform the browser runtime operation: apply profile. |
-| [app.js](app.js#L197) | `persistSettings` | `overrides: unknown` | `Promise<unknown>` | Perform the browser runtime operation: persist settings. |
-| [app.js](app.js#L198) | `restoreSettings` | `None` | `Promise<unknown>` | Perform the browser runtime operation: restore settings. |
-| [app.js](app.js#L211) | `loadToolRegistry` | `None` | `Promise<unknown>` | Perform the browser runtime operation: load tool registry. |
-| [app.js](app.js#L223) | `renderToolPermissions` | `policy: unknown` | `unknown` | Perform the browser runtime operation: render tool permissions. |
-| [app.js](app.js#L255) | `applyToolPermission` | `options: object` | `Promise<unknown>` | Perform the browser runtime operation: apply tool permission. |
-| [app.js](app.js#L264) | `setStatus` | `text: unknown, state: unknown` | `unknown` | Perform the browser runtime operation: set status. |
-| [app.js](app.js#L265) | `providerLabel` | `provider: unknown` | `unknown` | Perform the browser runtime operation: provider label. |
-| [app.js](app.js#L266) | `updateProviderHint` | `None` | `unknown` | Perform the browser runtime operation: update provider hint. |
-| [app.js](app.js#L267) | `applyProviderPreset` | `None` | `unknown` | Perform the browser runtime operation: apply provider preset. |
-| [app.js](app.js#L268) | `updateModelSummary` | `None` | `unknown` | Perform the browser runtime operation: update model summary. |
-| [app.js](app.js#L270) | `selectedMemorySessions` | `None` | `unknown` | Perform the browser runtime operation: selected memory sessions. |
-| [app.js](app.js#L272) | `renderMemorySessionPicker` | `None` | `unknown` | Perform the browser runtime operation: render memory session picker. |
-| [app.js](app.js#L421) | `liveTools` | `data: unknown` | `unknown` | Perform the browser runtime operation: live tools. |
-| [app.js](app.js#L423) | `appendMessage` | `role: unknown, content: unknown, reasoning: unknown, tools: unknown, agentName: unknown, usage: unknown, modelDurationMs: unknown, roundDurationMs: unknown, timestamp: unknown` | `unknown` | Perform the browser runtime operation: append message. |
-| [app.js](app.js#L424) | `renderStreamDelta` | `agent: unknown, data: unknown` | `unknown` | Perform the browser runtime operation: render stream delta. |
-| [app.js](app.js#L425) | `renderStreamTool` | `agent: unknown, data: unknown, status: unknown` | `unknown` | Perform the browser runtime operation: render stream tool. |
-| [app.js](app.js#L426) | `discardStream` | `agent: unknown, round: unknown` | `unknown` | Perform the browser runtime operation: discard stream. |
-| [app.js](app.js#L427) | `settleStream` | `agent: unknown, round: unknown` | `unknown` | Perform the browser runtime operation: settle stream. |
-| [app.js](app.js#L428) | `discardAgentStreams` | `agent: unknown` | `unknown` | Perform the browser runtime operation: discard agent streams. |
-| [app.js](app.js#L430) | `appendRunErrorBlock` | `title: unknown, message: unknown, rawContent: unknown` | `unknown` | Perform the browser runtime operation: append run error block. |
-| [app.js](app.js#L432) | `upsertSteering` | `record: unknown` | `unknown` | Perform the browser runtime operation: upsert steering. |
-| [app.js](app.js#L435) | `messageForChat` | `message: unknown` | `unknown` | Perform the browser runtime operation: message for chat. |
-| [app.js](app.js#L445) | `renderMessagesInto` | `messages: unknown, assistantLabel: unknown` | `unknown` | Perform the browser runtime operation: render messages into. |
-| [app.js](app.js#L447) | `ensureLoadMoreMessagesButton` | `None` | `unknown` | Perform the browser runtime operation: ensure load more messages button. |
-| [app.js](app.js#L449) | `setScrollToBottomVisible` | `following: unknown` | `unknown` | Perform the browser runtime operation: set scroll to bottom visible. |
-| [app.js](app.js#L450) | `setMessageHistoryButton` | `hasMore: unknown, text: unknown` | `unknown` | Perform the browser runtime operation: set message history button. |
-| [app.js](app.js#L451) | `loadAllAgentBehavior` | `snapshot: unknown` | `Promise<unknown>` | Perform the browser runtime operation: load all agent behavior. |
-| [app.js](app.js#L472) | `trace` | `title: unknown, message: unknown, data: unknown, kind: unknown` | `unknown` | Perform the browser runtime operation: trace. |
-| [app.js](app.js#L473) | `tracePayload` | `event: unknown, position: unknown` | `unknown` | Perform the browser runtime operation: trace payload. |
-| [app.js](app.js#L475) | `openMcpApproval` | `event: unknown` | `unknown` | Perform the browser runtime operation: open mcp approval. |
-| [app.js](app.js#L477) | `answerMcpApproval` | `None` | `Promise<unknown>` | Perform the browser runtime operation: answer mcp approval. |
-| [app.js](app.js#L478) | `updateHeaderMetrics` | `data: unknown` | `unknown` | Perform the browser runtime operation: update header metrics. |
-| [app.js](app.js#L479) | `setRunning` | `running: unknown` | `unknown` | Perform the browser runtime operation: set running. |
-| [app.js](app.js#L483) | `setSteerStatus` | `text: unknown, state: unknown` | `unknown` | Perform the browser runtime operation: set steer status. |
-| [app.js](app.js#L484) | `sendSteer` | `message: unknown` | `Promise<unknown>` | Perform the browser runtime operation: send steer. |
-| [app.js](app.js#L486) | `setWorkspaceIndicator` | `id: unknown, status: unknown` | `unknown` | Perform the browser runtime operation: set workspace indicator. |
-| [app.js](app.js#L487) | `loadWorkspaces` | `selected: unknown` | `Promise<unknown>` | Perform the browser runtime operation: load workspaces. |
-| [app.js](app.js#L504) | `applySelectedSession` | `value: unknown` | `unknown` | Perform the browser runtime operation: apply selected session. |
-| [app.js](app.js#L513) | `selectProject` | `projectId: unknown` | `unknown` | Perform the browser runtime operation: select project. |
-| [app.js](app.js#L519) | `toggleProject` | `projectId: unknown` | `unknown` | Perform the browser runtime operation: toggle project. |
-| [app.js](app.js#L523) | `toggleNavigationPin` | `targetType: unknown, targetId: unknown, pinned: unknown` | `Promise<unknown>` | Perform the browser runtime operation: toggle navigation pin. |
-| [app.js](app.js#L532) | `reorderNavigationPins` | `items: unknown` | `Promise<unknown>` | Perform the browser runtime operation: reorder navigation pins. |
-| [app.js](app.js#L541) | `deleteProject` | `projectId: unknown, projectName: unknown` | `Promise<unknown>` | Perform the browser runtime operation: delete project. |
-| [app.js](app.js#L553) | `openProjectNotes` | `None` | `unknown` | Perform the browser runtime operation: open project notes. |
-| [app.js](app.js#L557) | `filterRecentSessions` | `query: unknown` | `unknown` | Perform the browser runtime operation: filter recent sessions. |
-| [app.js](app.js#L585) | `markConnectorDirty` | `None` | `unknown` | Perform the browser runtime operation: mark connector dirty. |
-| [app.js](app.js#L587) | `selectConnector` | `id: unknown, {persist: unknown` | `Promise<unknown>` | Perform the browser runtime operation: select connector. |
-| [app.js](app.js#L593) | `loadConnectors` | `selected: unknown` | `Promise<unknown>` | Perform the browser runtime operation: load connectors. |
-| [app.js](app.js#L600) | `connectorPayload` | `name: unknown` | `unknown` | Perform the browser runtime operation: connector payload. |
-| [app.js](app.js#L602) | `openSettings` | `section: unknown` | `unknown` | Perform the browser runtime operation: open settings. |
-| [app.js](app.js#L603) | `openConnectorDialog` | `None` | `unknown` | Perform the browser runtime operation: open connector dialog. |
-| [app.js](app.js#L604) | `openAgentProfile` | `targetSessionId: unknown` | `Promise<unknown>` | Perform the browser runtime operation: open agent profile. |
-| [app.js](app.js#L605) | `showSettingsSection` | `section: unknown` | `unknown` | Perform the browser runtime operation: show settings section. |
-| [app.js](app.js#L606) | `setPluginFeedback` | `text: unknown, state: unknown` | `unknown` | Perform the browser runtime operation: set plugin feedback. |
-| [app.js](app.js#L607) | `pluginStateLabel` | `state: unknown` | `unknown` | Perform the browser runtime operation: plugin state label. |
-| [app.js](app.js#L608) | `pluginSettingsRegistration` | `name: unknown` | `unknown` | Perform the browser runtime operation: plugin settings registration. |
-| [app.js](app.js#L609) | `pluginKey` | `plugin: unknown` | `unknown` | Perform the browser runtime operation: plugin key. |
-| [app.js](app.js#L610) | `renderPluginStatusList` | `None` | `unknown` | Perform the browser runtime operation: render plugin status list. |
-| [app.js](app.js#L611) | `loadPluginStatuses` | `None` | `Promise<unknown>` | Perform the browser runtime operation: load plugin statuses. |
-| [app.js](app.js#L612) | `pluginPermissionLabel` | `permission: unknown` | `unknown` | Perform the browser runtime operation: plugin permission label. |
-| [app.js](app.js#L613) | `pluginPermissionsNote` | `plugin: unknown` | `unknown` | Perform the browser runtime operation: plugin permissions note. |
-| [app.js](app.js#L614) | `pluginLifecycleControls` | `plugin: unknown` | `unknown` | Perform the browser runtime operation: plugin lifecycle controls. |
-| [app.js](app.js#L615) | `bindPluginLifecycleControls` | `plugin: unknown` | `unknown` | Perform the browser runtime operation: bind plugin lifecycle controls. |
-| [app.js](app.js#L616) | `pluginThemeControls` | `plugin: unknown` | `unknown` | Perform the browser runtime operation: plugin theme controls. |
-| [app.js](app.js#L617) | `renderPluginSettingsFields` | `schema: unknown, settings: unknown` | `unknown` | Perform the browser runtime operation: render plugin settings fields. |
-| [app.js](app.js#L618) | `bindPluginTheme` | `plugin: unknown` | `unknown` | Perform the browser runtime operation: bind plugin theme. |
-| [app.js](app.js#L619) | `renderPluginDetail` | `plugin: unknown, payload: unknown` | `unknown` | Perform the browser runtime operation: render plugin detail. |
-| [app.js](app.js#L620) | `selectPluginSettings` | `key: unknown` | `Promise<unknown>` | Perform the browser runtime operation: select plugin settings. |
-| [app.js](app.js#L621) | `savePluginSettings` | `event: unknown, plugin: unknown, schema: unknown` | `Promise<unknown>` | Perform the browser runtime operation: save plugin settings. |
-| [app.js](app.js#L643) | `confirmPluginLifecycle` | `plugin: unknown, action: unknown, missing: unknown` | `unknown` | Perform the browser runtime operation: confirm plugin lifecycle. |
-| [app.js](app.js#L653) | `changePluginLifecycle` | `plugin: unknown, action: unknown` | `Promise<unknown>` | Perform the browser runtime operation: change plugin lifecycle. |
-| [app.js](app.js#L667) | `setMcpFeedback` | `text: unknown, state: unknown` | `unknown` | Perform the browser runtime operation: set mcp feedback. |
-| [app.js](app.js#L669) | `mcpKeyValues` | `id: unknown` | `unknown` | Perform the browser runtime operation: mcp key values. |
-| [app.js](app.js#L671) | `updateMcpTransportFields` | `None` | `unknown` | Perform the browser runtime operation: update mcp transport fields. |
-| [app.js](app.js#L673) | `resetMcpForm` | `None` | `unknown` | Perform the browser runtime operation: reset mcp form. |
-| [app.js](app.js#L675) | `selectMcpServer` | `serverId: unknown` | `unknown` | Perform the browser runtime operation: select mcp server. |
-| [app.js](app.js#L677) | `loadMcpConsole` | `None` | `Promise<unknown>` | Perform the browser runtime operation: load mcp console. |
-| [app.js](app.js#L679) | `mcpBindingPayload` | `serverId: unknown` | `unknown` | Perform the browser runtime operation: mcp binding payload. |
-| [app.js](app.js#L681) | `saveMcpServer` | `event: unknown` | `Promise<unknown>` | Perform the browser runtime operation: save mcp server. |
-| [app.js](app.js#L682) | `sessionApi` | `path: unknown, selectedSession: unknown` | `unknown` | Perform the browser runtime operation: session api. |
-| [app.js](app.js#L683) | `planUrl` | `None` | `unknown` | Perform the browser runtime operation: plan url. |
-| [app.js](app.js#L684) | `graphUrl` | `None` | `unknown` | Perform the browser runtime operation: graph url. |
-| [app.js](app.js#L685) | `graphEventsUrl` | `cursor: unknown` | `unknown` | Perform the browser runtime operation: graph events url. |
-| [app.js](app.js#L686) | `lifecycleEventsUrl` | `cursor: unknown` | `unknown` | Perform the browser runtime operation: lifecycle events url. |
-| [app.js](app.js#L687) | `workflowUrl` | `None` | `unknown` | Perform the browser runtime operation: workflow url. |
-| [app.js](app.js#L688) | `agentStateView` | `agentId: unknown, agents: unknown` | `unknown` | Perform the browser runtime operation: agent state view. |
-| [app.js](app.js#L689) | `agentRunState` | `agentId: unknown, agents: unknown` | `unknown` | Perform the browser runtime operation: agent run state. |
-| [app.js](app.js#L690) | `agentNode` | `agentId: unknown` | `unknown` | Perform the browser runtime operation: agent node. |
-| [app.js](app.js#L691) | `updateStopAvailability` | `None` | `unknown` | Perform the browser runtime operation: update stop availability. |
-| [app.js](app.js#L692) | `acknowledgeAgent` | `agentId: unknown` | `unknown` | Perform the browser runtime operation: acknowledge agent. |
-| [app.js](app.js#L693) | `agentCard` | `agent: unknown, selected: unknown, view: unknown, title: unknown` | `unknown` | Perform the browser runtime operation: agent card. |
-| [app.js](app.js#L698) | `renderAgentSelector` | `agents: unknown` | `unknown` | Perform the browser runtime operation: render agent selector. |
-| [app.js](app.js#L733) | `filterAgentNavigation` | `None` | `unknown` | Perform the browser runtime operation: filter agent navigation. |
-| [app.js](app.js#L755) | `contextNodeTone` | `type: unknown` | `unknown` | Perform the browser runtime operation: context node tone. |
-| [app.js](app.js#L757) | `renderContextGraphDetail` | `graph: unknown, nodeId: unknown` | `unknown` | Perform the browser runtime operation: render context graph detail. |
-| [app.js](app.js#L768) | `contextGraphForceLayout` | `nodes: unknown, edges: unknown, width: unknown, height: unknown` | `unknown` | Perform the browser runtime operation: context graph force layout. |
-| [app.js](app.js#L793) | `renderContextGraph` | `payload: unknown` | `unknown` | Perform the browser runtime operation: render context graph. |
-| [app.js](app.js#L825) | `contextDialogChrome` | `tab: unknown` | `unknown` | Perform the browser runtime operation: context dialog chrome. |
-| [app.js](app.js#L844) | `selectContextDialogTab` | `tab: unknown` | `unknown` | Perform the browser runtime operation: select context dialog tab. |
-| [app.js](app.js#L866) | `decodePromptText` | `value: unknown` | `unknown` | Perform the browser runtime operation: decode prompt text. |
-| [app.js](app.js#L868) | `readablePromptValue` | `value: unknown, indent: unknown` | `unknown` | Perform the browser runtime operation: readable prompt value. |
-| [app.js](app.js#L878) | `loadContextPrompt` | `None` | `unknown` | Perform the browser runtime operation: load context prompt. |
-| [app.js](app.js#L880) | `renderCompactionInput` | `payload: unknown` | `unknown` | Perform the browser runtime operation: render compaction input. |
-| [app.js](app.js#L889) | `loadCompactionInput` | `agentId: unknown` | `Promise<unknown>` | Perform the browser runtime operation: load compaction input. |
-| [app.js](app.js#L902) | `loadCalls` | `None` | `unknown` | Perform the browser runtime operation: load calls. |
-| [app.js](app.js#L903) | `refreshOpenContextCalls` | `None` | `unknown` | Perform the browser runtime operation: refresh open context calls. |
-| [app.js](app.js#L907) | `loadContextGraph` | `agentId: unknown` | `unknown` | Perform the browser runtime operation: load context graph. |
-| [app.js](app.js#L913) | `refreshOpenContextGraph` | `None` | `unknown` | Perform the browser runtime operation: refresh open context graph. |
-| [app.js](app.js#L931) | `ensureContextDialogTab` | `tab: unknown` | `unknown` | Perform the browser runtime operation: ensure context dialog tab. |
-| [app.js](app.js#L940) | `openAgentContextInspector` | `agentId: unknown` | `Promise<unknown>` | Perform the browser runtime operation: open agent context inspector. |
-| [app.js](app.js#L951) | `hasSelectedSession` | `None` | `unknown` | Perform the browser runtime operation: has selected session. |
-| [app.js](app.js#L952) | `renderInspectorEmpty` | `message: unknown` | `unknown` | Perform the browser runtime operation: render inspector empty. |
-| [app.js](app.js#L953) | `loadAgents` | `None` | `Promise<unknown>` | Perform the browser runtime operation: load agents. |
-| [app.js](app.js#L964) | `selectAgent` | `agentId: unknown` | `Promise<unknown>` | Perform the browser runtime operation: select agent. |
-| [app.js](app.js#L966) | `loadGraph` | `None` | `Promise<unknown>` | Perform the browser runtime operation: load graph. |
-| [app.js](app.js#L968) | `traceUrl` | `cursor: unknown` | `unknown` | Perform the browser runtime operation: trace url. |
-| [app.js](app.js#L970) | `isTraceVisible` | `event: unknown` | `unknown` | Perform the browser runtime operation: is trace visible. |
-| [app.js](app.js#L976) | `loadTrace` | `reset: unknown` | `Promise<unknown>` | Perform the browser runtime operation: load trace. |
-| [app.js](app.js#L977) | `agentContextStats` | `agent: unknown` | `unknown` | Perform the browser runtime operation: agent context stats. |
-| [app.js](app.js#L1000) | `renderAgentTopology` | `agents: unknown, graph: unknown` | `unknown` | Perform the browser runtime operation: render agent topology. |
-| [app.js](app.js#L1015) | `loadInspectorAgents` | `None` | `Promise<unknown>` | Perform the browser runtime operation: load inspector agents. |
-| [app.js](app.js#L1017) | `loadGraphEditInfo` | `None` | `Promise<unknown>` | Perform the browser runtime operation: load graph edit info. |
-| [app.js](app.js#L1024) | `usageCells` | `usage: unknown, run: unknown` | `unknown` | Perform the browser runtime operation: usage cells. |
-| [app.js](app.js#L1025) | `value` | `key: unknown` | `unknown` | Perform the browser runtime operation: value. |
-| [app.js](app.js#L1034) | `loadUsage` | `None` | `Promise<unknown>` | Perform the browser runtime operation: load usage. |
-| [app.js](app.js#L1035) | `selectInspectorPanel` | `panel: unknown, refresh: unknown, open: unknown` | `unknown` | Perform the browser runtime operation: select inspector panel. |
-| [app.js](app.js#L1036) | `initInspectorTabs` | `None` | `unknown` | Perform the browser runtime operation: init inspector tabs. |
-| [app.js](app.js#L1038) | `refreshActiveInspector` | `None` | `unknown` | Perform the browser runtime operation: refresh active inspector. |
-| [app.js](app.js#L1043) | `knownPlanAgents` | `None` | `unknown` | Perform the browser runtime operation: known plan agents. |
-| [app.js](app.js#L1044) | `renderPlanAgentPicker` | `None` | `unknown` | Perform the browser runtime operation: render plan agent picker. |
-| [app.js](app.js#L1045) | `loadPlan` | `None` | `Promise<unknown>` | Perform the browser runtime operation: load plan. |
-| [app.js](app.js#L1047) | `loadHistory` | `None` | `Promise<unknown>` | Perform the browser runtime operation: load history. |
-| [app.js](app.js#L1082) | `loadOlderMessages` | `None` | `Promise<unknown>` | Perform the browser runtime operation: load older messages. |
-| [app.js](app.js#L1116) | `rehydrateSelectedView` | `options: object` | `Promise<unknown>` | Perform the browser runtime operation: rehydrate selected view. |
-| [app.js](app.js#L1117) | `switchSession` | `selected: unknown` | `Promise<unknown>` | Perform the browser runtime operation: switch session. |
-| [app.js](app.js#L1166) | `start` | `message: unknown, images: unknown, targetSession: unknown, files: unknown` | `Promise<unknown>` | Perform the browser runtime operation: start. |
-| [app.js](app.js#L1195) | `clearCompactStatus` | `None` | `unknown` | Perform the browser runtime operation: clear compact status. |
-| [app.js](app.js#L1196) | `scheduleCompactionRender` | `key: unknown` | `unknown` | Perform the browser runtime operation: schedule compaction render. |
-| [app.js](app.js#L1204) | `compactCardEvent` | `event: unknown, manual: unknown` | `unknown` | Perform the browser runtime operation: compact card event. |
-| [app.js](app.js#L1226) | `debounce` | `fn: unknown, wait: unknown, { maxWait: unknown` | `unknown` | Perform the browser runtime operation: debounce. |
-| [app.js](app.js#L1247) | `pushTraceEvent` | `event: unknown` | `unknown` | Perform the browser runtime operation: push trace event. |
-| [app.js](app.js#L1252) | `indexTraceEvent` | `event: unknown` | `unknown` | Perform the browser runtime operation: index trace event. |
-| [app.js](app.js#L1258) | `rebuildTraceEventIndex` | `None` | `unknown` | Perform the browser runtime operation: rebuild trace event index. |
-| [app.js](app.js#L1269) | `handleEvent` | `event: unknown` | `unknown` | Perform the browser runtime operation: handle event. |
-| [app.js](app.js#L1304) | `finish` | `None` | `unknown` | Perform the browser runtime operation: finish. |
-| [app.js](app.js#L1306) | `showSlashHelp` | `None` | `unknown` | Perform the browser runtime operation: show slash help. |
-| [app.js](app.js#L1319) | `sessionByName` | `name: unknown` | `unknown` | Perform the browser runtime operation: session by name. |
-| [app.js](app.js#L1320) | `switchSessionByName` | `name: unknown` | `Promise<unknown>` | Perform the browser runtime operation: switch session by name. |
-| [app.js](app.js#L1321) | `deleteSessionByName` | `name: unknown` | `Promise<unknown>` | Perform the browser runtime operation: delete session by name. |
-| [app.js](app.js#L1324) | `openSessionWorkspace` | `targetId: unknown` | `Promise<unknown>` | Perform the browser runtime operation: open session workspace. |
-| [app.js](app.js#L1332) | `deleteSession` | `targetId: unknown, name: unknown` | `Promise<unknown>` | Perform the browser runtime operation: delete session. |
-| [app.js](app.js#L1333) | `runStop` | `None` | `Promise<unknown>` | Perform the browser runtime operation: run stop. |
-| [app.js](app.js#L1334) | `runForceStop` | `None` | `Promise<unknown>` | Perform the browser runtime operation: run force stop. |
-| [app.js](app.js#L1336) | `runCompact` | `agent: unknown` | `Promise<unknown>` | Perform the browser runtime operation: run compact. |
-| [app.js](app.js#L1350) | `handleCompactStage` | `record: unknown, startedSession: unknown, requestedAgent: unknown` | `unknown` | Perform the browser runtime operation: handle compact stage. |
-| [app.js](app.js#L1384) | `dispatchSlashCommand` | `parsed: unknown` | `unknown` | Perform the browser runtime operation: dispatch slash command. |
-| [app.js](app.js#L1392) | `resizeComposer` | `None` | `unknown` | Perform the browser runtime operation: resize composer. |
-| [app.js](app.js#L1393) | `applyRunGraphEvent` | `event: unknown` | `unknown` | Perform the browser runtime operation: apply run graph event. |
-| [app.js](app.js#L1394) | `handleRunGraphEvent` | `event: unknown` | `unknown` | Perform the browser runtime operation: handle run graph event. |
-| [app.js](app.js#L1395) | `connectRunGraphEvents` | `None` | `unknown` | Perform the browser runtime operation: connect run graph events. |
-| [app.js](app.js#L1396) | `connectLifecycleEvents` | `None` | `unknown` | Perform the browser runtime operation: connect lifecycle events. |
-| [app.js](app.js#L1397) | `restoreRunState` | `None` | `Promise<unknown>` | Perform the browser runtime operation: restore run state. |
-| [app.js](app.js#L1409) | `loadContextOrder` | `None` | `Promise<unknown>` | Perform the browser runtime operation: load context order. |
-| [app.js](app.js#L1437) | `contextOrderFailure` | `message: unknown` | `unknown` | Perform the browser runtime operation: context order failure. |
-| [app.js](app.js#L1445) | `persistContextOrder` | `priorities: unknown` | `Promise<unknown>` | Perform the browser runtime operation: persist context order. |
-| [app.js](app.js#L1468) | `saveContextOrder` | `rows: unknown` | `Promise<unknown>` | Perform the browser runtime operation: save context order. |
-| [app.js](app.js#L1475) | `reorderContextBlocks` | `from: unknown, to: unknown` | `Promise<unknown>` | Perform the browser runtime operation: reorder context blocks. |
-| [app.js](app.js#L1499) | `resetContextOrder` | `None` | `Promise<unknown>` | Perform the browser runtime operation: reset context order. |
-| [app.js](app.js#L1525) | `confirmConnectorLeave` | `None` | `unknown` | Perform the browser runtime operation: confirm connector leave. |
-| [app.js](app.js#L1531) | `save` | `None` | `unknown` | Perform the browser runtime operation: save. |
-| [app.js](app.js#L1533) | `cleanup` | `None` | `unknown` | Perform the browser runtime operation: cleanup. |
-| [app.js](app.js#L1570) | `closeConnectorSettings` | `None` | `Promise<unknown>` | Perform the browser runtime operation: close connector settings. |
-| [app.js](app.js#L1623) | `pickWorkspaceDirectory` | `None` | `Promise<unknown>` | Perform the browser runtime operation: pick workspace directory. |
-| [app.js](app.js#L1624) | `createAndSwitchSession` | `name: unknown, projectPath: unknown, projectId: unknown` | `Promise<unknown>` | Perform the browser runtime operation: create and switch session. |
-| [app.js](app.js#L1642) | `populateNewSessionProjects` | `None` | `unknown` | Perform the browser runtime operation: populate new session projects. |
-| [app.js](app.js#L1699) | `moveSessionGroupLabel` | `groupId: unknown` | `unknown` | Perform the browser runtime operation: move session group label. |
-| [app.js](app.js#L1703) | `updateMoveSessionSubmit` | `None` | `unknown` | Perform the browser runtime operation: update move session submit. |
-| [app.js](app.js#L1710) | `openMoveSessionDialog` | `targetSessionId: unknown, sessionName: unknown` | `unknown` | Perform the browser runtime operation: open move session dialog. |
-| [app.js](app.js#L1793) | `loadProviders` | `None` | `Promise<unknown>` | Perform the browser runtime operation: load providers. |
-| [app.js](app.js#L1795) | `contextHandlerLabel` | `spec: unknown` | `unknown` | Perform the browser runtime operation: context handler label. |
-| [app.js](app.js#L1796) | `contextSettingValue` | `handlerId: unknown, key: unknown, fallback: unknown` | `unknown` | Perform the browser runtime operation: context setting value. |
-| [app.js](app.js#L1797) | `renderContextHandlerSettings` | `spec: unknown` | `unknown` | Perform the browser runtime operation: render context handler settings. |
-| [app.js](app.js#L1808) | `collectContextSettings` | `None` | `unknown` | Perform the browser runtime operation: collect context settings. |
-| [app.js](app.js#L1817) | `renderContextHandlerOptions` | `None` | `unknown` | Perform the browser runtime operation: render context handler options. |
-| [app.js](app.js#L1819) | `loadContextHandlers` | `None` | `Promise<unknown>` | Perform the browser runtime operation: load context handlers. |
-| [app.js](app.js#L1839) | `initializeConsole` | `None` | `Promise<unknown>` | Perform the browser runtime operation: initialize console. |
+| [app.js](app.js#L19) | `applyTheme` | `theme: unknown` | `unknown` | Perform the browser runtime operation: apply theme. |
+| [app.js](app.js#L32) | `initTheme` | `None` | `unknown` | Perform the browser runtime operation: init theme. |
+| [app.js](app.js#L45) | `getActivePane` | `None` | `unknown` | Perform the browser runtime operation: get active pane. |
+| [app.js](app.js#L48) | `trace` | `args: unknown` | `unknown` | Perform the browser runtime operation: trace. |
+| [app.js](app.js#L58) | `handleSplitSession` | `sessionId: unknown, agentId: unknown` | `unknown` | Perform the browser runtime operation: handle split session. |
+| [app.js](app.js#L80) | `onActivePaneSessionChange` | `value: unknown` | `unknown` | Perform the browser runtime operation: on active pane session change. |
+| [app.js](app.js#L86) | `onActivePaneChange` | `controller: unknown` | `unknown` | Perform the browser runtime operation: on active pane change. |
+| [app.js](app.js#L136) | `initializeConsole` | `None` | `Promise<unknown>` | Perform the browser runtime operation: initialize console. |
 | [components/agent-graph-view.js](components/agent-graph-view.js#L6) | `createAgentGraphView` | `options: object` | `unknown` | Perform the browser runtime operation: create agent graph view. |
 | [components/agent-graph-view.js](components/agent-graph-view.js#L13) | `release` | `None` | `unknown` | Perform the browser runtime operation: release. |
 | [components/agent-graph-view.js](components/agent-graph-view.js#L22) | `render` | `options: object` | `unknown` | Perform the browser runtime operation: render. |
@@ -450,42 +302,45 @@ Trace reverse pagination now passes before seq. No provider SDK or SQLite access
 | [components/call-reader.js](components/call-reader.js#L146) | `refresh` | `None` | `Promise<unknown>` | Perform the browser runtime operation: refresh. |
 | [components/call-reader.js](components/call-reader.js#L157) | `reset` | `None` | `unknown` | Perform the browser runtime operation: reset. |
 | [components/chat-view.js](components/chat-view.js#L15) | `createChatView` | `options: object` | `unknown` | Perform the browser runtime operation: create chat view. |
-| [components/chat-view.js](components/chat-view.js#L39) | `isAtLatest` | `None` | `unknown` | Perform the browser runtime operation: is at latest. |
-| [components/chat-view.js](components/chat-view.js#L54) | `setFollowState` | `next: unknown` | `unknown` | Perform the browser runtime operation: set follow state. |
-| [components/chat-view.js](components/chat-view.js#L68) | `updateFollowState` | `None` | `unknown` | Perform the browser runtime operation: update follow state. |
-| [components/chat-view.js](components/chat-view.js#L86) | `scrollToLatestIfFollowing` | `None` | `unknown` | Perform the browser runtime operation: scroll to latest if following. |
-| [components/chat-view.js](components/chat-view.js#L101) | `scrollChatTo` | `top: unknown` | `unknown` | Perform the browser runtime operation: scroll chat to. |
-| [components/chat-view.js](components/chat-view.js#L113) | `followLatest` | `None` | `unknown` | Perform the browser runtime operation: follow latest. |
-| [components/chat-view.js](components/chat-view.js#L124) | `isFollowing` | `None` | `unknown` | Perform the browser runtime operation: is following. |
-| [components/chat-view.js](components/chat-view.js#L132) | `removeWelcome` | `None` | `unknown` | Perform the browser runtime operation: remove welcome. |
-| [components/chat-view.js](components/chat-view.js#L136) | `copyResult` | `text: unknown, button: unknown` | `Promise<unknown>` | Perform the browser runtime operation: copy result. |
-| [components/chat-view.js](components/chat-view.js#L153) | `legacyPythonContainerToJson` | `source: unknown` | `unknown` | Perform the browser runtime operation: legacy python container to json. |
-| [components/chat-view.js](components/chat-view.js#L210) | `decodeJson` | `value: unknown` | `unknown` | Perform the browser runtime operation: decode json. |
-| [components/chat-view.js](components/chat-view.js#L244) | `decodeDisplayString` | `value: unknown` | `unknown` | Perform the browser runtime operation: decode display string. |
-| [components/chat-view.js](components/chat-view.js#L266) | `renderJson` | `value: unknown` | `unknown` | Perform the browser runtime operation: render json. |
-| [components/chat-view.js](components/chat-view.js#L288) | `renderToolPayload` | `value: unknown, emptyText: unknown` | `unknown` | Perform the browser runtime operation: render tool payload. |
-| [components/chat-view.js](components/chat-view.js#L296) | `formatDuration` | `durationMs: unknown` | `unknown` | Perform the browser runtime operation: format duration. |
-| [components/chat-view.js](components/chat-view.js#L304) | `toolPreview` | `tool: unknown` | `unknown` | Perform the browser runtime operation: tool preview. |
-| [components/chat-view.js](components/chat-view.js#L320) | `renderTools` | `tools: unknown` | `unknown` | Perform the browser runtime operation: render tools. |
-| [components/chat-view.js](components/chat-view.js#L340) | `formatClock` | `timestamp: unknown` | `unknown` | Perform the browser runtime operation: format clock. |
-| [components/chat-view.js](components/chat-view.js#L345) | `pad` | `value: unknown` | `unknown` | Perform the browser runtime operation: pad. |
-| [components/chat-view.js](components/chat-view.js#L350) | `buildTokenStats` | `usage: unknown, modelDurationMs: unknown, timestamp: unknown, roundDurationMs: unknown` | `unknown` | Perform the browser runtime operation: build token stats. |
-| [components/chat-view.js](components/chat-view.js#L352) | `n` | `value: unknown` | `unknown` | Perform the browser runtime operation: n. |
-| [components/chat-view.js](components/chat-view.js#L356) | `fmt` | `value: unknown` | `unknown` | Perform the browser runtime operation: fmt. |
-| [components/chat-view.js](components/chat-view.js#L397) | `buildMessage` | `message: unknown, agentName: unknown` | `unknown` | Perform the browser runtime operation: build message. |
-| [components/chat-view.js](components/chat-view.js#L439) | `buildSteer` | `message: unknown` | `unknown` | Perform the browser runtime operation: build steer. |
-| [components/chat-view.js](components/chat-view.js#L458) | `append` | `message: unknown, agentName: unknown` | `unknown` | Perform the browser runtime operation: append. |
-| [components/chat-view.js](components/chat-view.js#L465) | `upsertCompaction` | `event: unknown` | `unknown` | Perform the browser runtime operation: upsert compaction. |
-| [components/chat-view.js](components/chat-view.js#L503) | `upsertSteer` | `steering: unknown` | `unknown` | Perform the browser runtime operation: upsert steer. |
-| [components/chat-view.js](components/chat-view.js#L514) | `beginStream` | `agentName: unknown` | `unknown` | Perform the browser runtime operation: begin stream. |
-| [components/chat-view.js](components/chat-view.js#L526) | `updateReasoningFollow` | `None` | `unknown` | Perform the browser runtime operation: update reasoning follow. |
-| [components/chat-view.js](components/chat-view.js#L530) | `afterReasoningRender` | `None` | `unknown` | Perform the browser runtime operation: after reasoning render. |
-| [components/chat-view.js](components/chat-view.js#L537) | `updateTool` | `tool: unknown` | `unknown` | Perform the browser runtime operation: update tool. |
-| [components/chat-view.js](components/chat-view.js#L588) | `appendError` | `title: unknown, message: unknown, rawContent: unknown` | `unknown` | Perform the browser runtime operation: append error. |
-| [components/chat-view.js](components/chat-view.js#L601) | `render` | `messages: unknown, assistantLabel: unknown` | `unknown` | Perform the browser runtime operation: render. |
-| [components/chat-view.js](components/chat-view.js#L607) | `applyScroll` | `None` | `unknown` | Perform the browser runtime operation: apply scroll. |
+| [components/chat-view.js](components/chat-view.js#L16) | `chatRoot` | `None` | `unknown` | Perform the browser runtime operation: chat root. |
+| [components/chat-view.js](components/chat-view.js#L17) | `loadMoreButton` | `None` | `unknown` | Perform the browser runtime operation: load more button. |
+| [components/chat-view.js](components/chat-view.js#L44) | `isAtLatest` | `None` | `unknown` | Perform the browser runtime operation: is at latest. |
+| [components/chat-view.js](components/chat-view.js#L59) | `setFollowState` | `next: unknown` | `unknown` | Perform the browser runtime operation: set follow state. |
+| [components/chat-view.js](components/chat-view.js#L73) | `updateFollowState` | `None` | `unknown` | Perform the browser runtime operation: update follow state. |
+| [components/chat-view.js](components/chat-view.js#L91) | `scrollToLatestIfFollowing` | `None` | `unknown` | Perform the browser runtime operation: scroll to latest if following. |
+| [components/chat-view.js](components/chat-view.js#L106) | `scrollChatTo` | `top: unknown` | `unknown` | Perform the browser runtime operation: scroll chat to. |
+| [components/chat-view.js](components/chat-view.js#L118) | `followLatest` | `None` | `unknown` | Perform the browser runtime operation: follow latest. |
+| [components/chat-view.js](components/chat-view.js#L129) | `isFollowing` | `None` | `unknown` | Perform the browser runtime operation: is following. |
+| [components/chat-view.js](components/chat-view.js#L137) | `removeWelcome` | `None` | `unknown` | Perform the browser runtime operation: remove welcome. |
+| [components/chat-view.js](components/chat-view.js#L141) | `copyResult` | `text: unknown, button: unknown` | `Promise<unknown>` | Perform the browser runtime operation: copy result. |
+| [components/chat-view.js](components/chat-view.js#L158) | `legacyPythonContainerToJson` | `source: unknown` | `unknown` | Perform the browser runtime operation: legacy python container to json. |
+| [components/chat-view.js](components/chat-view.js#L215) | `decodeJson` | `value: unknown` | `unknown` | Perform the browser runtime operation: decode json. |
+| [components/chat-view.js](components/chat-view.js#L249) | `decodeDisplayString` | `value: unknown` | `unknown` | Perform the browser runtime operation: decode display string. |
+| [components/chat-view.js](components/chat-view.js#L271) | `renderJson` | `value: unknown` | `unknown` | Perform the browser runtime operation: render json. |
+| [components/chat-view.js](components/chat-view.js#L293) | `renderToolPayload` | `value: unknown, emptyText: unknown` | `unknown` | Perform the browser runtime operation: render tool payload. |
+| [components/chat-view.js](components/chat-view.js#L301) | `formatDuration` | `durationMs: unknown` | `unknown` | Perform the browser runtime operation: format duration. |
+| [components/chat-view.js](components/chat-view.js#L309) | `toolPreview` | `tool: unknown` | `unknown` | Perform the browser runtime operation: tool preview. |
+| [components/chat-view.js](components/chat-view.js#L325) | `renderTools` | `tools: unknown` | `unknown` | Perform the browser runtime operation: render tools. |
+| [components/chat-view.js](components/chat-view.js#L345) | `formatClock` | `timestamp: unknown` | `unknown` | Perform the browser runtime operation: format clock. |
+| [components/chat-view.js](components/chat-view.js#L350) | `pad` | `value: unknown` | `unknown` | Perform the browser runtime operation: pad. |
+| [components/chat-view.js](components/chat-view.js#L355) | `buildTokenStats` | `usage: unknown, modelDurationMs: unknown, timestamp: unknown, roundDurationMs: unknown` | `unknown` | Perform the browser runtime operation: build token stats. |
+| [components/chat-view.js](components/chat-view.js#L357) | `n` | `value: unknown` | `unknown` | Perform the browser runtime operation: n. |
+| [components/chat-view.js](components/chat-view.js#L361) | `fmt` | `value: unknown` | `unknown` | Perform the browser runtime operation: fmt. |
+| [components/chat-view.js](components/chat-view.js#L402) | `buildMessage` | `message: unknown, agentName: unknown` | `unknown` | Perform the browser runtime operation: build message. |
+| [components/chat-view.js](components/chat-view.js#L444) | `buildSteer` | `message: unknown` | `unknown` | Perform the browser runtime operation: build steer. |
+| [components/chat-view.js](components/chat-view.js#L463) | `append` | `message: unknown, agentName: unknown` | `unknown` | Perform the browser runtime operation: append. |
+| [components/chat-view.js](components/chat-view.js#L470) | `upsertCompaction` | `event: unknown` | `unknown` | Perform the browser runtime operation: upsert compaction. |
+| [components/chat-view.js](components/chat-view.js#L508) | `upsertSteer` | `steering: unknown` | `unknown` | Perform the browser runtime operation: upsert steer. |
+| [components/chat-view.js](components/chat-view.js#L519) | `beginStream` | `agentName: unknown` | `unknown` | Perform the browser runtime operation: begin stream. |
+| [components/chat-view.js](components/chat-view.js#L531) | `updateReasoningFollow` | `None` | `unknown` | Perform the browser runtime operation: update reasoning follow. |
+| [components/chat-view.js](components/chat-view.js#L535) | `afterReasoningRender` | `None` | `unknown` | Perform the browser runtime operation: after reasoning render. |
+| [components/chat-view.js](components/chat-view.js#L542) | `updateTool` | `tool: unknown` | `unknown` | Perform the browser runtime operation: update tool. |
+| [components/chat-view.js](components/chat-view.js#L593) | `appendError` | `title: unknown, message: unknown, rawContent: unknown` | `unknown` | Perform the browser runtime operation: append error. |
+| [components/chat-view.js](components/chat-view.js#L606) | `render` | `messages: unknown, assistantLabel: unknown` | `unknown` | Perform the browser runtime operation: render. |
+| [components/chat-view.js](components/chat-view.js#L612) | `applyScroll` | `None` | `unknown` | Perform the browser runtime operation: apply scroll. |
 | [components/composer-add.js](components/composer-add.js#L2) | `initComposerAdd` | `options: object` | `unknown` | Perform the browser runtime operation: init composer add. |
 | [components/composer-add.js](components/composer-add.js#L3) | `close` | `focus: unknown` | `unknown` | Perform the browser runtime operation: close. |
+| [components/composer-add.js](components/composer-add.js#L19) | `destroy` | `None` | `unknown` | Perform the browser runtime operation: destroy. |
 | [components/composer-scope.js](components/composer-scope.js#L22) | `summarize` | `state: unknown` | `unknown` | Perform the browser runtime operation: summarize. |
 | [components/composer-scope.js](components/composer-scope.js#L34) | `connectorMarkup` | `state: unknown` | `unknown` | Perform the browser runtime operation: connector markup. |
 | [components/composer-scope.js](components/composer-scope.js#L48) | `promptMarkup` | `None` | `unknown` | Perform the browser runtime operation: prompt markup. |
@@ -496,6 +351,9 @@ Trace reverse pagination now passes before seq. No provider SDK or SQLite access
 | [components/composer-scope.js](components/composer-scope.js#L160) | `createComposerScope` | `options: object` | `unknown` | Perform the browser runtime operation: create composer scope. |
 | [components/composer-scope.js](components/composer-scope.js#L177) | `setOpen` | `target: unknown` | `unknown` | Perform the browser runtime operation: set open. |
 | [components/composer-scope.js](components/composer-scope.js#L192) | `refresh` | `None` | `unknown` | Perform the browser runtime operation: refresh. |
+| [components/composer-scope.js](components/composer-scope.js#L261) | `closeOnOutsidePointer` | `event: unknown` | `unknown` | Perform the browser runtime operation: close on outside pointer. |
+| [components/composer-scope.js](components/composer-scope.js#L267) | `closeOnEscape` | `event: unknown` | `unknown` | Perform the browser runtime operation: close on escape. |
+| [components/composer-scope.js](components/composer-scope.js#L277) | `destroy` | `None` | `unknown` | Perform the browser runtime operation: destroy. |
 | [components/connector-select.js](components/connector-select.js#L3) | `renderConnectorSelect` | `select: unknown, connectors: unknown, selectedId: unknown` | `unknown` | Perform the browser runtime operation: render connector select. |
 | [components/connector-workspace.js](components/connector-workspace.js#L4) | `createConnectorWorkspace` | `options: object` | `unknown` | Perform the browser runtime operation: create connector workspace. |
 | [components/connector-workspace.js](components/connector-workspace.js#L16) | `draft` | `None` | `unknown` | Perform the browser runtime operation: draft. |
@@ -559,8 +417,9 @@ Trace reverse pagination now passes before seq. No provider SDK or SQLite access
 | [components/external-agent-hub-view.js](components/external-agent-hub-view.js#L306) | `setBusy` | `text: unknown` | `unknown` | Perform the browser runtime operation: set busy. |
 | [components/external-agent-hub-view.js](components/external-agent-hub-view.js#L307) | `renderError` | `container: unknown, error: unknown` | `unknown` | Perform the browser runtime operation: render error. |
 | [components/file-composer.js](components/file-composer.js#L2) | `createFileComposer` | `options: object` | `unknown` | Perform the browser runtime operation: create file composer. |
-| [components/file-composer.js](components/file-composer.js#L4) | `render` | `None` | `unknown` | Perform the browser runtime operation: render. |
-| [components/file-composer.js](components/file-composer.js#L10) | `addFiles` | `items: unknown` | `unknown` | Perform the browser runtime operation: add files. |
+| [components/file-composer.js](components/file-composer.js#L5) | `getDraft` | `id: unknown` | `unknown` | Perform the browser runtime operation: get draft. |
+| [components/file-composer.js](components/file-composer.js#L10) | `render` | `None` | `unknown` | Perform the browser runtime operation: render. |
+| [components/file-composer.js](components/file-composer.js#L33) | `addFiles` | `items: unknown` | `unknown` | Perform the browser runtime operation: add files. |
 | [components/image-composer.js](components/image-composer.js#L2) | `attachmentImageUrl` | `sessionId: unknown, image: unknown` | `unknown` | Perform the browser runtime operation: attachment image url. |
 | [components/image-composer.js](components/image-composer.js#L7) | `createImageComposer` | `options: object` | `unknown` | Perform the browser runtime operation: create image composer. |
 | [components/image-composer.js](components/image-composer.js#L15) | `render` | `None` | `unknown` | Perform the browser runtime operation: render. |
@@ -581,26 +440,26 @@ Trace reverse pagination now passes before seq. No provider SDK or SQLite access
 | [components/navigation-panel.js](components/navigation-panel.js#L32) | `emptyMarkup` | `message: unknown` | `unknown` | Perform the browser runtime operation: empty markup. |
 | [components/navigation-panel.js](components/navigation-panel.js#L36) | `localized` | `key: unknown, fallback: unknown` | `unknown` | Perform the browser runtime operation: localized. |
 | [components/navigation-panel.js](components/navigation-panel.js#L41) | `createNavigationPanel` | `options: object` | `unknown` | Perform the browser runtime operation: create navigation panel. |
-| [components/navigation-panel.js](components/navigation-panel.js#L65) | `railButtons` | `None` | `unknown` | Perform the browser runtime operation: rail buttons. |
-| [components/navigation-panel.js](components/navigation-panel.js#L69) | `groupName` | `snapshot: unknown, groupId: unknown` | `unknown` | Perform the browser runtime operation: group name. |
-| [components/navigation-panel.js](components/navigation-panel.js#L74) | `projectGroups` | `snapshot: unknown` | `unknown` | Perform the browser runtime operation: project groups. |
-| [components/navigation-panel.js](components/navigation-panel.js#L98) | `optionMarkup` | `options: object` | `unknown` | Perform the browser runtime operation: option markup. |
-| [components/navigation-panel.js](components/navigation-panel.js#L104) | `pinnedMarkup` | `snapshot: unknown, query: unknown` | `unknown` | Perform the browser runtime operation: pinned markup. |
-| [components/navigation-panel.js](components/navigation-panel.js#L143) | `projectsMarkup` | `snapshot: unknown, query: unknown` | `unknown` | Perform the browser runtime operation: projects markup. |
-| [components/navigation-panel.js](components/navigation-panel.js#L167) | `sessionsMarkup` | `snapshot: unknown, query: unknown` | `unknown` | Perform the browser runtime operation: sessions markup. |
-| [components/navigation-panel.js](components/navigation-panel.js#L172) | `matches` | `session: unknown, groupId: unknown` | `unknown` | Perform the browser runtime operation: matches. |
-| [components/navigation-panel.js](components/navigation-panel.js#L211) | `agentMarkup` | `snapshot: unknown, query: unknown` | `unknown` | Perform the browser runtime operation: agent markup. |
-| [components/navigation-panel.js](components/navigation-panel.js#L220) | `roleOf` | `agent: unknown` | `unknown` | Perform the browser runtime operation: role of. |
-| [components/navigation-panel.js](components/navigation-panel.js#L223) | `matches` | `agent: unknown` | `unknown` | Perform the browser runtime operation: matches. |
-| [components/navigation-panel.js](components/navigation-panel.js#L230) | `option` | `agent: unknown` | `unknown` | Perform the browser runtime operation: option. |
-| [components/navigation-panel.js](components/navigation-panel.js#L249) | `syncRail` | `snapshot: unknown` | `unknown` | Perform the browser runtime operation: sync rail. |
-| [components/navigation-panel.js](components/navigation-panel.js#L268) | `saveScroll` | `None` | `unknown` | Perform the browser runtime operation: save scroll. |
-| [components/navigation-panel.js](components/navigation-panel.js#L276) | `renderResults` | `None` | `unknown` | Perform the browser runtime operation: render results. |
-| [components/navigation-panel.js](components/navigation-panel.js#L311) | `renderShell` | `None` | `unknown` | Perform the browser runtime operation: render shell. |
-| [components/navigation-panel.js](components/navigation-panel.js#L340) | `open` | `view: unknown, trigger: unknown` | `unknown` | Perform the browser runtime operation: open. |
-| [components/navigation-panel.js](components/navigation-panel.js#L367) | `close` | `options: object` | `unknown` | Perform the browser runtime operation: close. |
-| [components/navigation-panel.js](components/navigation-panel.js#L387) | `refresh` | `None` | `unknown` | Perform the browser runtime operation: refresh. |
-| [components/navigation-panel.js](components/navigation-panel.js#L397) | `localeChanged` | `None` | `unknown` | Perform the browser runtime operation: locale changed. |
+| [components/navigation-panel.js](components/navigation-panel.js#L68) | `railButtons` | `None` | `unknown` | Perform the browser runtime operation: rail buttons. |
+| [components/navigation-panel.js](components/navigation-panel.js#L72) | `groupName` | `snapshot: unknown, groupId: unknown` | `unknown` | Perform the browser runtime operation: group name. |
+| [components/navigation-panel.js](components/navigation-panel.js#L77) | `projectGroups` | `snapshot: unknown` | `unknown` | Perform the browser runtime operation: project groups. |
+| [components/navigation-panel.js](components/navigation-panel.js#L101) | `optionMarkup` | `options: object` | `unknown` | Perform the browser runtime operation: option markup. |
+| [components/navigation-panel.js](components/navigation-panel.js#L109) | `pinnedMarkup` | `snapshot: unknown, query: unknown` | `unknown` | Perform the browser runtime operation: pinned markup. |
+| [components/navigation-panel.js](components/navigation-panel.js#L148) | `projectsMarkup` | `snapshot: unknown, query: unknown` | `unknown` | Perform the browser runtime operation: projects markup. |
+| [components/navigation-panel.js](components/navigation-panel.js#L172) | `sessionsMarkup` | `snapshot: unknown, query: unknown` | `unknown` | Perform the browser runtime operation: sessions markup. |
+| [components/navigation-panel.js](components/navigation-panel.js#L177) | `matches` | `session: unknown, groupId: unknown` | `unknown` | Perform the browser runtime operation: matches. |
+| [components/navigation-panel.js](components/navigation-panel.js#L216) | `agentMarkup` | `snapshot: unknown, query: unknown` | `unknown` | Perform the browser runtime operation: agent markup. |
+| [components/navigation-panel.js](components/navigation-panel.js#L225) | `roleOf` | `agent: unknown` | `unknown` | Perform the browser runtime operation: role of. |
+| [components/navigation-panel.js](components/navigation-panel.js#L228) | `matches` | `agent: unknown` | `unknown` | Perform the browser runtime operation: matches. |
+| [components/navigation-panel.js](components/navigation-panel.js#L235) | `option` | `agent: unknown` | `unknown` | Perform the browser runtime operation: option. |
+| [components/navigation-panel.js](components/navigation-panel.js#L256) | `syncRail` | `snapshot: unknown` | `unknown` | Perform the browser runtime operation: sync rail. |
+| [components/navigation-panel.js](components/navigation-panel.js#L275) | `saveScroll` | `None` | `unknown` | Perform the browser runtime operation: save scroll. |
+| [components/navigation-panel.js](components/navigation-panel.js#L283) | `renderResults` | `None` | `unknown` | Perform the browser runtime operation: render results. |
+| [components/navigation-panel.js](components/navigation-panel.js#L318) | `renderShell` | `None` | `unknown` | Perform the browser runtime operation: render shell. |
+| [components/navigation-panel.js](components/navigation-panel.js#L347) | `open` | `view: unknown, trigger: unknown` | `unknown` | Perform the browser runtime operation: open. |
+| [components/navigation-panel.js](components/navigation-panel.js#L374) | `close` | `options: object` | `unknown` | Perform the browser runtime operation: close. |
+| [components/navigation-panel.js](components/navigation-panel.js#L394) | `refresh` | `None` | `unknown` | Perform the browser runtime operation: refresh. |
+| [components/navigation-panel.js](components/navigation-panel.js#L404) | `localeChanged` | `None` | `unknown` | Perform the browser runtime operation: locale changed. |
 | [components/note-index-settings.js](components/note-index-settings.js#L4) | `initNoteIndexSettings` | `readSession: unknown, readAgent: unknown` | `unknown` | Perform the browser runtime operation: init note index settings. |
 | [components/note-index-settings.js](components/note-index-settings.js#L9) | `json` | `url: unknown, options: unknown` | `Promise<unknown>` | Perform the browser runtime operation: json. |
 | [components/note-index-settings.js](components/note-index-settings.js#L10) | `policyUrl` | `id: unknown` | `unknown` | Perform the browser runtime operation: policy url. |
@@ -609,26 +468,36 @@ Trace reverse pagination now passes before seq. No provider SDK or SQLite access
 | [components/notes-view.js](components/notes-view.js#L11) | `draft` | `scope: unknown` | `unknown` | Perform the browser runtime operation: draft. |
 | [components/notes-view.js](components/notes-view.js#L12) | `formatDate` | `value: unknown` | `unknown` | Perform the browser runtime operation: format date. |
 | [components/notes-view.js](components/notes-view.js#L15) | `createNotesView` | `root: unknown` | `unknown` | Perform the browser runtime operation: create notes view. |
-| [components/notes-view.js](components/notes-view.js#L31) | `updatePinState` | `None` | `unknown` | Perform the browser runtime operation: update pin state. |
-| [components/notes-view.js](components/notes-view.js#L41) | `setError` | `message: unknown` | `unknown` | Perform the browser runtime operation: set error. |
-| [components/notes-view.js](components/notes-view.js#L42) | `url` | `suffix: unknown` | `unknown` | Perform the browser runtime operation: url. |
-| [components/notes-view.js](components/notes-view.js#L43) | `updateCount` | `None` | `unknown` | Perform the browser runtime operation: update count. |
-| [components/notes-view.js](components/notes-view.js#L44) | `syncScopeTabs` | `None` | `unknown` | Perform the browser runtime operation: sync scope tabs. |
-| [components/notes-view.js](components/notes-view.js#L45) | `renderList` | `None` | `unknown` | Perform the browser runtime operation: render list. |
-| [components/notes-view.js](components/notes-view.js#L54) | `updatePreview` | `None` | `unknown` | Perform the browser runtime operation: update preview. |
-| [components/notes-view.js](components/notes-view.js#L55) | `openEditor` | `note: unknown` | `unknown` | Perform the browser runtime operation: open editor. |
-| [components/notes-view.js](components/notes-view.js#L56) | `closeEditor` | `None` | `unknown` | Perform the browser runtime operation: close editor. |
-| [components/notes-view.js](components/notes-view.js#L57) | `load` | `None` | `Promise<unknown>` | Perform the browser runtime operation: load. |
-| [components/notes-view.js](components/notes-view.js#L68) | `save` | `event: unknown` | `Promise<unknown>` | Perform the browser runtime operation: save. |
-| [components/notes-view.js](components/notes-view.js#L77) | `remove` | `None` | `Promise<unknown>` | Perform the browser runtime operation: remove. |
-| [components/notes-view.js](components/notes-view.js#L85) | `setScope` | `next: unknown` | `unknown` | Perform the browser runtime operation: set scope. |
-| [components/notes-view.js](components/notes-view.js#L91) | `owners` | `None` | `Promise<unknown>` | Perform the browser runtime operation: owners. |
+| [components/notes-view.js](components/notes-view.js#L32) | `urlFor` | `targetSessionId: unknown, suffix: unknown` | `unknown` | Perform the browser runtime operation: url for. |
+| [components/notes-view.js](components/notes-view.js#L33) | `url` | `suffix: unknown` | `unknown` | Perform the browser runtime operation: url. |
+| [components/notes-view.js](components/notes-view.js#L34) | `editorTargetAgent` | `None` | `unknown` | Perform the browser runtime operation: editor target agent. |
+| [components/notes-view.js](components/notes-view.js#L35) | `updatePinState` | `None` | `unknown` | Perform the browser runtime operation: update pin state. |
+| [components/notes-view.js](components/notes-view.js#L54) | `setError` | `message: unknown` | `unknown` | Perform the browser runtime operation: set error. |
+| [components/notes-view.js](components/notes-view.js#L55) | `updateCount` | `None` | `unknown` | Perform the browser runtime operation: update count. |
+| [components/notes-view.js](components/notes-view.js#L56) | `syncScopeTabs` | `None` | `unknown` | Perform the browser runtime operation: sync scope tabs. |
+| [components/notes-view.js](components/notes-view.js#L57) | `pinnedAgentsOf` | `note: unknown` | `unknown` | Perform the browser runtime operation: pinned agents of. |
+| [components/notes-view.js](components/notes-view.js#L58) | `pinBadge` | `note: unknown` | `unknown` | Perform the browser runtime operation: pin badge. |
+| [components/notes-view.js](components/notes-view.js#L67) | `renderList` | `None` | `unknown` | Perform the browser runtime operation: render list. |
+| [components/notes-view.js](components/notes-view.js#L80) | `updatePreview` | `None` | `unknown` | Perform the browser runtime operation: update preview. |
+| [components/notes-view.js](components/notes-view.js#L81) | `openEditor` | `note: unknown` | `unknown` | Perform the browser runtime operation: open editor. |
+| [components/notes-view.js](components/notes-view.js#L85) | `finishDialogClosed` | `None` | `unknown` | Perform the browser runtime operation: finish dialog closed. |
+| [components/notes-view.js](components/notes-view.js#L89) | `closeEditor` | `None` | `unknown` | Perform the browser runtime operation: close editor. |
+| [components/notes-view.js](components/notes-view.js#L94) | `load` | `None` | `Promise<unknown>` | Perform the browser runtime operation: load. |
+| [components/notes-view.js](components/notes-view.js#L106) | `save` | `event: unknown` | `Promise<unknown>` | Perform the browser runtime operation: save. |
+| [components/notes-view.js](components/notes-view.js#L126) | `remove` | `None` | `Promise<unknown>` | Perform the browser runtime operation: remove. |
+| [components/notes-view.js](components/notes-view.js#L139) | `setScope` | `next: unknown` | `unknown` | Perform the browser runtime operation: set scope. |
+| [components/notes-view.js](components/notes-view.js#L145) | `owners` | `None` | `Promise<unknown>` | Perform the browser runtime operation: owners. |
 | [components/session-list.js](components/session-list.js#L8) | `renderSessionList` | `options: object` | `unknown` | Perform the browser runtime operation: render session list. |
-| [components/session-list.js](components/session-list.js#L134) | `projectMarkup` | `group: unknown, { selectedId: unknown, currentProjectId: unknown, expanded: unknown, pinnedSessionIds: unknown, pinnedProjectIds }: unknown` | `unknown` | Perform the browser runtime operation: project markup. |
-| [components/session-list.js](components/session-list.js#L159) | `sessionMarkup` | `session: unknown, selectedId: unknown, group: unknown, pinned: unknown` | `unknown` | Perform the browser runtime operation: session markup. |
-| [components/session-list.js](components/session-list.js#L169) | `renderPinned` | `pins: unknown, sessions: unknown, projectById: unknown, selectedId: unknown, currentProjectId: unknown` | `unknown` | Perform the browser runtime operation: render pinned. |
-| [components/session-list.js](components/session-list.js#L185) | `pinnedMarkup` | `options: object` | `unknown` | Perform the browser runtime operation: pinned markup. |
-| [components/session-list.js](components/session-list.js#L189) | `bindPinned` | `pinned: unknown, pins: unknown, onSelect: unknown, onSelectProject: unknown, onPin: unknown, onReorderPins: unknown` | `unknown` | Perform the browser runtime operation: bind pinned. |
+| [components/session-list.js](components/session-list.js#L151) | `projectMarkup` | `group: unknown, { selectedId: unknown, currentProjectId: unknown, expanded: unknown, pinnedSessionIds: unknown, pinnedProjectIds: unknown, statusFor }: unknown` | `unknown` | Perform the browser runtime operation: project markup. |
+| [components/session-list.js](components/session-list.js#L176) | `sessionMarkup` | `session: unknown, selectedId: unknown, group: unknown, pinned: unknown, statusValue: unknown` | `unknown` | Perform the browser runtime operation: session markup. |
+| [components/session-list.js](components/session-list.js#L183) | `label` | `key: unknown` | `unknown` | Perform the browser runtime operation: label. |
+| [components/session-list.js](components/session-list.js#L196) | `bindSessionMenus` | `recent: unknown` | `unknown` | Perform the browser runtime operation: bind session menus. |
+| [components/session-list.js](components/session-list.js#L199) | `items` | `None` | `unknown` | Perform the browser runtime operation: items. |
+| [components/session-list.js](components/session-list.js#L200) | `close` | `focus: unknown` | `unknown` | Perform the browser runtime operation: close. |
+| [components/session-list.js](components/session-list.js#L205) | `open` | `last: unknown` | `unknown` | Perform the browser runtime operation: open. |
+| [components/session-list.js](components/session-list.js#L239) | `renderPinned` | `pins: unknown, sessions: unknown, projectById: unknown, selectedId: unknown, currentProjectId: unknown` | `unknown` | Perform the browser runtime operation: render pinned. |
+| [components/session-list.js](components/session-list.js#L255) | `pinnedMarkup` | `options: object` | `unknown` | Perform the browser runtime operation: pinned markup. |
+| [components/session-list.js](components/session-list.js#L259) | `bindPinned` | `pinned: unknown, pins: unknown, onSelect: unknown, onSelectProject: unknown, onPin: unknown, onReorderPins: unknown` | `unknown` | Perform the browser runtime operation: bind pinned. |
 | [components/slash-palette.js](components/slash-palette.js#L10) | `label` | `state: unknown, match: unknown` | `unknown` | Perform the browser runtime operation: label. |
 | [components/slash-palette.js](components/slash-palette.js#L16) | `signature` | `state: unknown, matches: unknown` | `unknown` | Perform the browser runtime operation: signature. |
 | [components/slash-palette.js](components/slash-palette.js#L33) | `createSlashPalette` | `options: object` | `unknown` | Perform the browser runtime operation: create slash palette. |
@@ -654,6 +523,39 @@ Trace reverse pagination now passes before seq. No provider SDK or SQLite access
 | [controllers/agent-state-controller.js](controllers/agent-state-controller.js#L40) | `runState` | `agentId: unknown, agents: unknown` | `unknown` | Perform the browser runtime operation: run state. |
 | [controllers/agent-state-controller.js](controllers/agent-state-controller.js#L42) | `nodeFor` | `agentId: unknown` | `unknown` | Perform the browser runtime operation: node for. |
 | [controllers/agent-state-controller.js](controllers/agent-state-controller.js#L44) | `acknowledge` | `agentId: unknown, agents: unknown` | `unknown` | Perform the browser runtime operation: acknowledge. |
+| [controllers/app-shell-controller.js](controllers/app-shell-controller.js#L20) | `createAppShell` | `options: object` | `unknown` | Perform the browser runtime operation: create app shell. |
+| [controllers/app-shell-controller.js](controllers/app-shell-controller.js#L33) | `activePane` | `None` | `unknown` | Perform the browser runtime operation: active pane. |
+| [controllers/app-shell-controller.js](controllers/app-shell-controller.js#L34) | `allPanes` | `None` | `unknown` | Perform the browser runtime operation: all panes. |
+| [controllers/app-shell-controller.js](controllers/app-shell-controller.js#L46) | `getSessionRuntimeStatus` | `sessionId: unknown` | `unknown` | Perform the browser runtime operation: get session runtime status. |
+| [controllers/app-shell-controller.js](controllers/app-shell-controller.js#L50) | `setSessionRuntimeStatus` | `sessionId: unknown, status: unknown` | `unknown` | Perform the browser runtime operation: set session runtime status. |
+| [controllers/app-shell-controller.js](controllers/app-shell-controller.js#L59) | `setStatus` | `text: unknown, state: unknown` | `unknown` | Perform the browser runtime operation: set status. |
+| [controllers/app-shell-controller.js](controllers/app-shell-controller.js#L67) | `selectProject` | `projectId: unknown` | `unknown` | Perform the browser runtime operation: select project. |
+| [controllers/app-shell-controller.js](controllers/app-shell-controller.js#L74) | `toggleProject` | `projectId: unknown` | `unknown` | Perform the browser runtime operation: toggle project. |
+| [controllers/app-shell-controller.js](controllers/app-shell-controller.js#L78) | `toggleNavigationPin` | `targetType: unknown, targetId: unknown, pinned: unknown` | `Promise<unknown>` | Perform the browser runtime operation: toggle navigation pin. |
+| [controllers/app-shell-controller.js](controllers/app-shell-controller.js#L82) | `reorderNavigationPins` | `items: unknown` | `Promise<unknown>` | Perform the browser runtime operation: reorder navigation pins. |
+| [controllers/app-shell-controller.js](controllers/app-shell-controller.js#L86) | `deleteProject` | `projectId: unknown, projectName: unknown` | `Promise<unknown>` | Perform the browser runtime operation: delete project. |
+| [controllers/app-shell-controller.js](controllers/app-shell-controller.js#L98) | `openProjectNotes` | `None` | `unknown` | Perform the browser runtime operation: open project notes. |
+| [controllers/app-shell-controller.js](controllers/app-shell-controller.js#L102) | `filterRecentSessions` | `query: unknown` | `unknown` | Perform the browser runtime operation: filter recent sessions. |
+| [controllers/app-shell-controller.js](controllers/app-shell-controller.js#L211) | `selectInspectorPanel` | `panel: unknown, refresh: unknown, open: unknown` | `unknown` | Perform the browser runtime operation: select inspector panel. |
+| [controllers/app-shell-controller.js](controllers/app-shell-controller.js#L212) | `initInspectorTabs` | `None` | `unknown` | Perform the browser runtime operation: init inspector tabs. |
+| [controllers/app-shell-controller.js](controllers/app-shell-controller.js#L213) | `refreshActiveInspector` | `None` | `unknown` | Perform the browser runtime operation: refresh active inspector. |
+| [controllers/app-shell-controller.js](controllers/app-shell-controller.js#L214) | `loadGraphEditInfo` | `None` | `unknown` | Perform the browser runtime operation: load graph edit info. |
+| [controllers/app-shell-controller.js](controllers/app-shell-controller.js#L215) | `openSessionWorkspace` | `targetId: unknown` | `Promise<unknown>` | Perform the browser runtime operation: open session workspace. |
+| [controllers/app-shell-controller.js](controllers/app-shell-controller.js#L220) | `deleteSession` | `targetId: unknown, name: unknown` | `Promise<unknown>` | Perform the browser runtime operation: delete session. |
+| [controllers/app-shell-controller.js](controllers/app-shell-controller.js#L244) | `pickWorkspaceDirectory` | `None` | `Promise<unknown>` | Perform the browser runtime operation: pick workspace directory. |
+| [controllers/app-shell-controller.js](controllers/app-shell-controller.js#L249) | `createAndSwitchSession` | `name: unknown, projectPath: unknown, projectId: unknown, { onError }: unknown` | `Promise<unknown>` | Perform the browser runtime operation: create and switch session. |
+| [controllers/app-shell-controller.js](controllers/app-shell-controller.js#L275) | `openSidebarEditor` | `id: unknown, focusId: unknown` | `unknown` | Perform the browser runtime operation: open sidebar editor. |
+| [controllers/app-shell-controller.js](controllers/app-shell-controller.js#L288) | `closeSidebarEditor` | `None` | `unknown` | Perform the browser runtime operation: close sidebar editor. |
+| [controllers/app-shell-controller.js](controllers/app-shell-controller.js#L300) | `setEditorBusy` | `editor: unknown, busy: unknown` | `unknown` | Perform the browser runtime operation: set editor busy. |
+| [controllers/app-shell-controller.js](controllers/app-shell-controller.js#L307) | `populateNewSessionProjects` | `None` | `unknown` | Perform the browser runtime operation: populate new session projects. |
+| [controllers/app-shell-controller.js](controllers/app-shell-controller.js#L317) | `moveSessionGroupLabel` | `groupId: unknown` | `unknown` | Perform the browser runtime operation: move session group label. |
+| [controllers/app-shell-controller.js](controllers/app-shell-controller.js#L321) | `updateMoveSessionSubmit` | `None` | `unknown` | Perform the browser runtime operation: update move session submit. |
+| [controllers/app-shell-controller.js](controllers/app-shell-controller.js#L327) | `refreshPaneSessionMetadata` | `None` | `unknown` | Perform the browser runtime operation: refresh pane session metadata. |
+| [controllers/app-shell-controller.js](controllers/app-shell-controller.js#L332) | `openRenameSessionDialog` | `targetSessionId: unknown, sessionName: unknown` | `unknown` | Perform the browser runtime operation: open rename session dialog. |
+| [controllers/app-shell-controller.js](controllers/app-shell-controller.js#L343) | `openMoveSessionEditor` | `targetSessionId: unknown, sessionName: unknown` | `unknown` | Perform the browser runtime operation: open move session editor. |
+| [controllers/app-shell-controller.js](controllers/app-shell-controller.js#L362) | `localeChanged` | `None` | `unknown` | Perform the browser runtime operation: locale changed. |
+| [controllers/app-shell-controller.js](controllers/app-shell-controller.js#L377) | `init` | `None` | `unknown` | Perform the browser runtime operation: init. |
+| [controllers/app-shell-controller.js](controllers/app-shell-controller.js#L530) | `initializeConsole` | `None` | `Promise<unknown>` | Perform the browser runtime operation: initialize console. |
 | [controllers/connector-controller.js](controllers/connector-controller.js#L8) | `createConnectorController` | `options: object` | `unknown` | Perform the browser runtime operation: create connector controller. |
 | [controllers/connector-controller.js](controllers/connector-controller.js#L21) | `load` | `selected: unknown` | `Promise<unknown>` | Perform the browser runtime operation: load. |
 | [controllers/connector-controller.js](controllers/connector-controller.js#L35) | `create` | `name: unknown` | `Promise<unknown>` | Perform the browser runtime operation: create. |
@@ -668,32 +570,313 @@ Trace reverse pagination now passes before seq. No provider SDK or SQLite access
 | [controllers/mcp-controller.js](controllers/mcp-controller.js#L29) | `saveBindings` | `bindings: unknown` | `Promise<unknown>` | Perform the browser runtime operation: save bindings. |
 | [controllers/mcp-controller.js](controllers/mcp-controller.js#L33) | `remove` | `serverId: unknown` | `Promise<unknown>` | Perform the browser runtime operation: remove. |
 | [controllers/mcp-controller.js](controllers/mcp-controller.js#L37) | `probe` | `serverId: unknown` | `Promise<unknown>` | Perform the browser runtime operation: probe. |
+| [controllers/pane-manager-controller.js](controllers/pane-manager-controller.js#L23) | `clampRatio` | `value: unknown` | `unknown` | Perform the browser runtime operation: clamp ratio. |
+| [controllers/pane-manager-controller.js](controllers/pane-manager-controller.js#L30) | `createStorageFacade` | `storage: unknown` | `unknown` | Perform the browser runtime operation: create storage facade. |
+| [controllers/pane-manager-controller.js](controllers/pane-manager-controller.js#L38) | `createPaneManager` | `options: object` | `unknown` | Perform the browser runtime operation: create pane manager. |
+| [controllers/pane-manager-controller.js](controllers/pane-manager-controller.js#L68) | `readPrimarySession` | `None` | `unknown` | Perform the browser runtime operation: read primary session. |
+| [controllers/pane-manager-controller.js](controllers/pane-manager-controller.js#L72) | `readSecondarySession` | `None` | `unknown` | Perform the browser runtime operation: read secondary session. |
+| [controllers/pane-manager-controller.js](controllers/pane-manager-controller.js#L75) | `entryById` | `id: unknown` | `unknown` | Perform the browser runtime operation: entry by id. |
+| [controllers/pane-manager-controller.js](controllers/pane-manager-controller.js#L77) | `activeEntry` | `None` | `unknown` | Perform the browser runtime operation: active entry. |
+| [controllers/pane-manager-controller.js](controllers/pane-manager-controller.js#L78) | `isActiveEntry` | `entry: unknown` | `unknown` | Perform the browser runtime operation: is active entry. |
+| [controllers/pane-manager-controller.js](controllers/pane-manager-controller.js#L79) | `isNarrow` | `None` | `unknown` | Perform the browser runtime operation: is narrow. |
+| [controllers/pane-manager-controller.js](controllers/pane-manager-controller.js#L82) | `getPaneViews` | `None` | `unknown` | Perform the browser runtime operation: get pane views. |
+| [controllers/pane-manager-controller.js](controllers/pane-manager-controller.js#L87) | `refreshViewIndicators` | `None` | `unknown` | Perform the browser runtime operation: refresh view indicators. |
+| [controllers/pane-manager-controller.js](controllers/pane-manager-controller.js#L93) | `applyRatio` | `None` | `unknown` | Perform the browser runtime operation: apply ratio. |
+| [controllers/pane-manager-controller.js](controllers/pane-manager-controller.js#L106) | `persistRatio` | `None` | `unknown` | Perform the browser runtime operation: persist ratio. |
+| [controllers/pane-manager-controller.js](controllers/pane-manager-controller.js#L110) | `updateSplitButtons` | `None` | `unknown` | Perform the browser runtime operation: update split buttons. |
+| [controllers/pane-manager-controller.js](controllers/pane-manager-controller.js#L130) | `applyActiveVisuals` | `None` | `unknown` | Perform the browser runtime operation: apply active visuals. |
+| [controllers/pane-manager-controller.js](controllers/pane-manager-controller.js#L141) | `activate` | `id: unknown, { notify: unknown` | `unknown` | Perform the browser runtime operation: activate. |
+| [controllers/pane-manager-controller.js](controllers/pane-manager-controller.js#L150) | `createEntry` | `id: unknown, element: unknown, { initialSessionId }: unknown` | `unknown` | Perform the browser runtime operation: create entry. |
+| [controllers/pane-manager-controller.js](controllers/pane-manager-controller.js#L191) | `cloneSecondaryElement` | `None` | `unknown` | Perform the browser runtime operation: clone secondary element. |
+| [controllers/pane-manager-controller.js](controllers/pane-manager-controller.js#L207) | `pickSecondarySession` | `preferred: unknown` | `unknown` | Perform the browser runtime operation: pick secondary session. |
+| [controllers/pane-manager-controller.js](controllers/pane-manager-controller.js#L218) | `loadSecondary` | `entry: unknown, target: unknown, agentId: unknown` | `Promise<unknown>` | Perform the browser runtime operation: load secondary. |
+| [controllers/pane-manager-controller.js](controllers/pane-manager-controller.js#L233) | `openSecondary` | `options: object` | `unknown` | Perform the browser runtime operation: open secondary. |
+| [controllers/pane-manager-controller.js](controllers/pane-manager-controller.js#L263) | `closeSecondary` | `None` | `unknown` | Perform the browser runtime operation: close secondary. |
+| [controllers/pane-manager-controller.js](controllers/pane-manager-controller.js#L293) | `toggleSplit` | `None` | `unknown` | Perform the browser runtime operation: toggle split. |
+| [controllers/pane-manager-controller.js](controllers/pane-manager-controller.js#L302) | `openSessionInSecondary` | `sessionId: unknown, { agentId: unknown` | `unknown` | Perform the browser runtime operation: open session in secondary. |
+| [controllers/pane-manager-controller.js](controllers/pane-manager-controller.js#L318) | `run` | `None` | `Promise<unknown>` | Perform the browser runtime operation: run. |
+| [controllers/pane-manager-controller.js](controllers/pane-manager-controller.js#L331) | `applyViewportFallback` | `None` | `unknown` | Perform the browser runtime operation: apply viewport fallback. |
+| [controllers/pane-manager-controller.js](controllers/pane-manager-controller.js#L351) | `bindStageEvents` | `None` | `unknown` | Perform the browser runtime operation: bind stage events. |
+| [controllers/pane-manager-controller.js](controllers/pane-manager-controller.js#L355) | `activateFromEvent` | `event: unknown` | `unknown` | Perform the browser runtime operation: activate from event. |
+| [controllers/pane-manager-controller.js](controllers/pane-manager-controller.js#L377) | `bindResizer` | `None` | `unknown` | Perform the browser runtime operation: bind resizer. |
+| [controllers/pane-manager-controller.js](controllers/pane-manager-controller.js#L382) | `updateFromClientX` | `clientX: unknown` | `unknown` | Perform the browser runtime operation: update from client x. |
+| [controllers/pane-manager-controller.js](controllers/pane-manager-controller.js#L388) | `stop` | `None` | `unknown` | Perform the browser runtime operation: stop. |
+| [controllers/pane-manager-controller.js](controllers/pane-manager-controller.js#L420) | `init` | `None` | `unknown` | Perform the browser runtime operation: init. |
+| [controllers/pane-manager-controller.js](controllers/pane-manager-controller.js#L431) | `onChange` | `None` | `unknown` | Perform the browser runtime operation: on change. |
+| [controllers/pane-manager-controller.js](controllers/pane-manager-controller.js#L444) | `restoreSplit` | `None` | `Promise<unknown>` | Perform the browser runtime operation: restore split. |
+| [controllers/pane-manager-controller.js](controllers/pane-manager-controller.js#L455) | `destroy` | `None` | `unknown` | Perform the browser runtime operation: destroy. |
 | [controllers/plugin-controller.js](controllers/plugin-controller.js#L10) | `createPluginController` | `options: object` | `unknown` | Perform the browser runtime operation: create plugin controller. |
 | [controllers/plugin-controller.js](controllers/plugin-controller.js#L22) | `loadStatuses` | `None` | `Promise<unknown>` | Perform the browser runtime operation: load statuses. |
 | [controllers/plugin-controller.js](controllers/plugin-controller.js#L31) | `settings` | `pluginId: unknown` | `Promise<unknown>` | Perform the browser runtime operation: settings. |
 | [controllers/plugin-controller.js](controllers/plugin-controller.js#L35) | `saveSettings` | `pluginId: unknown, settings: unknown` | `Promise<unknown>` | Perform the browser runtime operation: save settings. |
 | [controllers/plugin-controller.js](controllers/plugin-controller.js#L39) | `changeLifecycle` | `plugin: unknown, action: unknown` | `Promise<unknown>` | Perform the browser runtime operation: change lifecycle. |
 | [controllers/plugin-controller.js](controllers/plugin-controller.js#L61) | `rescan` | `None` | `Promise<unknown>` | Perform the browser runtime operation: rescan. |
+| [controllers/plugin-mcp-settings-controller.js](controllers/plugin-mcp-settings-controller.js#L13) | `createPluginMcpSettings` | `options: object` | `unknown` | Perform the browser runtime operation: create plugin mcp settings. |
+| [controllers/plugin-mcp-settings-controller.js](controllers/plugin-mcp-settings-controller.js#L15) | `lookup` | `id: unknown` | `unknown` | Perform the browser runtime operation: lookup. |
+| [controllers/plugin-mcp-settings-controller.js](controllers/plugin-mcp-settings-controller.js#L16) | `value` | `id: unknown` | `unknown` | Perform the browser runtime operation: value. |
+| [controllers/plugin-mcp-settings-controller.js](controllers/plugin-mcp-settings-controller.js#L17) | `activePane` | `None` | `unknown` | Perform the browser runtime operation: active pane. |
+| [controllers/plugin-mcp-settings-controller.js](controllers/plugin-mcp-settings-controller.js#L18) | `hasSelectedSession` | `None` | `unknown` | Perform the browser runtime operation: has selected session. |
+| [controllers/plugin-mcp-settings-controller.js](controllers/plugin-mcp-settings-controller.js#L45) | `setPluginFeedback` | `text: unknown, state: unknown` | `unknown` | Perform the browser runtime operation: set plugin feedback. |
+| [controllers/plugin-mcp-settings-controller.js](controllers/plugin-mcp-settings-controller.js#L52) | `pluginStateLabel` | `state: unknown` | `unknown` | Perform the browser runtime operation: plugin state label. |
+| [controllers/plugin-mcp-settings-controller.js](controllers/plugin-mcp-settings-controller.js#L56) | `pluginSettingsRegistration` | `name: unknown` | `unknown` | Perform the browser runtime operation: plugin settings registration. |
+| [controllers/plugin-mcp-settings-controller.js](controllers/plugin-mcp-settings-controller.js#L61) | `pluginKey` | `plugin: unknown` | `unknown` | Perform the browser runtime operation: plugin key. |
+| [controllers/plugin-mcp-settings-controller.js](controllers/plugin-mcp-settings-controller.js#L63) | `renderPluginStatusList` | `None` | `unknown` | Perform the browser runtime operation: render plugin status list. |
+| [controllers/plugin-mcp-settings-controller.js](controllers/plugin-mcp-settings-controller.js#L82) | `loadPluginStatuses` | `None` | `Promise<unknown>` | Perform the browser runtime operation: load plugin statuses. |
+| [controllers/plugin-mcp-settings-controller.js](controllers/plugin-mcp-settings-controller.js#L89) | `pluginPermissionLabel` | `permission: unknown` | `unknown` | Perform the browser runtime operation: plugin permission label. |
+| [controllers/plugin-mcp-settings-controller.js](controllers/plugin-mcp-settings-controller.js#L93) | `pluginPermissionsNote` | `plugin: unknown` | `unknown` | Perform the browser runtime operation: plugin permissions note. |
+| [controllers/plugin-mcp-settings-controller.js](controllers/plugin-mcp-settings-controller.js#L104) | `pluginLifecycleControls` | `plugin: unknown` | `unknown` | Perform the browser runtime operation: plugin lifecycle controls. |
+| [controllers/plugin-mcp-settings-controller.js](controllers/plugin-mcp-settings-controller.js#L114) | `bindPluginLifecycleControls` | `plugin: unknown` | `unknown` | Perform the browser runtime operation: bind plugin lifecycle controls. |
+| [controllers/plugin-mcp-settings-controller.js](controllers/plugin-mcp-settings-controller.js#L119) | `pluginThemeControls` | `plugin: unknown` | `unknown` | Perform the browser runtime operation: plugin theme controls. |
+| [controllers/plugin-mcp-settings-controller.js](controllers/plugin-mcp-settings-controller.js#L129) | `renderPluginSettingsFields` | `schema: unknown, settings: unknown` | `unknown` | Perform the browser runtime operation: render plugin settings fields. |
+| [controllers/plugin-mcp-settings-controller.js](controllers/plugin-mcp-settings-controller.js#L144) | `bindPluginTheme` | `plugin: unknown` | `unknown` | Perform the browser runtime operation: bind plugin theme. |
+| [controllers/plugin-mcp-settings-controller.js](controllers/plugin-mcp-settings-controller.js#L165) | `renderPluginDetail` | `plugin: unknown, payload: unknown` | `unknown` | Perform the browser runtime operation: render plugin detail. |
+| [controllers/plugin-mcp-settings-controller.js](controllers/plugin-mcp-settings-controller.js#L188) | `selectPluginSettings` | `key: unknown` | `Promise<unknown>` | Perform the browser runtime operation: select plugin settings. |
+| [controllers/plugin-mcp-settings-controller.js](controllers/plugin-mcp-settings-controller.js#L202) | `savePluginSettings` | `event: unknown, plugin: unknown, schema: unknown` | `Promise<unknown>` | Perform the browser runtime operation: save plugin settings. |
+| [controllers/plugin-mcp-settings-controller.js](controllers/plugin-mcp-settings-controller.js#L225) | `confirmPluginLifecycle` | `plugin: unknown, action: unknown, missing: unknown` | `unknown` | Perform the browser runtime operation: confirm plugin lifecycle. |
+| [controllers/plugin-mcp-settings-controller.js](controllers/plugin-mcp-settings-controller.js#L236) | `changePluginLifecycle` | `plugin: unknown, action: unknown` | `Promise<unknown>` | Perform the browser runtime operation: change plugin lifecycle. |
+| [controllers/plugin-mcp-settings-controller.js](controllers/plugin-mcp-settings-controller.js#L253) | `setMcpFeedback` | `text: unknown, state: unknown` | `unknown` | Perform the browser runtime operation: set mcp feedback. |
+| [controllers/plugin-mcp-settings-controller.js](controllers/plugin-mcp-settings-controller.js#L261) | `mcpKeyValues` | `id: unknown` | `unknown` | Perform the browser runtime operation: mcp key values. |
+| [controllers/plugin-mcp-settings-controller.js](controllers/plugin-mcp-settings-controller.js#L272) | `updateMcpTransportFields` | `None` | `unknown` | Perform the browser runtime operation: update mcp transport fields. |
+| [controllers/plugin-mcp-settings-controller.js](controllers/plugin-mcp-settings-controller.js#L282) | `resetMcpForm` | `None` | `unknown` | Perform the browser runtime operation: reset mcp form. |
+| [controllers/plugin-mcp-settings-controller.js](controllers/plugin-mcp-settings-controller.js#L292) | `selectMcpServer` | `serverId: unknown` | `unknown` | Perform the browser runtime operation: select mcp server. |
+| [controllers/plugin-mcp-settings-controller.js](controllers/plugin-mcp-settings-controller.js#L326) | `loadMcpConsole` | `None` | `Promise<unknown>` | Perform the browser runtime operation: load mcp console. |
+| [controllers/plugin-mcp-settings-controller.js](controllers/plugin-mcp-settings-controller.js#L340) | `mcpBindingPayload` | `serverId: unknown` | `unknown` | Perform the browser runtime operation: mcp binding payload. |
+| [controllers/plugin-mcp-settings-controller.js](controllers/plugin-mcp-settings-controller.js#L351) | `saveMcpServer` | `event: unknown` | `Promise<unknown>` | Perform the browser runtime operation: save mcp server. |
+| [controllers/plugin-mcp-settings-controller.js](controllers/plugin-mcp-settings-controller.js#L380) | `onSettingsSection` | `section: unknown` | `unknown` | Perform the browser runtime operation: on settings section. |
+| [controllers/plugin-mcp-settings-controller.js](controllers/plugin-mcp-settings-controller.js#L391) | `init` | `None` | `unknown` | Perform the browser runtime operation: init. |
 | [controllers/run-controller.js](controllers/run-controller.js#L4) | `createRunController` | `options: object` | `unknown` | Perform the browser runtime operation: create run controller. |
 | [controllers/run-controller.js](controllers/run-controller.js#L5) | `session` | `None` | `unknown` | Perform the browser runtime operation: session. |
-| [controllers/run-stream-controller.js](controllers/run-stream-controller.js#L2) | `createRunStreamController` | `options: object` | `unknown` | Perform the browser runtime operation: create run stream controller. |
-| [controllers/run-stream-controller.js](controllers/run-stream-controller.js#L27) | `closeGraph` | `None` | `unknown` | Perform the browser runtime operation: close graph. |
-| [controllers/run-stream-controller.js](controllers/run-stream-controller.js#L33) | `closeLifecycle` | `None` | `unknown` | Perform the browser runtime operation: close lifecycle. |
-| [controllers/run-stream-controller.js](controllers/run-stream-controller.js#L39) | `closeAll` | `None` | `unknown` | Perform the browser runtime operation: close all. |
-| [controllers/run-stream-controller.js](controllers/run-stream-controller.js#L44) | `reset` | `None` | `unknown` | Perform the browser runtime operation: reset. |
-| [controllers/run-stream-controller.js](controllers/run-stream-controller.js#L52) | `resumeGraph` | `broken: unknown` | `unknown` | Perform the browser runtime operation: resume graph. |
-| [controllers/run-stream-controller.js](controllers/run-stream-controller.js#L65) | `resumeLifecycle` | `broken: unknown` | `unknown` | Perform the browser runtime operation: resume lifecycle. |
-| [controllers/run-stream-controller.js](controllers/run-stream-controller.js#L76) | `connectGraph` | `None` | `unknown` | Perform the browser runtime operation: connect graph. |
-| [controllers/run-stream-controller.js](controllers/run-stream-controller.js#L113) | `connectLifecycle` | `None` | `unknown` | Perform the browser runtime operation: connect lifecycle. |
+| [controllers/run-stream-controller.js](controllers/run-stream-controller.js#L8) | `createRunStreamController` | `options: object` | `unknown` | Perform the browser runtime operation: create run stream controller. |
+| [controllers/run-stream-controller.js](controllers/run-stream-controller.js#L47) | `activeRunStatus` | `state: unknown` | `unknown` | Perform the browser runtime operation: active run status. |
+| [controllers/run-stream-controller.js](controllers/run-stream-controller.js#L51) | `stopCombinedTimer` | `None` | `unknown` | Perform the browser runtime operation: stop combined timer. |
+| [controllers/run-stream-controller.js](controllers/run-stream-controller.js#L56) | `closeCombined` | `None` | `unknown` | Perform the browser runtime operation: close combined. |
+| [controllers/run-stream-controller.js](controllers/run-stream-controller.js#L63) | `closeCombinedSource` | `None` | `unknown` | Perform the browser runtime operation: close combined source. |
+| [controllers/run-stream-controller.js](controllers/run-stream-controller.js#L69) | `classifyRunStatus` | `state: unknown` | `unknown` | Perform the browser runtime operation: classify run status. |
+| [controllers/run-stream-controller.js](controllers/run-stream-controller.js#L74) | `combinedResume` | `broken: unknown` | `unknown` | Perform the browser runtime operation: combined resume. |
+| [controllers/run-stream-controller.js](controllers/run-stream-controller.js#L86) | `combinedCheckStatus` | `broken: unknown` | `unknown` | Perform the browser runtime operation: combined check status. |
+| [controllers/run-stream-controller.js](controllers/run-stream-controller.js#L103) | `connectCombined` | `None` | `unknown` | Perform the browser runtime operation: connect combined. |
+| [controllers/run-stream-controller.js](controllers/run-stream-controller.js#L168) | `connectGraphLegacy` | `None` | `unknown` | Perform the browser runtime operation: connect graph legacy. |
+| [controllers/run-stream-controller.js](controllers/run-stream-controller.js#L200) | `resumeGraphLegacy` | `broken: unknown` | `unknown` | Perform the browser runtime operation: resume graph legacy. |
+| [controllers/run-stream-controller.js](controllers/run-stream-controller.js#L213) | `closeGraphLegacy` | `None` | `unknown` | Perform the browser runtime operation: close graph legacy. |
+| [controllers/run-stream-controller.js](controllers/run-stream-controller.js#L221) | `connectLifecycleLegacy` | `None` | `unknown` | Perform the browser runtime operation: connect lifecycle legacy. |
+| [controllers/run-stream-controller.js](controllers/run-stream-controller.js#L263) | `resumeLifecycleLegacy` | `broken: unknown` | `unknown` | Perform the browser runtime operation: resume lifecycle legacy. |
+| [controllers/run-stream-controller.js](controllers/run-stream-controller.js#L276) | `closeLifecycleLegacy` | `None` | `unknown` | Perform the browser runtime operation: close lifecycle legacy. |
+| [controllers/run-stream-controller.js](controllers/run-stream-controller.js#L284) | `closeGraph` | `None` | `unknown` | Perform the browser runtime operation: close graph. |
+| [controllers/run-stream-controller.js](controllers/run-stream-controller.js#L289) | `closeLifecycle` | `None` | `unknown` | Perform the browser runtime operation: close lifecycle. |
+| [controllers/run-stream-controller.js](controllers/run-stream-controller.js#L294) | `closeAll` | `None` | `unknown` | Perform the browser runtime operation: close all. |
+| [controllers/run-stream-controller.js](controllers/run-stream-controller.js#L300) | `reset` | `None` | `unknown` | Perform the browser runtime operation: reset. |
+| [controllers/run-stream-controller.js](controllers/run-stream-controller.js#L312) | `connectGraph` | `None` | `unknown` | Perform the browser runtime operation: connect graph. |
+| [controllers/run-stream-controller.js](controllers/run-stream-controller.js#L317) | `connectLifecycle` | `None` | `unknown` | Perform the browser runtime operation: connect lifecycle. |
+| [controllers/run-stream-controller.js](controllers/run-stream-controller.js#L326) | `destroy` | `None` | `unknown` | Perform the browser runtime operation: destroy. |
 | [controllers/session-controller.js](controllers/session-controller.js#L5) | `createSessionController` | `options: object` | `unknown` | Perform the browser runtime operation: create session controller. |
-| [controllers/session-controller.js](controllers/session-controller.js#L15) | `render` | `None` | `unknown` | Perform the browser runtime operation: render. |
-| [controllers/session-controller.js](controllers/session-controller.js#L35) | `renderEmpty` | `None` | `unknown` | Perform the browser runtime operation: render empty. |
+| [controllers/session-controller.js](controllers/session-controller.js#L16) | `render` | `None` | `unknown` | Perform the browser runtime operation: render. |
+| [controllers/session-controller.js](controllers/session-controller.js#L37) | `renderEmpty` | `None` | `unknown` | Perform the browser runtime operation: render empty. |
+| [controllers/session-dialogs-controller.js](controllers/session-dialogs-controller.js#L43) | `contextNodeTone` | `type: unknown` | `unknown` | Perform the browser runtime operation: context node tone. |
+| [controllers/session-dialogs-controller.js](controllers/session-dialogs-controller.js#L45) | `renderContextGraphDetail` | `graph: unknown, nodeId: unknown` | `unknown` | Perform the browser runtime operation: render context graph detail. |
+| [controllers/session-dialogs-controller.js](controllers/session-dialogs-controller.js#L56) | `contextGraphForceLayout` | `nodes: unknown, edges: unknown, width: unknown, height: unknown` | `unknown` | Perform the browser runtime operation: context graph force layout. |
+| [controllers/session-dialogs-controller.js](controllers/session-dialogs-controller.js#L81) | `renderContextGraph` | `payload: unknown` | `unknown` | Perform the browser runtime operation: render context graph. |
+| [controllers/session-dialogs-controller.js](controllers/session-dialogs-controller.js#L113) | `contextDialogChrome` | `tab: unknown` | `unknown` | Perform the browser runtime operation: context dialog chrome. |
+| [controllers/session-dialogs-controller.js](controllers/session-dialogs-controller.js#L133) | `decodePromptText` | `value: unknown` | `unknown` | Perform the browser runtime operation: decode prompt text. |
+| [controllers/session-dialogs-controller.js](controllers/session-dialogs-controller.js#L135) | `readablePromptValue` | `value: unknown, indent: unknown` | `unknown` | Perform the browser runtime operation: readable prompt value. |
+| [controllers/session-dialogs-controller.js](controllers/session-dialogs-controller.js#L137) | `renderCompactionInput` | `payload: unknown` | `unknown` | Perform the browser runtime operation: render compaction input. |
+| [controllers/session-dialogs-controller.js](controllers/session-dialogs-controller.js#L145) | `createSessionDialogs` | `options: object` | `unknown` | Perform the browser runtime operation: create session dialogs. |
+| [controllers/session-dialogs-controller.js](controllers/session-dialogs-controller.js#L149) | `activePane` | `None` | `unknown` | Perform the browser runtime operation: active pane. |
+| [controllers/session-dialogs-controller.js](controllers/session-dialogs-controller.js#L171) | `selectContextDialogTab` | `tab: unknown` | `unknown` | Perform the browser runtime operation: select context dialog tab. |
+| [controllers/session-dialogs-controller.js](controllers/session-dialogs-controller.js#L195) | `loadContextPrompt` | `None` | `unknown` | Perform the browser runtime operation: load context prompt. |
+| [controllers/session-dialogs-controller.js](controllers/session-dialogs-controller.js#L196) | `loadCompactionInput` | `agentId: unknown` | `Promise<unknown>` | Perform the browser runtime operation: load compaction input. |
+| [controllers/session-dialogs-controller.js](controllers/session-dialogs-controller.js#L219) | `loadCalls` | `None` | `unknown` | Perform the browser runtime operation: load calls. |
+| [controllers/session-dialogs-controller.js](controllers/session-dialogs-controller.js#L220) | `refreshOpenContextCalls` | `sourceSessionId: unknown` | `unknown` | Perform the browser runtime operation: refresh open context calls. |
+| [controllers/session-dialogs-controller.js](controllers/session-dialogs-controller.js#L227) | `loadContextGraph` | `agentId: unknown` | `unknown` | Perform the browser runtime operation: load context graph. |
+| [controllers/session-dialogs-controller.js](controllers/session-dialogs-controller.js#L235) | `refreshOpenContextGraph` | `sourceSessionId: unknown` | `unknown` | Perform the browser runtime operation: refresh open context graph. |
+| [controllers/session-dialogs-controller.js](controllers/session-dialogs-controller.js#L256) | `ensureContextDialogTab` | `tab: unknown` | `unknown` | Perform the browser runtime operation: ensure context dialog tab. |
+| [controllers/session-dialogs-controller.js](controllers/session-dialogs-controller.js#L266) | `openAgentContextInspector` | `agentId: unknown, sourceSessionId: unknown` | `Promise<unknown>` | Perform the browser runtime operation: open agent context inspector. |
+| [controllers/session-dialogs-controller.js](controllers/session-dialogs-controller.js#L282) | `closeContextDialog` | `None` | `unknown` | Perform the browser runtime operation: close context dialog. |
+| [controllers/session-dialogs-controller.js](controllers/session-dialogs-controller.js#L289) | `notifyContextEvent` | `event: unknown, sourceSessionId: unknown` | `unknown` | Perform the browser runtime operation: notify context event. |
+| [controllers/session-dialogs-controller.js](controllers/session-dialogs-controller.js#L299) | `isContextTarget` | `sessionId: unknown, agentId: unknown` | `unknown` | Perform the browser runtime operation: is context target. |
+| [controllers/session-dialogs-controller.js](controllers/session-dialogs-controller.js#L302) | `ensureAgentWorkspace` | `None` | `unknown` | Perform the browser runtime operation: ensure agent workspace. |
+| [controllers/session-dialogs-controller.js](controllers/session-dialogs-controller.js#L320) | `getAgentWorkspace` | `None` | `unknown` | Perform the browser runtime operation: get agent workspace. |
+| [controllers/session-dialogs-controller.js](controllers/session-dialogs-controller.js#L321) | `openAgentWorkspace` | `None` | `unknown` | Perform the browser runtime operation: open agent workspace. |
+| [controllers/session-dialogs-controller.js](controllers/session-dialogs-controller.js#L326) | `beforeSessionChange` | `None` | `unknown` | Perform the browser runtime operation: before session change. |
+| [controllers/session-dialogs-controller.js](controllers/session-dialogs-controller.js#L330) | `prepareLocale` | `None` | `unknown` | Perform the browser runtime operation: prepare locale. |
+| [controllers/session-dialogs-controller.js](controllers/session-dialogs-controller.js#L337) | `localeChanged` | `None` | `unknown` | Perform the browser runtime operation: locale changed. |
+| [controllers/session-dialogs-controller.js](controllers/session-dialogs-controller.js#L338) | `mcpApprovalTargetSession` | `sourcePane: unknown` | `unknown` | Perform the browser runtime operation: mcp approval target session. |
+| [controllers/session-dialogs-controller.js](controllers/session-dialogs-controller.js#L343) | `showNextMcpApproval` | `None` | `unknown` | Perform the browser runtime operation: show next mcp approval. |
+| [controllers/session-dialogs-controller.js](controllers/session-dialogs-controller.js#L360) | `openMcpApproval` | `event: unknown, sourcePane: unknown` | `unknown` | Perform the browser runtime operation: open mcp approval. |
+| [controllers/session-dialogs-controller.js](controllers/session-dialogs-controller.js#L368) | `discardMcpApproval` | `None` | `unknown` | Perform the browser runtime operation: discard mcp approval. |
+| [controllers/session-dialogs-controller.js](controllers/session-dialogs-controller.js#L375) | `notifyMcpApprovalResolved` | `event: unknown, sourceSessionId: unknown` | `unknown` | Perform the browser runtime operation: notify mcp approval resolved. |
+| [controllers/session-dialogs-controller.js](controllers/session-dialogs-controller.js#L382) | `answerMcpApproval` | `decision: unknown` | `Promise<unknown>` | Perform the browser runtime operation: answer mcp approval. |
+| [controllers/session-dialogs-controller.js](controllers/session-dialogs-controller.js#L405) | `init` | `None` | `unknown` | Perform the browser runtime operation: init. |
+| [controllers/session-pane-controller.js](controllers/session-pane-controller.js#L30) | `DEFAULT_GRAPH` | `None` | `unknown` | Perform the browser runtime operation: default graph. |
+| [controllers/session-pane-controller.js](controllers/session-pane-controller.js#L32) | `createSessionPane` | `options: object` | `unknown` | Perform the browser runtime operation: create session pane. |
+| [controllers/session-pane-controller.js](controllers/session-pane-controller.js#L45) | `el` | `id: unknown` | `unknown` | Perform the browser runtime operation: el. |
+| [controllers/session-pane-controller.js](controllers/session-pane-controller.js#L46) | `trace` | `args: unknown` | `unknown` | Perform the browser runtime operation: trace. |
+| [controllers/session-pane-controller.js](controllers/session-pane-controller.js#L48) | `isActivePane` | `None` | `unknown` | Perform the browser runtime operation: is active pane. |
+| [controllers/session-pane-controller.js](controllers/session-pane-controller.js#L59) | `query` | `id: unknown` | `unknown` | Perform the browser runtime operation: query. |
+| [controllers/session-pane-controller.js](controllers/session-pane-controller.js#L70) | `isSecondaryPane` | `None` | `unknown` | Perform the browser runtime operation: is secondary pane. |
+| [controllers/session-pane-controller.js](controllers/session-pane-controller.js#L102) | `composedEl` | `id: unknown` | `unknown` | Perform the browser runtime operation: composed el. |
+| [controllers/session-pane-controller.js](controllers/session-pane-controller.js#L104) | `hasSelectedSession` | `None` | `unknown` | Perform the browser runtime operation: has selected session. |
+| [controllers/session-pane-controller.js](controllers/session-pane-controller.js#L106) | `setStatus` | `text: unknown, state: unknown` | `unknown` | Perform the browser runtime operation: set status. |
+| [controllers/session-pane-controller.js](controllers/session-pane-controller.js#L113) | `setWorkspaceIndicator` | `id: unknown, status: unknown` | `unknown` | Perform the browser runtime operation: set workspace indicator. |
+| [controllers/session-pane-controller.js](controllers/session-pane-controller.js#L122) | `resizeComposer` | `None` | `unknown` | Perform the browser runtime operation: resize composer. |
+| [controllers/session-pane-controller.js](controllers/session-pane-controller.js#L162) | `sessionApi` | `path: unknown, selectedSession: unknown` | `unknown` | Perform the browser runtime operation: session api. |
+| [controllers/session-pane-controller.js](controllers/session-pane-controller.js#L167) | `graphEventsUrl` | `cursor: unknown` | `unknown` | Perform the browser runtime operation: graph events url. |
+| [controllers/session-pane-controller.js](controllers/session-pane-controller.js#L171) | `lifecycleEventsUrl` | `cursor: unknown` | `unknown` | Perform the browser runtime operation: lifecycle events url. |
+| [controllers/session-pane-controller.js](controllers/session-pane-controller.js#L175) | `combinedEventsUrl` | `cursors: unknown` | `unknown` | Perform the browser runtime operation: combined events url. |
+| [controllers/session-pane-controller.js](controllers/session-pane-controller.js#L183) | `traceUrl` | `cursor: unknown` | `unknown` | Perform the browser runtime operation: trace url. |
+| [controllers/session-pane-controller.js](controllers/session-pane-controller.js#L188) | `agentStateView` | `agentId: unknown, agents: unknown` | `unknown` | Perform the browser runtime operation: agent state view. |
+| [controllers/session-pane-controller.js](controllers/session-pane-controller.js#L189) | `agentNode` | `agentId: unknown` | `unknown` | Perform the browser runtime operation: agent node. |
+| [controllers/session-pane-controller.js](controllers/session-pane-controller.js#L190) | `updateStopAvailability` | `None` | `unknown` | Perform the browser runtime operation: update stop availability. |
+| [controllers/session-pane-controller.js](controllers/session-pane-controller.js#L201) | `agentCard` | `agent: unknown, selected: unknown, view: unknown, title: unknown` | `unknown` | Perform the browser runtime operation: agent card. |
+| [controllers/session-pane-controller.js](controllers/session-pane-controller.js#L207) | `filterAgentNavigation` | `None` | `unknown` | Perform the browser runtime operation: filter agent navigation. |
+| [controllers/session-pane-controller.js](controllers/session-pane-controller.js#L230) | `knownPlanAgents` | `None` | `unknown` | Perform the browser runtime operation: known plan agents. |
+| [controllers/session-pane-controller.js](controllers/session-pane-controller.js#L237) | `renderPlanAgentPicker` | `None` | `unknown` | Perform the browser runtime operation: render plan agent picker. |
+| [controllers/session-pane-controller.js](controllers/session-pane-controller.js#L248) | `updatePaneIndicators` | `views: unknown` | `unknown` | Perform the browser runtime operation: update pane indicators. |
+| [controllers/session-pane-controller.js](controllers/session-pane-controller.js#L297) | `renderAgentSelector` | `agents: unknown` | `unknown` | Perform the browser runtime operation: render agent selector. |
+| [controllers/session-pane-controller.js](controllers/session-pane-controller.js#L318) | `cards` | `items: unknown` | `unknown` | Perform the browser runtime operation: cards. |
+| [controllers/session-pane-controller.js](controllers/session-pane-controller.js#L347) | `acknowledgeAgent` | `agentId: unknown` | `unknown` | Perform the browser runtime operation: acknowledge agent. |
+| [controllers/session-pane-controller.js](controllers/session-pane-controller.js#L351) | `updateHeaderMetrics` | `data: unknown` | `unknown` | Perform the browser runtime operation: update header metrics. |
+| [controllers/session-pane-controller.js](controllers/session-pane-controller.js#L358) | `setSteerStatus` | `text: unknown, state: unknown` | `unknown` | Perform the browser runtime operation: set steer status. |
+| [controllers/session-pane-controller.js](controllers/session-pane-controller.js#L372) | `setRunning` | `running: unknown` | `unknown` | Perform the browser runtime operation: set running. |
+| [controllers/session-pane-controller.js](controllers/session-pane-controller.js#L397) | `sendSteer` | `message: unknown` | `Promise<unknown>` | Perform the browser runtime operation: send steer. |
+| [controllers/session-pane-controller.js](controllers/session-pane-controller.js#L402) | `liveTools` | `data: unknown` | `unknown` | Perform the browser runtime operation: live tools. |
+| [controllers/session-pane-controller.js](controllers/session-pane-controller.js#L415) | `appendMessage` | `role: unknown, content: unknown, reasoning: unknown, tools: unknown, agentName: unknown, usage: unknown, modelDurationMs: unknown, roundDurationMs: unknown, timestamp: unknown` | `unknown` | Perform the browser runtime operation: append message. |
+| [controllers/session-pane-controller.js](controllers/session-pane-controller.js#L419) | `renderStreamDelta` | `agent: unknown, data: unknown` | `unknown` | Perform the browser runtime operation: render stream delta. |
+| [controllers/session-pane-controller.js](controllers/session-pane-controller.js#L420) | `renderStreamTool` | `agent: unknown, data: unknown, status: unknown` | `unknown` | Perform the browser runtime operation: render stream tool. |
+| [controllers/session-pane-controller.js](controllers/session-pane-controller.js#L421) | `discardStream` | `agent: unknown, round: unknown` | `unknown` | Perform the browser runtime operation: discard stream. |
+| [controllers/session-pane-controller.js](controllers/session-pane-controller.js#L422) | `settleStream` | `agent: unknown, round: unknown` | `unknown` | Perform the browser runtime operation: settle stream. |
+| [controllers/session-pane-controller.js](controllers/session-pane-controller.js#L423) | `discardAgentStreams` | `agent: unknown` | `unknown` | Perform the browser runtime operation: discard agent streams. |
+| [controllers/session-pane-controller.js](controllers/session-pane-controller.js#L424) | `appendRunErrorBlock` | `title: unknown, message: unknown, rawContent: unknown` | `unknown` | Perform the browser runtime operation: append run error block. |
+| [controllers/session-pane-controller.js](controllers/session-pane-controller.js#L425) | `upsertSteering` | `record: unknown` | `unknown` | Perform the browser runtime operation: upsert steering. |
+| [controllers/session-pane-controller.js](controllers/session-pane-controller.js#L430) | `messageForChat` | `message: unknown` | `unknown` | Perform the browser runtime operation: message for chat. |
+| [controllers/session-pane-controller.js](controllers/session-pane-controller.js#L437) | `renderMessagesInto` | `messages: unknown, assistantLabel: unknown` | `unknown` | Perform the browser runtime operation: render messages into. |
+| [controllers/session-pane-controller.js](controllers/session-pane-controller.js#L438) | `ensureLoadMoreMessagesButton` | `None` | `unknown` | Perform the browser runtime operation: ensure load more messages button. |
+| [controllers/session-pane-controller.js](controllers/session-pane-controller.js#L450) | `setScrollToBottomVisible` | `following: unknown` | `unknown` | Perform the browser runtime operation: set scroll to bottom visible. |
+| [controllers/session-pane-controller.js](controllers/session-pane-controller.js#L454) | `setMessageHistoryButton` | `hasMore: unknown, text: unknown` | `unknown` | Perform the browser runtime operation: set message history button. |
+| [controllers/session-pane-controller.js](controllers/session-pane-controller.js#L460) | `tracePayload` | `event: unknown, position: unknown` | `unknown` | Perform the browser runtime operation: trace payload. |
+| [controllers/session-pane-controller.js](controllers/session-pane-controller.js#L461) | `renderInspectorEmpty` | `message: unknown` | `unknown` | Perform the browser runtime operation: render inspector empty. |
+| [controllers/session-pane-controller.js](controllers/session-pane-controller.js#L467) | `loadAgents` | `None` | `Promise<unknown>` | Perform the browser runtime operation: load agents. |
+| [controllers/session-pane-controller.js](controllers/session-pane-controller.js#L480) | `selectAgent` | `agentId: unknown` | `Promise<unknown>` | Perform the browser runtime operation: select agent. |
+| [controllers/session-pane-controller.js](controllers/session-pane-controller.js#L489) | `loadGraph` | `None` | `Promise<unknown>` | Perform the browser runtime operation: load graph. |
+| [controllers/session-pane-controller.js](controllers/session-pane-controller.js#L509) | `isTraceVisible` | `event: unknown` | `unknown` | Perform the browser runtime operation: is trace visible. |
+| [controllers/session-pane-controller.js](controllers/session-pane-controller.js#L511) | `debounce` | `fn: unknown, wait: unknown, { maxWait: unknown` | `unknown` | Perform the browser runtime operation: debounce. |
+| [controllers/session-pane-controller.js](controllers/session-pane-controller.js#L534) | `loadTrace` | `reset: unknown` | `Promise<unknown>` | Perform the browser runtime operation: load trace. |
+| [controllers/session-pane-controller.js](controllers/session-pane-controller.js#L567) | `agentContextStats` | `agent: unknown` | `unknown` | Perform the browser runtime operation: agent context stats. |
+| [controllers/session-pane-controller.js](controllers/session-pane-controller.js#L584) | `renderAgentTopology` | `agents: unknown, graph: unknown` | `unknown` | Perform the browser runtime operation: render agent topology. |
+| [controllers/session-pane-controller.js](controllers/session-pane-controller.js#L611) | `open` | `None` | `unknown` | Perform the browser runtime operation: open. |
+| [controllers/session-pane-controller.js](controllers/session-pane-controller.js#L616) | `loadInspectorAgents` | `None` | `Promise<unknown>` | Perform the browser runtime operation: load inspector agents. |
+| [controllers/session-pane-controller.js](controllers/session-pane-controller.js#L634) | `loadGraphEditInfo` | `None` | `Promise<unknown>` | Perform the browser runtime operation: load graph edit info. |
+| [controllers/session-pane-controller.js](controllers/session-pane-controller.js#L647) | `usageCells` | `usage: unknown, run: unknown` | `unknown` | Perform the browser runtime operation: usage cells. |
+| [controllers/session-pane-controller.js](controllers/session-pane-controller.js#L648) | `value` | `key: unknown` | `unknown` | Perform the browser runtime operation: value. |
+| [controllers/session-pane-controller.js](controllers/session-pane-controller.js#L656) | `loadUsage` | `None` | `Promise<unknown>` | Perform the browser runtime operation: load usage. |
+| [controllers/session-pane-controller.js](controllers/session-pane-controller.js#L675) | `selectInspectorPanel` | `panel: unknown, refresh: unknown, open: unknown` | `unknown` | Perform the browser runtime operation: select inspector panel. |
+| [controllers/session-pane-controller.js](controllers/session-pane-controller.js#L676) | `refreshActiveInspector` | `None` | `unknown` | Perform the browser runtime operation: refresh active inspector. |
+| [controllers/session-pane-controller.js](controllers/session-pane-controller.js#L677) | `loadPlan` | `None` | `Promise<unknown>` | Perform the browser runtime operation: load plan. |
+| [controllers/session-pane-controller.js](controllers/session-pane-controller.js#L695) | `loadAllAgentBehavior` | `snapshot: unknown` | `Promise<unknown>` | Perform the browser runtime operation: load all agent behavior. |
+| [controllers/session-pane-controller.js](controllers/session-pane-controller.js#L715) | `loadHistory` | `None` | `Promise<unknown>` | Perform the browser runtime operation: load history. |
+| [controllers/session-pane-controller.js](controllers/session-pane-controller.js#L748) | `loadOlderMessages` | `None` | `Promise<unknown>` | Perform the browser runtime operation: load older messages. |
+| [controllers/session-pane-controller.js](controllers/session-pane-controller.js#L782) | `rehydrateSelectedView` | `options: object` | `Promise<unknown>` | Perform the browser runtime operation: rehydrate selected view. |
+| [controllers/session-pane-controller.js](controllers/session-pane-controller.js#L787) | `applySelectedSession` | `value: unknown` | `unknown` | Perform the browser runtime operation: apply selected session. |
+| [controllers/session-pane-controller.js](controllers/session-pane-controller.js#L798) | `loadWorkspaces` | `selected: unknown` | `Promise<unknown>` | Perform the browser runtime operation: load workspaces. |
+| [controllers/session-pane-controller.js](controllers/session-pane-controller.js#L817) | `switchSession` | `selected: unknown` | `Promise<unknown>` | Perform the browser runtime operation: switch session. |
+| [controllers/session-pane-controller.js](controllers/session-pane-controller.js#L865) | `start` | `message: unknown, images: unknown, targetSession: unknown, files: unknown` | `Promise<unknown>` | Perform the browser runtime operation: start. |
+| [controllers/session-pane-controller.js](controllers/session-pane-controller.js#L902) | `clearCompactStatus` | `None` | `unknown` | Perform the browser runtime operation: clear compact status. |
+| [controllers/session-pane-controller.js](controllers/session-pane-controller.js#L903) | `scheduleCompactionRender` | `key: unknown` | `unknown` | Perform the browser runtime operation: schedule compaction render. |
+| [controllers/session-pane-controller.js](controllers/session-pane-controller.js#L911) | `compactCardEvent` | `event: unknown, manual: unknown` | `unknown` | Perform the browser runtime operation: compact card event. |
+| [controllers/session-pane-controller.js](controllers/session-pane-controller.js#L928) | `pushTraceEvent` | `event: unknown` | `unknown` | Perform the browser runtime operation: push trace event. |
+| [controllers/session-pane-controller.js](controllers/session-pane-controller.js#L932) | `indexTraceEvent` | `event: unknown` | `unknown` | Perform the browser runtime operation: index trace event. |
+| [controllers/session-pane-controller.js](controllers/session-pane-controller.js#L937) | `rebuildTraceEventIndex` | `None` | `unknown` | Perform the browser runtime operation: rebuild trace event index. |
+| [controllers/session-pane-controller.js](controllers/session-pane-controller.js#L948) | `handleEvent` | `event: unknown` | `unknown` | Perform the browser runtime operation: handle event. |
+| [controllers/session-pane-controller.js](controllers/session-pane-controller.js#L1091) | `finish` | `None` | `unknown` | Perform the browser runtime operation: finish. |
+| [controllers/session-pane-controller.js](controllers/session-pane-controller.js#L1100) | `showSlashHelp` | `None` | `unknown` | Perform the browser runtime operation: show slash help. |
+| [controllers/session-pane-controller.js](controllers/session-pane-controller.js#L1115) | `sessionByName` | `name: unknown` | `unknown` | Perform the browser runtime operation: session by name. |
+| [controllers/session-pane-controller.js](controllers/session-pane-controller.js#L1116) | `switchSessionByName` | `name: unknown` | `Promise<unknown>` | Perform the browser runtime operation: switch session by name. |
+| [controllers/session-pane-controller.js](controllers/session-pane-controller.js#L1122) | `deleteSessionByName` | `name: unknown` | `Promise<unknown>` | Perform the browser runtime operation: delete session by name. |
+| [controllers/session-pane-controller.js](controllers/session-pane-controller.js#L1127) | `runStop` | `None` | `Promise<unknown>` | Perform the browser runtime operation: run stop. |
+| [controllers/session-pane-controller.js](controllers/session-pane-controller.js#L1134) | `runForceStop` | `None` | `Promise<unknown>` | Perform the browser runtime operation: run force stop. |
+| [controllers/session-pane-controller.js](controllers/session-pane-controller.js#L1142) | `runCompact` | `agent: unknown` | `Promise<unknown>` | Perform the browser runtime operation: run compact. |
+| [controllers/session-pane-controller.js](controllers/session-pane-controller.js#L1174) | `handleCompactStage` | `record: unknown, startedSession: unknown, requestedAgent: unknown` | `unknown` | Perform the browser runtime operation: handle compact stage. |
+| [controllers/session-pane-controller.js](controllers/session-pane-controller.js#L1208) | `dispatchSlashCommand` | `parsed: unknown` | `unknown` | Perform the browser runtime operation: dispatch slash command. |
+| [controllers/session-pane-controller.js](controllers/session-pane-controller.js#L1214) | `applyRunGraphEvent` | `event: unknown` | `unknown` | Perform the browser runtime operation: apply run graph event. |
+| [controllers/session-pane-controller.js](controllers/session-pane-controller.js#L1237) | `handleRunGraphEvent` | `event: unknown` | `unknown` | Perform the browser runtime operation: handle run graph event. |
+| [controllers/session-pane-controller.js](controllers/session-pane-controller.js#L1248) | `connectRunGraphEvents` | `None` | `unknown` | Perform the browser runtime operation: connect run graph events. |
+| [controllers/session-pane-controller.js](controllers/session-pane-controller.js#L1249) | `connectLifecycleEvents` | `None` | `unknown` | Perform the browser runtime operation: connect lifecycle events. |
+| [controllers/session-pane-controller.js](controllers/session-pane-controller.js#L1250) | `restoreRunState` | `None` | `Promise<unknown>` | Perform the browser runtime operation: restore run state. |
+| [controllers/session-pane-controller.js](controllers/session-pane-controller.js#L1278) | `loadContextOrder` | `None` | `Promise<unknown>` | Perform the browser runtime operation: load context order. |
+| [controllers/session-pane-controller.js](controllers/session-pane-controller.js#L1299) | `contextOrderFailure` | `message: unknown` | `unknown` | Perform the browser runtime operation: context order failure. |
+| [controllers/session-pane-controller.js](controllers/session-pane-controller.js#L1305) | `persistContextOrder` | `priorities: unknown` | `Promise<unknown>` | Perform the browser runtime operation: persist context order. |
+| [controllers/session-pane-controller.js](controllers/session-pane-controller.js#L1318) | `saveContextOrder` | `rows: unknown` | `Promise<unknown>` | Perform the browser runtime operation: save context order. |
+| [controllers/session-pane-controller.js](controllers/session-pane-controller.js#L1323) | `reorderContextBlocks` | `from: unknown, to: unknown` | `Promise<unknown>` | Perform the browser runtime operation: reorder context blocks. |
+| [controllers/session-pane-controller.js](controllers/session-pane-controller.js#L1343) | `resetContextOrder` | `None` | `Promise<unknown>` | Perform the browser runtime operation: reset context order. |
+| [controllers/session-pane-controller.js](controllers/session-pane-controller.js#L1409) | `init` | `None` | `unknown` | Perform the browser runtime operation: init. |
+| [controllers/session-pane-controller.js](controllers/session-pane-controller.js#L1452) | `setPlanAgent` | `agentId: unknown` | `unknown` | Perform the browser runtime operation: set plan agent. |
+| [controllers/session-pane-controller.js](controllers/session-pane-controller.js#L1459) | `refreshAgentSelector` | `None` | `unknown` | Perform the browser runtime operation: refresh agent selector. |
+| [controllers/session-pane-controller.js](controllers/session-pane-controller.js#L1460) | `localeChanged` | `None` | `unknown` | Perform the browser runtime operation: locale changed. |
+| [controllers/session-pane-controller.js](controllers/session-pane-controller.js#L1468) | `hasUnsavedDraft` | `None` | `unknown` | Perform the browser runtime operation: has unsaved draft. |
+| [controllers/session-pane-controller.js](controllers/session-pane-controller.js#L1473) | `destroy` | `None` | `unknown` | Perform the browser runtime operation: destroy. |
 | [controllers/settings-controller.js](controllers/settings-controller.js#L10) | `createSettingsController` | `options: object` | `unknown` | Perform the browser runtime operation: create settings controller. |
 | [controllers/settings-controller.js](controllers/settings-controller.js#L17) | `restore` | `None` | `Promise<unknown>` | Perform the browser runtime operation: restore. |
 | [controllers/settings-controller.js](controllers/settings-controller.js#L23) | `persist` | `overrides: unknown` | `Promise<unknown>` | Perform the browser runtime operation: persist. |
 | [controllers/settings-controller.js](controllers/settings-controller.js#L29) | `loadTools` | `None` | `Promise<unknown>` | Perform the browser runtime operation: load tools. |
 | [controllers/settings-controller.js](controllers/settings-controller.js#L33) | `loadContextCatalog` | `None` | `Promise<unknown>` | Perform the browser runtime operation: load context catalog. |
 | [controllers/settings-controller.js](controllers/settings-controller.js#L39) | `loadPreferences` | `sessionId: unknown` | `Promise<unknown>` | Perform the browser runtime operation: load preferences. |
+| [controllers/settings-shell-controller.js](controllers/settings-shell-controller.js#L28) | `createSettingsShell` | `options: object` | `unknown` | Perform the browser runtime operation: create settings shell. |
+| [controllers/settings-shell-controller.js](controllers/settings-shell-controller.js#L30) | `lookup` | `id: unknown` | `unknown` | Perform the browser runtime operation: lookup. |
+| [controllers/settings-shell-controller.js](controllers/settings-shell-controller.js#L31) | `value` | `id: unknown` | `unknown` | Perform the browser runtime operation: value. |
+| [controllers/settings-shell-controller.js](controllers/settings-shell-controller.js#L34) | `activePane` | `None` | `unknown` | Perform the browser runtime operation: active pane. |
+| [controllers/settings-shell-controller.js](controllers/settings-shell-controller.js#L35) | `getSessionId` | `None` | `unknown` | Perform the browser runtime operation: get session id. |
+| [controllers/settings-shell-controller.js](controllers/settings-shell-controller.js#L36) | `getConnectorId` | `None` | `unknown` | Perform the browser runtime operation: get connector id. |
+| [controllers/settings-shell-controller.js](controllers/settings-shell-controller.js#L37) | `setConnectorId` | `next: unknown` | `unknown` | Perform the browser runtime operation: set connector id. |
+| [controllers/settings-shell-controller.js](controllers/settings-shell-controller.js#L38) | `getCurrentProfile` | `None` | `unknown` | Perform the browser runtime operation: get current profile. |
+| [controllers/settings-shell-controller.js](controllers/settings-shell-controller.js#L39) | `setCurrentProfile` | `profile: unknown` | `unknown` | Perform the browser runtime operation: set current profile. |
+| [controllers/settings-shell-controller.js](controllers/settings-shell-controller.js#L40) | `hasSelectedSession` | `None` | `unknown` | Perform the browser runtime operation: has selected session. |
+| [controllers/settings-shell-controller.js](controllers/settings-shell-controller.js#L44) | `refreshComposer` | `None` | `unknown` | Perform the browser runtime operation: refresh composer. |
+| [controllers/settings-shell-controller.js](controllers/settings-shell-controller.js#L93) | `getRunConfig` | `None` | `unknown` | Perform the browser runtime operation: get run config. |
+| [controllers/settings-shell-controller.js](controllers/settings-shell-controller.js#L124) | `persistedFields` | `ids: unknown` | `unknown` | Perform the browser runtime operation: persisted fields. |
+| [controllers/settings-shell-controller.js](controllers/settings-shell-controller.js#L133) | `profileSettings` | `overrides: unknown` | `unknown` | Perform the browser runtime operation: profile settings. |
+| [controllers/settings-shell-controller.js](controllers/settings-shell-controller.js#L169) | `profilePayload` | `overrides: unknown` | `unknown` | Perform the browser runtime operation: profile payload. |
+| [controllers/settings-shell-controller.js](controllers/settings-shell-controller.js#L171) | `profileUrl` | `None` | `unknown` | Perform the browser runtime operation: profile url. |
+| [controllers/settings-shell-controller.js](controllers/settings-shell-controller.js#L178) | `saveSessionConnectorPreference` | `id: unknown, target: unknown` | `Promise<unknown>` | Perform the browser runtime operation: save session connector preference. |
+| [controllers/settings-shell-controller.js](controllers/settings-shell-controller.js#L183) | `applyProfile` | `profile: unknown` | `unknown` | Perform the browser runtime operation: apply profile. |
+| [controllers/settings-shell-controller.js](controllers/settings-shell-controller.js#L206) | `persistSettings` | `overrides: unknown` | `Promise<unknown>` | Perform the browser runtime operation: persist settings. |
+| [controllers/settings-shell-controller.js](controllers/settings-shell-controller.js#L208) | `restoreSettings` | `None` | `Promise<unknown>` | Perform the browser runtime operation: restore settings. |
+| [controllers/settings-shell-controller.js](controllers/settings-shell-controller.js#L214) | `bindSettingsPersistence` | `None` | `unknown` | Perform the browser runtime operation: bind settings persistence. |
+| [controllers/settings-shell-controller.js](controllers/settings-shell-controller.js#L228) | `loadToolRegistry` | `None` | `Promise<unknown>` | Perform the browser runtime operation: load tool registry. |
+| [controllers/settings-shell-controller.js](controllers/settings-shell-controller.js#L243) | `renderToolPermissions` | `policy: unknown` | `unknown` | Perform the browser runtime operation: render tool permissions. |
+| [controllers/settings-shell-controller.js](controllers/settings-shell-controller.js#L272) | `applyToolPermission` | `options: object` | `Promise<unknown>` | Perform the browser runtime operation: apply tool permission. |
+| [controllers/settings-shell-controller.js](controllers/settings-shell-controller.js#L281) | `providerLabel` | `provider: unknown` | `unknown` | Perform the browser runtime operation: provider label. |
+| [controllers/settings-shell-controller.js](controllers/settings-shell-controller.js#L283) | `updateProviderHint` | `None` | `unknown` | Perform the browser runtime operation: update provider hint. |
+| [controllers/settings-shell-controller.js](controllers/settings-shell-controller.js#L294) | `applyProviderPreset` | `None` | `unknown` | Perform the browser runtime operation: apply provider preset. |
+| [controllers/settings-shell-controller.js](controllers/settings-shell-controller.js#L306) | `updateModelSummary` | `None` | `unknown` | Perform the browser runtime operation: update model summary. |
+| [controllers/settings-shell-controller.js](controllers/settings-shell-controller.js#L318) | `selectedMemorySessions` | `None` | `unknown` | Perform the browser runtime operation: selected memory sessions. |
+| [controllers/settings-shell-controller.js](controllers/settings-shell-controller.js#L324) | `renderMemorySessionPicker` | `None` | `unknown` | Perform the browser runtime operation: render memory session picker. |
+| [controllers/settings-shell-controller.js](controllers/settings-shell-controller.js#L354) | `markConnectorDirty` | `None` | `unknown` | Perform the browser runtime operation: mark connector dirty. |
+| [controllers/settings-shell-controller.js](controllers/settings-shell-controller.js#L357) | `selectConnector` | `id: unknown, { persist: unknown` | `Promise<unknown>` | Perform the browser runtime operation: select connector. |
+| [controllers/settings-shell-controller.js](controllers/settings-shell-controller.js#L365) | `loadConnectors` | `selected: unknown` | `Promise<unknown>` | Perform the browser runtime operation: load connectors. |
+| [controllers/settings-shell-controller.js](controllers/settings-shell-controller.js#L377) | `connectorPayload` | `name: unknown` | `unknown` | Perform the browser runtime operation: connector payload. |
+| [controllers/settings-shell-controller.js](controllers/settings-shell-controller.js#L383) | `openSettings` | `section: unknown` | `unknown` | Perform the browser runtime operation: open settings. |
+| [controllers/settings-shell-controller.js](controllers/settings-shell-controller.js#L389) | `openConnectorDialog` | `None` | `unknown` | Perform the browser runtime operation: open connector dialog. |
+| [controllers/settings-shell-controller.js](controllers/settings-shell-controller.js#L391) | `openAgentProfile` | `targetSessionId: unknown` | `Promise<unknown>` | Perform the browser runtime operation: open agent profile. |
+| [controllers/settings-shell-controller.js](controllers/settings-shell-controller.js#L400) | `showSettingsSection` | `section: unknown` | `unknown` | Perform the browser runtime operation: show settings section. |
+| [controllers/settings-shell-controller.js](controllers/settings-shell-controller.js#L410) | `loadProviders` | `None` | `Promise<unknown>` | Perform the browser runtime operation: load providers. |
+| [controllers/settings-shell-controller.js](controllers/settings-shell-controller.js#L421) | `contextHandlerLabel` | `spec: unknown` | `unknown` | Perform the browser runtime operation: context handler label. |
+| [controllers/settings-shell-controller.js](controllers/settings-shell-controller.js#L427) | `contextSettingValue` | `handlerId: unknown, key: unknown, fallback: unknown` | `unknown` | Perform the browser runtime operation: context setting value. |
+| [controllers/settings-shell-controller.js](controllers/settings-shell-controller.js#L431) | `renderContextHandlerSettings` | `spec: unknown` | `unknown` | Perform the browser runtime operation: render context handler settings. |
+| [controllers/settings-shell-controller.js](controllers/settings-shell-controller.js#L445) | `collectContextSettings` | `None` | `unknown` | Perform the browser runtime operation: collect context settings. |
+| [controllers/settings-shell-controller.js](controllers/settings-shell-controller.js#L464) | `renderContextHandlerOptions` | `None` | `unknown` | Perform the browser runtime operation: render context handler options. |
+| [controllers/settings-shell-controller.js](controllers/settings-shell-controller.js#L479) | `loadContextHandlers` | `None` | `Promise<unknown>` | Perform the browser runtime operation: load context handlers. |
+| [controllers/settings-shell-controller.js](controllers/settings-shell-controller.js#L483) | `confirmConnectorLeave` | `None` | `unknown` | Perform the browser runtime operation: confirm connector leave. |
+| [controllers/settings-shell-controller.js](controllers/settings-shell-controller.js#L488) | `finish` | `choice: unknown` | `unknown` | Perform the browser runtime operation: finish. |
+| [controllers/settings-shell-controller.js](controllers/settings-shell-controller.js#L489) | `save` | `None` | `unknown` | Perform the browser runtime operation: save. |
+| [controllers/settings-shell-controller.js](controllers/settings-shell-controller.js#L490) | `discard` | `None` | `unknown` | Perform the browser runtime operation: discard. |
+| [controllers/settings-shell-controller.js](controllers/settings-shell-controller.js#L491) | `cancel` | `None` | `unknown` | Perform the browser runtime operation: cancel. |
+| [controllers/settings-shell-controller.js](controllers/settings-shell-controller.js#L492) | `escape` | `event: unknown` | `unknown` | Perform the browser runtime operation: escape. |
+| [controllers/settings-shell-controller.js](controllers/settings-shell-controller.js#L493) | `cleanup` | `None` | `unknown` | Perform the browser runtime operation: cleanup. |
+| [controllers/settings-shell-controller.js](controllers/settings-shell-controller.js#L506) | `closeConnectorSettings` | `None` | `Promise<unknown>` | Perform the browser runtime operation: close connector settings. |
+| [controllers/settings-shell-controller.js](controllers/settings-shell-controller.js#L510) | `ensureConnectorWorkspace` | `None` | `unknown` | Perform the browser runtime operation: ensure connector workspace. |
+| [controllers/settings-shell-controller.js](controllers/settings-shell-controller.js#L545) | `ensureModelPicker` | `None` | `unknown` | Perform the browser runtime operation: ensure model picker. |
+| [controllers/settings-shell-controller.js](controllers/settings-shell-controller.js#L558) | `init` | `None` | `unknown` | Perform the browser runtime operation: init. |
+| [controllers/settings-shell-controller.js](controllers/settings-shell-controller.js#L595) | `localeChanged` | `None` | `unknown` | Perform the browser runtime operation: locale changed. |
+| [controllers/settings-shell-controller.js](controllers/settings-shell-controller.js#L603) | `prepareLocale` | `None` | `unknown` | Perform the browser runtime operation: prepare locale. |
 | [controllers/stream-controller.js](controllers/stream-controller.js#L1) | `streamKey` | `agent: unknown, round: unknown` | `unknown` | Perform the browser runtime operation: stream key. |
 | [controllers/stream-controller.js](controllers/stream-controller.js#L6) | `createStreamController` | `options: object` | `unknown` | Perform the browser runtime operation: create stream controller. |
 | [controllers/stream-controller.js](controllers/stream-controller.js#L14) | `stateFor` | `agent: unknown, round: unknown` | `unknown` | Perform the browser runtime operation: state for. |
@@ -710,21 +893,23 @@ Trace reverse pagination now passes before seq. No provider SDK or SQLite access
 | [controllers/workspace-controller.js](controllers/workspace-controller.js#L44) | `materializeExpanded` | `None` | `unknown` | Perform the browser runtime operation: materialize expanded. |
 | [controllers/workspace-controller.js](controllers/workspace-controller.js#L49) | `reconcile` | `desiredSelectedId: unknown` | `unknown` | Perform the browser runtime operation: reconcile. |
 | [controllers/workspace-controller.js](controllers/workspace-controller.js#L70) | `refresh` | `desiredSelectedId: unknown` | `Promise<unknown>` | Perform the browser runtime operation: refresh. |
-| [controllers/workspace-controller.js](controllers/workspace-controller.js#L85) | `selectGroup` | `groupId: unknown` | `unknown` | Perform the browser runtime operation: select group. |
-| [controllers/workspace-controller.js](controllers/workspace-controller.js#L96) | `toggleGroup` | `groupId: unknown` | `unknown` | Perform the browser runtime operation: toggle group. |
-| [controllers/workspace-controller.js](controllers/workspace-controller.js#L101) | `createProject` | `name: unknown, projectId: unknown` | `Promise<unknown>` | Perform the browser runtime operation: create project. |
-| [controllers/workspace-controller.js](controllers/workspace-controller.js#L112) | `deleteProject` | `projectId: unknown` | `Promise<unknown>` | Perform the browser runtime operation: delete project. |
-| [controllers/workspace-controller.js](controllers/workspace-controller.js#L119) | `moveSession` | `sessionId: unknown, targetGroupId: unknown` | `Promise<unknown>` | Perform the browser runtime operation: move session. |
-| [controllers/workspace-controller.js](controllers/workspace-controller.js#L131) | `setPin` | `targetType: unknown, targetId: unknown, pinned: unknown` | `Promise<unknown>` | Perform the browser runtime operation: set pin. |
-| [controllers/workspace-controller.js](controllers/workspace-controller.js#L137) | `reorderPins` | `items: unknown` | `Promise<unknown>` | Perform the browser runtime operation: reorder pins. |
-| [controllers/workspace-controller.js](controllers/workspace-controller.js#L143) | `getSessions` | `None` | `unknown` | Perform the browser runtime operation: get sessions. |
-| [controllers/workspace-controller.js](controllers/workspace-controller.js#L145) | `getProjects` | `None` | `unknown` | Perform the browser runtime operation: get projects. |
-| [controllers/workspace-controller.js](controllers/workspace-controller.js#L146) | `getPins` | `None` | `unknown` | Perform the browser runtime operation: get pins. |
-| [controllers/workspace-controller.js](controllers/workspace-controller.js#L147) | `getSelectedSessionId` | `None` | `unknown` | Perform the browser runtime operation: get selected session id. |
-| [controllers/workspace-controller.js](controllers/workspace-controller.js#L148) | `getActiveGroupId` | `None` | `unknown` | Perform the browser runtime operation: get active group id. |
-| [controllers/workspace-controller.js](controllers/workspace-controller.js#L149) | `getExpandedGroups` | `None` | `unknown` | Perform the browser runtime operation: get expanded groups. |
-| [controllers/workspace-controller.js](controllers/workspace-controller.js#L150) | `getDefaultNewSessionProjectId` | `None` | `unknown` | Perform the browser runtime operation: get default new session project id. |
-| [controllers/workspace-controller.js](controllers/workspace-controller.js#L151) | `isKnownGroup` | `groupId: unknown` | `unknown` | Perform the browser runtime operation: is known group. |
+| [controllers/workspace-controller.js](controllers/workspace-controller.js#L87) | `selectSession` | `sessionId: unknown` | `unknown` | Perform the browser runtime operation: select session. |
+| [controllers/workspace-controller.js](controllers/workspace-controller.js#L95) | `selectGroup` | `groupId: unknown` | `unknown` | Perform the browser runtime operation: select group. |
+| [controllers/workspace-controller.js](controllers/workspace-controller.js#L106) | `toggleGroup` | `groupId: unknown` | `unknown` | Perform the browser runtime operation: toggle group. |
+| [controllers/workspace-controller.js](controllers/workspace-controller.js#L111) | `createProject` | `name: unknown, projectId: unknown` | `Promise<unknown>` | Perform the browser runtime operation: create project. |
+| [controllers/workspace-controller.js](controllers/workspace-controller.js#L122) | `deleteProject` | `projectId: unknown` | `Promise<unknown>` | Perform the browser runtime operation: delete project. |
+| [controllers/workspace-controller.js](controllers/workspace-controller.js#L129) | `renameSession` | `sessionId: unknown, name: unknown` | `Promise<unknown>` | Perform the browser runtime operation: rename session. |
+| [controllers/workspace-controller.js](controllers/workspace-controller.js#L135) | `moveSession` | `sessionId: unknown, targetGroupId: unknown` | `Promise<unknown>` | Perform the browser runtime operation: move session. |
+| [controllers/workspace-controller.js](controllers/workspace-controller.js#L147) | `setPin` | `targetType: unknown, targetId: unknown, pinned: unknown` | `Promise<unknown>` | Perform the browser runtime operation: set pin. |
+| [controllers/workspace-controller.js](controllers/workspace-controller.js#L153) | `reorderPins` | `items: unknown` | `Promise<unknown>` | Perform the browser runtime operation: reorder pins. |
+| [controllers/workspace-controller.js](controllers/workspace-controller.js#L159) | `getSessions` | `None` | `unknown` | Perform the browser runtime operation: get sessions. |
+| [controllers/workspace-controller.js](controllers/workspace-controller.js#L161) | `getProjects` | `None` | `unknown` | Perform the browser runtime operation: get projects. |
+| [controllers/workspace-controller.js](controllers/workspace-controller.js#L162) | `getPins` | `None` | `unknown` | Perform the browser runtime operation: get pins. |
+| [controllers/workspace-controller.js](controllers/workspace-controller.js#L163) | `getSelectedSessionId` | `None` | `unknown` | Perform the browser runtime operation: get selected session id. |
+| [controllers/workspace-controller.js](controllers/workspace-controller.js#L164) | `getActiveGroupId` | `None` | `unknown` | Perform the browser runtime operation: get active group id. |
+| [controllers/workspace-controller.js](controllers/workspace-controller.js#L165) | `getExpandedGroups` | `None` | `unknown` | Perform the browser runtime operation: get expanded groups. |
+| [controllers/workspace-controller.js](controllers/workspace-controller.js#L166) | `getDefaultNewSessionProjectId` | `None` | `unknown` | Perform the browser runtime operation: get default new session project id. |
+| [controllers/workspace-controller.js](controllers/workspace-controller.js#L167) | `isKnownGroup` | `groupId: unknown` | `unknown` | Perform the browser runtime operation: is known group. |
 | [external-agents.js](external-agents.js#L5) | `$` | `id: unknown` | `unknown` | Perform the browser runtime operation: $. |
 | [external-agents.js](external-agents.js#L8) | `request` | `path: unknown, options: unknown` | `Promise<unknown>` | Perform the browser runtime operation: request. |
 | [external-agents.js](external-agents.js#L10) | `feedback` | `message: unknown, kind: unknown` | `unknown` | Perform the browser runtime operation: feedback. |
@@ -838,16 +1023,18 @@ Trace reverse pagination now passes before seq. No provider SDK or SQLite access
 | [runtime/run-api.js](runtime/run-api.js#L2) | `getRunStatus` | `runId: unknown` | `unknown` | Perform the browser runtime operation: get run status. |
 | [runtime/run-api.js](runtime/run-api.js#L4) | `startRun` | `payload: unknown` | `unknown` | Perform the browser runtime operation: start run. |
 | [runtime/run-api.js](runtime/run-api.js#L5) | `controlRun` | `sessionId: unknown, payload: unknown` | `unknown` | Perform the browser runtime operation: control run. |
-| [runtime/run-api.js](runtime/run-api.js#L8) | `openCompactionStream` | `sessionId: unknown, agent: unknown` | `unknown` | Perform the browser runtime operation: open compaction stream. |
+| [runtime/run-api.js](runtime/run-api.js#L8) | `resolveMcpApproval` | `sessionId: unknown, payload: unknown` | `unknown` | Perform the browser runtime operation: resolve mcp approval. |
+| [runtime/run-api.js](runtime/run-api.js#L11) | `openCompactionStream` | `sessionId: unknown, agent: unknown` | `unknown` | Perform the browser runtime operation: open compaction stream. |
 | [runtime/session-api.js](runtime/session-api.js#L2) | `sessionPath` | `sessionId: unknown, suffix: unknown` | `unknown` | Perform the browser runtime operation: session path. |
 | [runtime/session-api.js](runtime/session-api.js#L7) | `listSessions` | `None` | `unknown` | Perform the browser runtime operation: list sessions. |
 | [runtime/session-api.js](runtime/session-api.js#L11) | `createSession` | `options: object` | `unknown` | Perform the browser runtime operation: create session. |
 | [runtime/session-api.js](runtime/session-api.js#L17) | `moveSessionProject` | `sessionId: unknown, projectId: unknown` | `unknown` | Perform the browser runtime operation: move session project. |
-| [runtime/session-api.js](runtime/session-api.js#L20) | `deleteSession` | `sessionId: unknown` | `unknown` | Perform the browser runtime operation: delete session. |
-| [runtime/session-api.js](runtime/session-api.js#L33) | `uploadSessionImage` | `sessionId: unknown, file: unknown` | `unknown` | Perform the browser runtime operation: upload session image. |
-| [runtime/session-api.js](runtime/session-api.js#L42) | `uploadSessionArtifact` | `sessionId: unknown, file: unknown` | `unknown` | Perform the browser runtime operation: upload session artifact. |
-| [runtime/session-api.js](runtime/session-api.js#L63) | `listMessages` | `sessionId: unknown, { agent: unknown, before: unknown, limit: unknown` | `unknown` | Perform the browser runtime operation: list messages. |
-| [runtime/session-api.js](runtime/session-api.js#L69) | `sessionResource` | `sessionId: unknown, suffix: unknown` | `unknown` | Perform the browser runtime operation: session resource. |
+| [runtime/session-api.js](runtime/session-api.js#L20) | `renameSession` | `sessionId: unknown, name: unknown` | `unknown` | Perform the browser runtime operation: rename session. |
+| [runtime/session-api.js](runtime/session-api.js#L24) | `deleteSession` | `sessionId: unknown` | `unknown` | Perform the browser runtime operation: delete session. |
+| [runtime/session-api.js](runtime/session-api.js#L37) | `uploadSessionImage` | `sessionId: unknown, file: unknown` | `unknown` | Perform the browser runtime operation: upload session image. |
+| [runtime/session-api.js](runtime/session-api.js#L46) | `uploadSessionArtifact` | `sessionId: unknown, file: unknown` | `unknown` | Perform the browser runtime operation: upload session artifact. |
+| [runtime/session-api.js](runtime/session-api.js#L67) | `listMessages` | `sessionId: unknown, { agent: unknown, before: unknown, limit: unknown` | `unknown` | Perform the browser runtime operation: list messages. |
+| [runtime/session-api.js](runtime/session-api.js#L73) | `sessionResource` | `sessionId: unknown, suffix: unknown` | `unknown` | Perform the browser runtime operation: session resource. |
 | [runtime/settings-api.js](runtime/settings-api.js#L2) | `loadRunProfile` | `url: unknown` | `unknown` | Perform the browser runtime operation: load run profile. |
 | [runtime/settings-api.js](runtime/settings-api.js#L6) | `saveRunProfile` | `url: unknown, payload: unknown` | `unknown` | Perform the browser runtime operation: save run profile. |
 | [runtime/settings-api.js](runtime/settings-api.js#L10) | `deleteRunProfile` | `sessionId: unknown` | `unknown` | Perform the browser runtime operation: delete run profile. |
@@ -878,9 +1065,9 @@ Trace reverse pagination now passes before seq. No provider SDK or SQLite access
 | [state/workspace-model.js](state/workspace-model.js#L40) | `defaultProjectId` | `projects: unknown` | `unknown` | Perform the browser runtime operation: default project id. |
 | [state/workspace-model.js](state/workspace-model.js#L49) | `defaultNewSessionProjectId` | `projects: unknown, activeGroupId: unknown` | `unknown` | Perform the browser runtime operation: default new session project id. |
 | [state/workspace-model.js](state/workspace-model.js#L62) | `reconcileActiveGroup` | `options: object` | `unknown` | Perform the browser runtime operation: reconcile active group. |
-| [ui/icons.js](ui/icons.js#L54) | `icon` | `name: unknown` | `unknown` | Perform the browser runtime operation: icon. |
-| [ui/icons.js](ui/icons.js#L72) | `hydrateIcons` | `root: unknown` | `unknown` | Perform the browser runtime operation: hydrate icons. |
-| [ui/icons.js](ui/icons.js#L92) | `setIcon` | `host: unknown, name: unknown` | `unknown` | Perform the browser runtime operation: set icon. |
+| [ui/icons.js](ui/icons.js#L56) | `icon` | `name: unknown` | `unknown` | Perform the browser runtime operation: icon. |
+| [ui/icons.js](ui/icons.js#L74) | `hydrateIcons` | `root: unknown` | `unknown` | Perform the browser runtime operation: hydrate icons. |
+| [ui/icons.js](ui/icons.js#L94) | `setIcon` | `host: unknown, name: unknown` | `unknown` | Perform the browser runtime operation: set icon. |
 | [ui/shell.js](ui/shell.js#L9) | `element` | `id: unknown` | `unknown` | Perform the browser runtime operation: element. |
 | [ui/shell.js](ui/shell.js#L11) | `setTheme` | `theme: unknown` | `unknown` | Perform the browser runtime operation: set theme. |
 | [ui/shell.js](ui/shell.js#L15) | `readTheme` | `fallback: unknown` | `unknown` | Perform the browser runtime operation: read theme. |

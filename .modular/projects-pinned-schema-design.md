@@ -4,7 +4,7 @@
 本文件是 [projects-pinned-navigation-design.md](projects-pinned-navigation-design.md)的下一阶段最小契约；
 产品语义以该文为准，本文补齐存储 schema、接口、事务、故障语义与依赖图。
 
-##1.所有权与边界
+## 1.所有权与边界
 
 - `workspace_module`拥有 `Project`、`NavigationPin`与 `Workspace.project_id`（会话唯一归属），
 以及承载三者的单一目录文件 `state_root/workspaces.json`（`schema_version =2`）。
@@ -19,7 +19,7 @@
  `Workspace.project_path`（用户目录），它和项目组 ID `Workspace.project_id`分别建模，
 路径相同不视为同组。
 
-##2.持久化 schema（`state_root/workspaces.json`，schema_version2）
+## 2.持久化 schema（`state_root/workspaces.json`，schema_version2）
 
 ```jsonc
 {
@@ -71,7 +71,7 @@
  `state_root/projects/<project_id>/notes.sqlite3`与
  `state_root/projects/<project_id>/notes-index.json`（均按需惰性创建）。
 
-##3.事务与故障语义
+## 3.事务与故障语义
 
 所有目录写操作在 `WorkspaceCatalog`的 `RLock`内完成“读文档 →校验 →修改 →临时文件
 fsync + `os.replace`”，一次提交全部关系：
@@ -93,9 +93,9 @@ fsync + `os.replace`”，一次提交全部关系：
 `session_memory_*` grants不写入新数据：访问时由统一项目边界实时判定，因此移动后自动失效。
 项目笔记索引策略随项目目录解析，无需搬动；会话搜索快照、附件副本都位于会话目录内，归属不变。
 
-##4.公共接口契约
+## 4.公共接口契约
 
-###4.1项目
+### 4.1项目
 
 - `GET /api/projects` → `{"projects":[{id,name,created_at,updated_at,archived_at,global_notes_read,global_notes_write}]}`
 - `POST /api/projects` `{name, project_id?}` →201 `{"project":{...}}`
@@ -108,21 +108,21 @@ fsync + `os.replace`”，一次提交全部关系：
 - `PATCH /api/projects/{project_id}/note-index` `{scope: bool|null, ...}` →策略投影
  （项目层覆盖；`null`继承全局默认；仅影响自动索引注入，不授予/禁止工具访问）
 
-###4.2会话
+### 4.2会话
 
 - `GET /api/sessions`增加 `project_id`
 - `POST /api/sessions`增加可选 `project_id`；省略时归属默认项目；返回体增加 `project_id`
 - `PATCH /api/sessions/{session_id}/project` `{project_id}` → `{"id", "project_id"}`；
 运行中409；未知会话404；未知/归档项目422
 
-###4.3导航置顶
+### 4.3导航置顶
 
 - `GET /api/navigation/pins` → `{"pins":[{target_type,target_id,position,pinned_at}]}`（有序）
 - `POST /api/navigation/pins` `{target_type, target_id, pinned}` →有序 `{"pins":[...]}`（幂等）
 - `PUT /api/navigation/pins/order` `{items:[{target_type,target_id},...]}` →有序 `{"pins":[...]}`；
 必须与当前 pin集合一致（置换）
 
-###4.4笔记（在现有接口上扩展）
+### 4.4笔记（在现有接口上扩展）
 
 - `scope=project`在会话已归属项目时可用；未归属会话返回422。
 - `GET /api/sessions/{id}/note-index`投影增加项目层，并保留既有 `defaults/overrides/effective`语义；
@@ -130,7 +130,7 @@ fsync + `os.replace`”，一次提交全部关系：
 - Agent工具的 Global读写按所属项目授权判定；用户 HTTP笔记管理保持用户权限。
 -无自动晋升/复制：进入 Global必须是显式创建操作。
 
-##5.隔离执行点（PP-03）
+## 5.隔离执行点（PP-03）
 
 统一判定位于 `ProjectAccess`（由 `AngelusCore`持有，模块通过现有 core注入消费）：
 
@@ -153,7 +153,7 @@ fsync + `os.replace`”，一次提交全部关系：
 5.索引注入：`NoteContextProvider`只注入命中的作用域；Global需读授权且索引开启；
  project需会话归属存在的项目存储；禁用索引不禁止工具读取。
 
-##6.四层笔记与索引策略
+## 6.四层笔记与索引策略
 
 | scope |存储所有者 |默认索引 | Agent访问 |
 |---|---|---|---|
@@ -169,7 +169,7 @@ fsync + `os.replace`”，一次提交全部关系：
 -索引开关与资源访问权限独立：关闭索引不阻止 `note_list/read`，授权拒绝才阻止访问/注入。
 - “全部 Agent”选择下 Project笔记仍可用；Agent私有笔记需要具体 Agent。
 
-##7.默认项目与未决产品决策
+## 7.默认项目与未决产品决策
 
 已实现基线：新会话默认归属默认项目 `personal`；已有会话保持 `project_id = null`、不自动分配或搬动。
 以下产品决策保留选项与影响，可后续调整（本轮不依赖它们：
@@ -193,7 +193,7 @@ fsync + `os.replace`”，一次提交全部关系：
 同时删除其项目笔记目录。若希望保留笔记，可改为仅归档。
 5. **默认项目**：ID固定 `personal`、显示名“个人”，可重命名，禁止归档/删除。
 
-##8.依赖图与架构检查
+## 8.依赖图与架构检查
 
 新增/调整模块与方向：
 
@@ -218,7 +218,7 @@ workspace_module -> settings_module.json_schema（既有依赖）
 既有 SQL绑定基线存在 trace文件历史问题，本轮新增笔记 SQL不引入新的绑定规则违例。
  -无循环依赖，每类状态单一所有者，未知/伪造 ID均在后端拒绝。
 
-##9.实施顺序
+## 9.实施顺序
 
 1. PP-02：`workspace_module`记录与目录事务 + `ProjectService` + API +边界测试（本文件 §2–§4）。
 2. PP-03：`ProjectAccess`接入 session_memory/附件/上下文交换/笔记/索引（§5）。

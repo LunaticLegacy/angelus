@@ -7,7 +7,10 @@
 
 The IDs in `index.html` are the contract consumed by `static/app.js`. A cache
 version change on the script reference is required whenever controller behavior
-changes incompatibly with a previously served browser copy.
+changes incompatibly with a previously served browser copy. The dual-pane startup
+repair also advances the stylesheet URL, so a refreshed shell receives its layout
+rules together with the new controllers. Session action menus and Agent split
+controls also advance the stylesheet, controller graph and loader URLs together.
 
 ## Connector workspace shell
 
@@ -79,3 +82,13 @@ scope; collapse preserves query and Session change clears it.
 | — | — | `None` | `object` | 本索引范围不直接声明类；沿 Route Map 进入下级索引。 |
 
 <!-- END GENERATED SYMBOL MAP -->
+
+Pane headings reuse each pane's `agent-location` surface for position, full
+Session/Agent identity and focus. Scroll overlays, chat and composer use pane-local
+`data-pane-field` grid placement, including the secondary template without IDs.
+
+New Session, new project group and move Session use `new-session-editor`,
+`new-project-editor` and `move-session-editor` sections in the sidebar. Their
+forms keep the existing field IDs, add disabled submission fieldsets, and remain
+outside `recent-sessions` so navigation re-renders do not erase drafts. They are
+not native dialogs; AppShell handles visibility, Escape, errors and focus.
