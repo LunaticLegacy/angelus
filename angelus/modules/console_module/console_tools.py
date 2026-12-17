@@ -442,7 +442,8 @@ class SessionConsoleTools:
 
         Raises:
             ConsoleDomainError: If required task fields or plan ID are invalid.
-            ValueError: If the TaskBus cannot revive this Worker yet.
+            ValueError: If the TaskBus cannot revive this Worker yet, or this
+                Agent does not own the Worker's current task.
         """
         if not objective.strip():
             raise ConsoleDomainError("objective is required")
@@ -451,7 +452,7 @@ class SessionConsoleTools:
         assignment = self._session.swarm.redispatch_task(
             agent_name=name, objective=objective, handoff=handoff, reply_to=reply_to or "coordinator",
             expected_artifacts=tuple(expected_artifacts or ()), plan_task_id=plan_task_id,
-            dispatched_by=self._agent_name,
+            dispatched_by=self._agent_name, requested_by=self._agent_name,
         )
         if plan_task_id:
             self._session.console.bind_execution(plan_task_id, assignment.id)
@@ -470,10 +471,18 @@ class SessionConsoleTools:
 
         Returns:
             JSON text containing only structured TaskBus reports.
+
+        Raises:
+            ConsoleDomainError: If ``task_ids`` is empty or malformed.
+            ValueError: If a requested task is unknown or outside this Agent's
+                dispatch/report scope.
         """
         if not task_ids or any(not isinstance(task_id, str) or not task_id for task_id in task_ids):
             raise ConsoleDomainError("task_ids must be a non-empty string array")
-        reports = self._session.swarm.wait_for_reports(task_ids, max(1.0, min(float(timeout_seconds), 900.0)))
+        reports = self._session.swarm.wait_for_reports(
+            task_ids, max(1.0, min(float(timeout_seconds), 900.0)),
+            requested_by=self._agent_name,
+        )
         payload = {"requested_task_ids": task_ids, "reports": [report.as_dict() for report in reports]}
         self._journal("swarm:reports", "Structured worker reports received", {"task_ids": task_ids, "reports": len(reports)})
         return json.dumps(payload, ensure_ascii=False)
