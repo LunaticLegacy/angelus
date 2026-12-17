@@ -32,6 +32,33 @@ class NoteConcurrencyTests(unittest.TestCase):
             store.unpin("coordinator", "session", session_note.note_id)
             self.assertEqual([], store.pinned("coordinator"))
 
+    def test_pin_targets_group_every_agent_by_scope_and_note(self) -> None:
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            store = NoteStore(root / "session", root / "global")
+            first = store.create("session", "first", "first body")
+            second = store.create("session", "second", "second body")
+            global_note = store.create("global", "global", "global body")
+
+            store.pin("coordinator", "session", first.note_id)
+            store.pin("researcher", "session", first.note_id)
+            store.pin("coordinator", "global", global_note.note_id)
+
+            self.assertEqual(
+                {first.note_id: ["coordinator", "researcher"]},
+                store.pin_targets("session", [first.note_id, second.note_id]),
+            )
+            self.assertEqual(
+                {global_note.note_id: ["coordinator"]},
+                store.pin_targets("global", [global_note.note_id]),
+            )
+            self.assertEqual({}, store.pin_targets("session", []))
+            store.unpin("coordinator", "session", first.note_id)
+            self.assertEqual(
+                {first.note_id: ["researcher"]},
+                store.pin_targets("session", [first.note_id]),
+            )
+
     def test_concurrent_updates_of_different_fields_keep_both(self) -> None:
         with TemporaryDirectory() as directory:
             store = NoteStore(Path(directory))

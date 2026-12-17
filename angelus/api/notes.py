@@ -56,12 +56,16 @@ def _payload(payload: object) -> dict[str, Any]:
 
 @router.get("/api/sessions/{session_id}/notes")
 def list_notes(session_id: str, request: Request, scope: str = "session", query: str = "", include_inactive: bool = False, agent: str | None = None) -> dict[str, object]:
-    """List or search notes in one scope, with the Agent's independent pins."""
+    """List or search notes in one scope, with current and all Agent pin targets."""
     try:
         store = _store(request, session_id, agent)
         notes = store.search(scope, query) if query.strip() else store.list(scope, include_inactive=include_inactive)
         policy = _policy(request, session_id, store.agent_name).view()
-        return {"session_id": session_id, "scope": scope, "notes": [note.as_dict() for note in notes],
+        items = [note.as_dict() for note in notes]
+        pin_targets = store.pin_targets(scope, [note.note_id for note in notes])
+        for item in items:
+            item["pinned_agents"] = pin_targets.get(item["note_id"], [])
+        return {"session_id": session_id, "scope": scope, "notes": items,
          "pins": store.pinned(store.agent_name) if store.agent_name else [],
          "index_enabled": policy["effective"].get(scope, False)}
     except NoteError as exc:

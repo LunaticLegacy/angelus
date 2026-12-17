@@ -42,13 +42,28 @@ export function createNotesView(root) {
   const url = (suffix = "") => `/api/sessions/${encodeURIComponent(sessionId)}/notes${suffix}`;
   const updateCount = () => { count.textContent = `${editor.value.length.toLocaleString()} 字`; };
   const syncScopeTabs=()=>{root.querySelectorAll(".notes-scope-tab").forEach((tab)=>{const active=tab.dataset.scope===scope;tab.classList.toggle("active",active);tab.setAttribute("aria-selected",String(active));});};
+  const pinnedAgentsOf = (note) => Array.isArray(note?.pinned_agents) ? note.pinned_agents.map((value) => String(value)).filter(Boolean) : [];
+  function pinBadge(note) {
+    const targets = pinnedAgentsOf(note);
+    if (!targets.length) return "";
+    const label = targets.join("、");
+    const current = Boolean(agent && targets.includes(agent));
+    const text = current ? (targets.length === 1 ? "已固定" : `已固定（共 ${targets.length} 个）`) : (targets.length === 1 ? `已固定给 ${targets[0]}` : `已固定给 ${targets.length} 个 Agent`);
+    const tone = current ? "is-current" : "is-target";
+    return `<span class="notes-item-pin ${tone}" title="${escapeHtml(`已固定给：${label}`)}" aria-label="${escapeHtml(`已固定给：${label}`)}"><span class="notes-item-pin-icon" aria-hidden="true">📌</span><span class="notes-item-pin-label">${escapeHtml(text)}</span></span>`;
+  }
  function renderList() {
     root.querySelector(".notes-new").disabled=scope==="agent"&&!agent;
     if(scope==="agent"&&!agent){list.textContent="请先选择具体 Agent，再管理私有笔记。";return;}
 
     if (!sessionId) { list.innerHTML = `<div class="notes-empty"><strong>尚未选择会话</strong><small>选择会话后即可管理笔记</small></div>`; return; }
     if (!notes.length) { list.innerHTML = `<div class="notes-empty"><span class="notes-empty-glyph">✦</span><strong>${query ? "没有匹配的笔记" : "还没有笔记"}</strong><small>${query ? "换个关键词试试" : "点击右上角新建一条"}</small></div>`; return; }
-    list.innerHTML = notes.map((note) => `<button type="button" class="notes-item ${selected?.note_id === note.note_id ? "selected" : ""}" data-note-id="${escapeHtml(note.note_id)}" role="listitem"><span class="notes-item-top"><strong>${escapeHtml(note.title)}</strong><time>${escapeHtml(formatDate(note.updated_at))}</time></span><span class="notes-item-preview">${escapeHtml(note.content.slice(0, 120))}</span>${note.tags?.length ? `<span class="notes-item-tags">${note.tags.slice(0, 3).map((tag) => `<em>${escapeHtml(tag)}</em>`).join("")}</span>` : ""}</button>`).join("");
+    list.innerHTML = notes.map((note) => {
+      const pin = pinBadge(note);
+      const tags = note.tags?.length ? `<span class="notes-item-tags">${note.tags.slice(0, 3).map((tag) => `<em>${escapeHtml(tag)}</em>`).join("")}</span>` : "";
+      const meta = pin || tags ? `<span class="notes-item-meta">${pin}${tags}</span>` : "";
+      return `<button type="button" class="notes-item ${selected?.note_id === note.note_id ? "selected" : ""}" data-note-id="${escapeHtml(note.note_id)}" role="listitem"><span class="notes-item-top"><strong>${escapeHtml(note.title)}</strong><time>${escapeHtml(formatDate(note.updated_at))}</time></span><span class="notes-item-preview">${escapeHtml(note.content.slice(0, 120))}</span>${meta}</button>`;
+    }).join("");
     list.querySelectorAll("[data-note-id]").forEach((button) => button.addEventListener("click", () => openEditor(notes.find((note) => note.note_id === button.dataset.noteId))));
   }
   function updatePreview() { if (!preview) return; const heading = title.value.trim() ? `# ${title.value.trim()}\n\n` : ""; renderMarkdownInto(preview, `${heading}${editor.value || "_还没有内容。_"}`); }

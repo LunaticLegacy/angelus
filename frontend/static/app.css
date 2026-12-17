@@ -1120,6 +1120,13 @@ html:has(body.external-hub-page){height:auto;overflow:auto}.external-hub-page{mi
 .notes-item-preview { display:block; overflow:hidden; color:var(--muted); font-size:var(--fs-micro); line-height:1.4; text-overflow:ellipsis; white-space:nowrap; }
 .notes-item-tags { display:flex; gap:4px; overflow:hidden; }
 .notes-item-tags em { flex:none; padding:2px 5px; border-radius:4px; color:var(--purple-bright,var(--purple)); background:color-mix(in srgb,var(--purple) 13%,transparent); font-size:10px; font-style:normal; }
+.notes-item .notes-item-meta { display:flex; flex-wrap:wrap; align-items:center; gap:4px; min-width:0; overflow:visible; color:inherit; font-size:inherit; white-space:normal; }
+.notes-item .notes-item-meta .notes-item-tags { flex:1 1 auto; min-width:0; flex-wrap:wrap; overflow:visible; }
+.notes-item .notes-item-pin { display:inline-flex; flex:none; align-items:center; gap:3px; max-width:100%; min-width:0; padding:2px 5px; border:1px solid color-mix(in srgb,var(--purple) 30%,var(--line)); border-radius:4px; color:var(--purple-bright,var(--purple)); background:color-mix(in srgb,var(--purple) 10%,transparent); font-size:10px; line-height:1.35; white-space:nowrap; }
+.notes-item .notes-item-pin.is-current { border-color:color-mix(in srgb,var(--purple) 58%,var(--line)); background:color-mix(in srgb,var(--purple) 18%,transparent); color:var(--text); font-weight:600; }
+.notes-item .notes-item-pin.is-target { border-color:var(--line); background:color-mix(in srgb,var(--line) 25%,transparent); color:var(--muted); }
+.notes-item .notes-item-pin-icon { flex:none; overflow:visible; color:inherit; font-size:10px; line-height:1; }
+.notes-item .notes-item-pin .notes-item-pin-label { min-width:0; overflow:hidden; color:inherit; font:inherit; text-overflow:ellipsis; white-space:nowrap; }
 .notes-empty { display:grid; place-items:center; gap:5px; min-height:130px; padding:12px; border:1px dashed var(--line); border-radius:9px; color:var(--muted); text-align:center; }
 .notes-empty strong { color:var(--text); font-size:var(--fs-small); }
 .notes-empty small { font-size:var(--fs-micro); }

@@ -20,7 +20,7 @@ import { createFileComposer } from "./components/file-composer.js";
 import { createTraceView } from "./components/trace-view.js";
 import { renderTaskPlanItem } from "./components/task-plan-view.js?v=task-plan-1";
 import { createExternalAgentHubView } from "./components/external-agent-hub-view.js?v=context-exchange-1";
-import { createNotesView } from "./components/notes-view.js?v=notes-5";
+import { createNotesView } from "./components/notes-view.js?v=notes-6";
 import { createSessionController } from "./controllers/session-controller.js?v=projects-5";
 import { createWorkspaceController } from "./controllers/workspace-controller.js?v=projects-3";
 import { createNavigationPanel } from "./components/navigation-panel.js?v=nav-panel-1";

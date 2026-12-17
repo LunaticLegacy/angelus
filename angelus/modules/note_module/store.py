@@ -1,6 +1,7 @@
 """Durable editable notes scoped to an Agent, Session, Project or Global."""
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import asdict, dataclass
 from contextlib import contextmanager
 import hashlib
@@ -43,6 +44,10 @@ _UPDATE_NOTE = (
 _SELECT_PINS = (
     "SELECT scope, note_id FROM note_pins WHERE agent_name = :agent_name "
     "ORDER BY pinned_at ASC"
+)
+_SELECT_PIN_TARGETS = (
+    "SELECT note_id, agent_name FROM note_pins WHERE scope = :scope "
+    "ORDER BY pinned_at ASC, agent_name ASC"
 )
 
 
@@ -270,6 +275,19 @@ class NoteStore:
             return [tuple(row) for row in db.execute(
                 _SELECT_PINS, {"agent_name": self._agent_name(agent_name)},
             ).fetchall()]
+
+    def pin_targets(self, scope: str, note_ids: Iterable[str]) -> dict[str, list[str]]:
+        """Return every Agent pin target grouped by note id in one scope."""
+        wanted = set(note_ids)
+        if not wanted:
+            return {}
+        with self._connection(self.session_db) as db:
+            rows = db.execute(_SELECT_PIN_TARGETS, {"scope": str(scope)}).fetchall()
+        targets: dict[str, list[str]] = {}
+        for note_id, agent_name in rows:
+            if note_id in wanted:
+                targets.setdefault(note_id, []).append(agent_name)
+        return targets
 
     def pin(self, agent_name: str, scope: str, note_id: str) -> list[tuple[str, str]]:
         """Pin one active note for one Agent, idempotently."""

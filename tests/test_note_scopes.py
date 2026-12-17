@@ -109,6 +109,47 @@ class NoteScopeTests(unittest.TestCase):
                 self.assertEqual(client.get(base + '/notes?scope=session&agent=all').status_code,200)
                 self.assertEqual(client.get(base + '/notes?scope=agent&agent=all').status_code,422)
 
+    def test_api_list_includes_all_agent_pin_targets(self):
+        """Note list exposes all Agent pin targets independently of current Agent."""
+        from fastapi import FastAPI
+        from fastapi.testclient import TestClient
+        from angelus.core import AngelusCore
+        from angelus.api import include_api_routes
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            core = AngelusCore(state_root=root / "state")
+            core.session_service.create("demo", "Demo", root)
+            app = FastAPI()
+            include_api_routes(app, core)
+            with TestClient(app) as client:
+                base = "/api/sessions/demo"
+                created = client.post(base + "/notes?agent=all", json={
+                    "scope": "session", "title": "Shared", "content": "Body",
+                })
+                other = client.post(base + "/notes?agent=all", json={
+                    "scope": "session", "title": "Other", "content": "Unpinned",
+                })
+                self.assertEqual(created.status_code,201, created.text)
+                self.assertEqual(other.status_code,201, other.text)
+                note_id = created.json()["note_id"]
+                other_id = other.json()["note_id"]
+                pinned = client.post(base + f"/notes/session/{note_id}/pin?agent=coordinator")
+                self.assertEqual(pinned.status_code,200, pinned.text)
+                workspace = core.workspaces.get("demo")
+                second = NoteStore(workspace.state_path, core.state_root / "global", agent_name="researcher")
+                second.pin("researcher", "session", note_id)
+
+                listed = client.get(base + "/notes?scope=session&agent=all").json()
+                by_id = {note["note_id"]: note for note in listed["notes"]}
+                self.assertEqual(["coordinator", "researcher"], by_id[note_id]["pinned_agents"])
+                self.assertEqual([], by_id[other_id]["pinned_agents"])
+                self.assertEqual([], listed["pins"])
+
+                current = client.get(base + "/notes?scope=session&agent=coordinator").json()
+                current_by_id = {note["note_id"]: note for note in current["notes"]}
+                self.assertEqual(["coordinator", "researcher"], current_by_id[note_id]["pinned_agents"])
+                self.assertEqual([["session", note_id]], current["pins"])
+
     def test_api_rejects_project_scope_for_unassigned_session(self):
         """A legacy Session without project_id cannot use Project notes or policy."""
         from fastapi import FastAPI
