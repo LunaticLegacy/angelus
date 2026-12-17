@@ -177,12 +177,15 @@ unfinished records. No new-format history is reported as available=false.
 | [memory.py](memory.py#L47) | `list_handoffs` | `session_id: str, request: Request` | `dict[str, object]` | Implement `list_handoffs`. |
 | [memory.py](memory.py#L54) | `get_handoff` | `session_id: str, handoff_id: str, request: Request` | `dict[str, object]` | Implement `get_handoff`. |
 | [memory.py](memory.py#L63) | `create_handoff` | `session_id: str, request: Request, payload: dict[str, Any]` | `dict[str, object]` | Implement `create_handoff`. |
-| [notes.py](notes.py#L14) | `_store` | `request: Request, session_id: str` | `NoteStore` | Implement `_store`. |
-| [notes.py](notes.py#L22) | `_payload` | `payload: object` | `dict[str, Any]` | Implement `_payload`. |
-| [notes.py](notes.py#L29) | `list_notes` | `session_id: str, request: Request, scope: str, query: str, include_inactive: bool` | `dict[str, object]` | Implement `list_notes`. |
-| [notes.py](notes.py#L39) | `create_note` | `session_id: str, request: Request, payload: object` | `dict[str, object]` | Implement `create_note`. |
-| [notes.py](notes.py#L49) | `update_note` | `session_id: str, scope: str, note_id: str, request: Request, payload: object` | `dict[str, object]` | Implement `update_note`. |
-| [notes.py](notes.py#L60) | `delete_note` | `session_id: str, scope: str, note_id: str, request: Request, revision: int \| None` | `dict[str, object]` | Implement `delete_note`. |
+| [notes.py](notes.py#L14) | `_store` | `request: Request, session_id: str, agent: str \| None` | `NoteStore` | Implement `_store`. |
+| [notes.py](notes.py#L26) | `_payload` | `payload: object` | `dict[str, Any]` | Implement `_payload`. |
+| [notes.py](notes.py#L33) | `list_notes` | `session_id: str, request: Request, scope: str, query: str, include_inactive: bool, agent: str \| None` | `dict[str, object]` | Implement `list_notes`. |
+| [notes.py](notes.py#L47) | `create_note` | `session_id: str, request: Request, payload: object, agent: str \| None` | `dict[str, object]` | Implement `create_note`. |
+| [notes.py](notes.py#L57) | `update_note` | `session_id: str, scope: str, note_id: str, request: Request, payload: object, agent: str \| None` | `dict[str, object]` | Implement `update_note`. |
+| [notes.py](notes.py#L68) | `delete_note` | `session_id: str, scope: str, note_id: str, request: Request, revision: int \| None, agent: str \| None` | `dict[str, object]` | Implement `delete_note`. |
+| [notes.py](notes.py#L77) | `note_index` | `session_id: str, request: Request, agent: str \| None` | `Any` | Implement `note_index`. |
+| [notes.py](notes.py#L84) | `update_note_index` | `session_id: str, request: Request, payload: object, agent: str \| None, global_default: bool` | `Any` | Implement `update_note_index`. |
+| [notes.py](notes.py#L92) | `pin_note` | `session_id: str, scope: str, note_id: str, request: Request, agent: str, pinned: bool` | `Any` | Implement `pin_note`. |
 | [plugins.py](plugins.py#L35) | `_core` | `request: Request` | `AngelusCore` | Resolve the host's only plugin manager ownership graph. |
 | [plugins.py](plugins.py#L51) | `active_plugins` | `request: Request` | `dict[str, object]` | Return only currently active browser-loadable plugin packages. |
 | [plugins.py](plugins.py#L64) | `plugin_status` | `request: Request` | `dict[str, object]` | Return discovered, registered, inactive, and active plugin status. |

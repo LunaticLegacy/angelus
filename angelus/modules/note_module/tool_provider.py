@@ -18,18 +18,18 @@ class NoteToolProvider:
     def __init__(self, core: "AngelusCore") -> None:
         self.core = core
 
-    def _store(self, session: object) -> NoteStore:
+    def _store(self, session: object, agent: str) -> NoteStore:
         session_id = session.execution.session_id if session.execution is not None else ""
         workspace = self.core.workspaces.get(session_id)
-        return NoteStore(workspace.state_path, NoteStore.project_root(self.core.state_root, workspace.project_path))
+        return NoteStore(workspace.state_path, self.core.state_root / "global", agent_name=agent)
 
     def materialize(self, session: object, policy: ToolPolicy, role: str, agent_name: str | None = None) -> list[Tool]:
         if not policy.allows("notes", "note_list"):
             return []
-        store = self._store(session)
         agent = agent_name or role
+        store = self._store(session, agent)
         schema = lambda *properties: ToolSchema(properties=list(properties))
-        scope = ToolParameter("scope", description="session or project")
+        scope = ToolParameter("scope", description="agent, session or global")
         note_id = ToolParameter("note_id", required=False)
         revision = ToolParameter("revision", type="integer", required=False)
 
@@ -68,7 +68,7 @@ def note_tool_registration(core: "AngelusCore") -> ToolProviderRegistration:
     return ToolProviderRegistration(
         "notes",
         NoteToolProvider(core),
-        (ToolCategory("notes", "笔记", "Agent 可维护的 Session 与 Project 笔记。"),),
+        (ToolCategory("notes", "笔记", "Agent 可维护的 Agent、Session 与 Global 笔记。"),),
         tuple(ToolDefinition(name, "notes", titles[name], "读取、修改或固定 Agent 笔记。", "notes", frozenset({"coordinator", "worker"})) for name in names),
     )
 

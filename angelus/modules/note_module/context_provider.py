@@ -14,6 +14,7 @@ from llmfetcher.context_handlers import (
 
 from ..context_module import ContextProviderRegistration, ContextProviderRequest
 from .store import NoteError, NoteStore
+from .policy import NoteIndexPolicy
 
 
 class NoteContextProvider:
@@ -21,7 +22,8 @@ class NoteContextProvider:
 
     def __init__(self, store: NoteStore, agent_name: str, *, max_index_notes: int = 100,
                  max_index_characters: int = 12_000, max_pinned_notes: int = 24,
-                 max_pinned_characters: int = 24_000) -> None:
+                 max_pinned_characters: int = 24_000, policy: NoteIndexPolicy | None = None) -> None:
+        self.policy = policy
         self.store = store
         self.agent_name = agent_name
         self.max_index_notes = max(1, max_index_notes)
@@ -34,8 +36,12 @@ class NoteContextProvider:
         return self.provider_id
 
     def build_blocks(self, snapshot: ContextSnapshot) -> Sequence[ContextBlock]:
-        notes = self.store.list("project", limit=500) if self.store.project_db else []
-        notes += self.store.list("session", limit=500)
+        enabled=self.policy.view()["effective"] if self.policy else NoteIndexPolicy.defaults
+        notes=[]
+        for scope in ("agent", "session", "global"):
+            if enabled[scope]:
+                try:notes += self.store.list(scope,limit=500)
+                except NoteError:pass
         notes.sort(key=lambda note: note.updated_at, reverse=True)
         index = ["<angelus_note_index>", f"<agent>{escape(self.agent_name)}</agent>"]
         used = sum(len(line) + 1 for line in index)
@@ -47,8 +53,6 @@ class NoteContextProvider:
                 break
             index.append(line)
             used += len(line) + 1
-        if len(index) == 2:
-            return []
         index.append("</angelus_note_index>")
         blocks = [ContextBlock(
             role="system", content="\n".join(index), source=self.source_id,
@@ -56,6 +60,8 @@ class NoteContextProvider:
             persistent=True,
             metadata={"agent": self.agent_name, "note_count": len(index) - 3},
         )]
+        if len(index) == 3:
+            blocks=[]
         chunks: list[str] = []
         used = 0
         for scope, note_id in self.store.pinned(self.agent_name)[:self.max_pinned_notes]:
@@ -104,8 +110,8 @@ class NoteContextFactory:
         """
         return (NoteContextProvider(NoteStore(
             request.workspace.state_path,
-            NoteStore.project_root(self._state_root, request.workspace.project_path),
-        ), request.agent_name),)
+            self._state_root / "global", agent_name=request.agent_name,
+        ), request.agent_name, policy=NoteIndexPolicy(self._state_root,request.workspace.state_path,request.agent_name)),)
 
 
 def note_context_registration(state_root: Path) -> ContextProviderRegistration:

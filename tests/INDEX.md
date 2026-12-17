@@ -475,6 +475,10 @@ message identity and the independent 200-entry single-Agent history cursor.
 | [test_native_vision_payload.py](test_native_vision_payload.py#L111) | `NativeVisionPayloadTests.test_anthropic_wire_carries_durable_bytes` | `None` | `None` | Anthropic receives a native base64 image source block. |
 | [test_native_vision_payload.py](test_native_vision_payload.py#L131) | `NativeVisionPayloadTests.test_request_snapshot_stays_byte_free` | `None` | `None` | The prepared request snapshot keeps references and never bytes. |
 | [test_native_vision_payload.py](test_native_vision_payload.py#L149) | `NativeVisionPayloadTests.test_text_only_turn_never_resolves_bytes` | `None` | `None` | A text-only turn keeps a plain string content and calls no resolver. |
+| [test_note_scopes.py](test_note_scopes.py#L10) | `NoteScopeTests.test_scope_boundaries_and_no_project_creation` | `None` | `Any` | Implement `NoteScopeTests.test_scope_boundaries_and_no_project_creation`. |
+| [test_note_scopes.py](test_note_scopes.py#L26) | `NoteScopeTests.test_defaults_overrides_live_refresh_and_pins` | `None` | `Any` | Implement `NoteScopeTests.test_defaults_overrides_live_refresh_and_pins`. |
+| [test_note_scopes.py](test_note_scopes.py#L47) | `NoteScopeTests.test_api_rejects_unknown_agent_and_project_scope` | `None` | `Any` | Implement `NoteScopeTests.test_api_rejects_unknown_agent_and_project_scope`. |
+| [test_note_scopes.py](test_note_scopes.py#L70) | `NoteScopeTests.test_private_owner_cannot_escape_agent_directory` | `None` | `Any` | Implement `NoteScopeTests.test_private_owner_cannot_escape_agent_directory`. |
 | [test_notes_concurrency.py](test_notes_concurrency.py#L14) | `NoteConcurrencyTests.test_pins_are_isolated_per_agent_and_scope` | `None` | `None` | Implement `NoteConcurrencyTests.test_pins_are_isolated_per_agent_and_scope`. |
 | [test_notes_concurrency.py](test_notes_concurrency.py#L35) | `NoteConcurrencyTests.test_concurrent_updates_of_different_fields_keep_both` | `None` | `None` | Implement `NoteConcurrencyTests.test_concurrent_updates_of_different_fields_keep_both`. |
 | [test_notes_concurrency.py](test_notes_concurrency.py#L71) | `NoteConcurrencyTests.test_revision_guard_lets_exactly_one_writer_win` | `None` | `None` | Implement `NoteConcurrencyTests.test_revision_guard_lets_exactly_one_writer_win`. |
@@ -790,6 +794,7 @@ message identity and the independent 200-entry single-Agent history cursor.
 | [test_module_context_registration.py](test_module_context_registration.py#L90) | `PlanContextProviderTests` | `None` | `unittest.TestCase` | Provide `PlanContextProviderTests` behavior. |
 | [test_module_context_registration.py](test_module_context_registration.py#L161) | `ContextProviderRegistryTests` | `None` | `unittest.TestCase` | Provide `ContextProviderRegistryTests` behavior. |
 | [test_native_vision_payload.py](test_native_vision_payload.py#L38) | `NativeVisionPayloadTests` | `None` | `unittest.TestCase` | Provider wire conversion happens from durable references, not history. |
+| [test_note_scopes.py](test_note_scopes.py#L9) | `NoteScopeTests` | `None` | `unittest.TestCase` | Provide `NoteScopeTests` behavior. |
 | [test_notes_concurrency.py](test_notes_concurrency.py#L13) | `NoteConcurrencyTests` | `None` | `unittest.TestCase` | Provide `NoteConcurrencyTests` behavior. |
 | [test_paged_context_storage.py](test_paged_context_storage.py#L13) | `_NoopCompactor` | `None` | `object` | Minimal compactor placeholder because this test does not compact. |
 | [test_paged_context_storage.py](test_paged_context_storage.py#L17) | `PagedContextStorageTests` | `None` | `unittest.TestCase` | Verify the durable reader returns bounded newest-first windows. |

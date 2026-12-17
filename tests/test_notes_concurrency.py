@@ -14,20 +14,20 @@ class NoteConcurrencyTests(unittest.TestCase):
     def test_pins_are_isolated_per_agent_and_scope(self) -> None:
         with TemporaryDirectory() as directory:
             root = Path(directory)
-            project = root / "project"
+            project = root / "global"
             project.mkdir()
-            store = NoteStore(root / "session", root / "project-notes")
+            store = NoteStore(root / "session", root / "global-notes")
             session_note = store.create("session", "session", "session body")
-            project_note = store.create("project", "project", "project body")
+            project_note = store.create("global", "global", "project body")
 
             store.pin("coordinator", "session", session_note.note_id)
-            store.pin("researcher", "project", project_note.note_id)
+            store.pin("researcher", "global", project_note.note_id)
 
             self.assertEqual(
                 [("session", session_note.note_id)], store.pinned("coordinator")
             )
             self.assertEqual(
-                [("project", project_note.note_id)], store.pinned("researcher")
+                [("global", project_note.note_id)], store.pinned("researcher")
             )
             store.unpin("coordinator", "session", session_note.note_id)
             self.assertEqual([], store.pinned("coordinator"))

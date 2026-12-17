@@ -1,4 +1,4 @@
-"""Durable editable notes scoped to a Session or bound Project."""
+"""Durable editable notes scoped to a Agent, Session or Global."""
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
@@ -71,29 +71,22 @@ class Note:
 class NoteStore:
     """SQLite-backed notes with optimistic revision checks."""
 
-    def __init__(self, session_root: Path, project_root: Path | None = None) -> None:
-        self.session_db = session_root / "notes.sqlite3"
-        self.project_db = project_root / "notes.sqlite3" if project_root is not None else None
+    def __init__(self, session_root: Path, global_root: Path | None = None, *, agent_name: str | None = None) -> None:
+        self.session_db = Path(session_root) / "notes.sqlite3"
+        self.global_db = Path(global_root) / "notes.sqlite3" if global_root is not None else None
+        self.agent_name = self._agent_name(agent_name) if agent_name is not None else None
+        self.agent_db = Path(session_root) / "agents" / self.agent_name / "notes.sqlite3" if self.agent_name else None
+        # Session DB also owns pin references. Other scopes are created lazily.
         self.session_db.parent.mkdir(parents=True, exist_ok=True)
-        if self.project_db is not None:
-            self.project_db.parent.mkdir(parents=True, exist_ok=True)
-        for path in (self.session_db, self.project_db):
-            if path is not None:
-                self._initialize(path)
-
-    @staticmethod
-    def project_root(state_root: Path, project_path: Path | None) -> Path | None:
-        if project_path is None:
-            return None
-        key = hashlib.sha256(str(project_path.resolve()).encode("utf-8")).hexdigest()[:32]
-        return state_root / "projects" / key
+        self._initialize(self.session_db)
 
     def _path(self, scope: str) -> Path:
-        if scope == "session":
-            return self.session_db
-        if scope == "project" and self.project_db is not None:
-            return self.project_db
-        raise NoteError("invalid or unavailable note scope")
+        path = {"session": self.session_db, "global": self.global_db, "agent": self.agent_db}.get(scope)
+        if path is None:
+            raise NoteError("invalid or unavailable note scope; select a concrete Agent for private notes")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        self._initialize(path)
+        return path
 
     @staticmethod
     def _initialize(path: Path) -> None:
@@ -253,7 +246,7 @@ class NoteStore:
     @staticmethod
     def _agent_name(agent_name: object) -> str:
         value = str(agent_name or "").strip()
-        if not value or len(value) > 120 or not re.fullmatch(r"[A-Za-z0-9_.-]+", value):
+        if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]{0,63}", value):
             raise NoteError("invalid agent name")
         return value
 
@@ -267,6 +260,8 @@ class NoteStore:
     def pin(self, agent_name: str, scope: str, note_id: str) -> list[tuple[str, str]]:
         """Pin one active note for one Agent, idempotently."""
         agent = self._agent_name(agent_name)
+        if self.agent_name is not None and agent != self.agent_name:
+            raise NoteError("cannot pin another Agent private note")
         note = self.read(scope, note_id)
         if note.status != "active":
             raise NoteError("only active notes can be pinned")
