@@ -541,6 +541,8 @@ class SessionConsoleTools:
             self._session.console.update_assignment_status(
                 report.task_id, "completed" if status == "completed" else "blocked",
             )
+            from ..application_module.task_history_service import persist_task_history
+            persist_task_history(self._session)
             worker.request_completion()
             return f"Report submitted for task {report.task_id}."
         return Tool("report_task", "Submit the terminal structured task report.", _schema(

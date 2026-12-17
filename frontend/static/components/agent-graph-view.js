@@ -1,5 +1,5 @@
 /** Pure, accessible Agent DAG view. No network, persistence or scheduling. */
-import { agentIdentity } from "./agent-identity.js";
+import { agentIdentity } from "./agent-identity.js?v=agent-semantics-1";
 import { t } from "../i18n.js";
 const ns="http://www.w3.org/2000/svg";
 let sequence=0;

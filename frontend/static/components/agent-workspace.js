@@ -2,7 +2,7 @@
 import { agentIdentity } from "./agent-identity.js?v=agent-semantics-1";
 import { createAgentTaskHistory } from "./agent-task-history.js?v=agent-semantics-1";
 import { t } from "../i18n.js";
-import { createAgentGraphView } from "./agent-graph-view.js?v=agent-identity-2";
+import { createAgentGraphView } from "./agent-graph-view.js?v=agent-semantics-1";
 import { getWorkflow, saveWorkflow, getExecutionGraph, getExecutionAttempts } from "../runtime/inspector-api.js";
 const copy=value=>JSON.parse(JSON.stringify(value));
 const a=(key,variables)=>t(`agentEditor.${key}`,variables);

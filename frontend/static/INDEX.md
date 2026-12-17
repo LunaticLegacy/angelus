@@ -291,108 +291,114 @@ Task/report metadata and Mapper/Router scope are visible in execution details.
 | [app.js](app.js#L846) | `loadTrace` | `reset: unknown` | `Promise<unknown>` | Perform the browser runtime operation: load trace. |
 | [app.js](app.js#L847) | `agentContextStats` | `agent: unknown` | `unknown` | Perform the browser runtime operation: agent context stats. |
 | [app.js](app.js#L870) | `renderAgentTopology` | `agents: unknown, graph: unknown` | `unknown` | Perform the browser runtime operation: render agent topology. |
-| [app.js](app.js#L889) | `loadInspectorAgents` | `None` | `Promise<unknown>` | Perform the browser runtime operation: load inspector agents. |
-| [app.js](app.js#L891) | `loadGraphEditInfo` | `None` | `Promise<unknown>` | Perform the browser runtime operation: load graph edit info. |
-| [app.js](app.js#L898) | `usageCells` | `usage: unknown, run: unknown` | `unknown` | Perform the browser runtime operation: usage cells. |
-| [app.js](app.js#L899) | `value` | `key: unknown` | `unknown` | Perform the browser runtime operation: value. |
-| [app.js](app.js#L908) | `loadUsage` | `None` | `Promise<unknown>` | Perform the browser runtime operation: load usage. |
-| [app.js](app.js#L909) | `selectInspectorPanel` | `panel: unknown, refresh: unknown, open: unknown` | `unknown` | Perform the browser runtime operation: select inspector panel. |
-| [app.js](app.js#L910) | `initInspectorTabs` | `None` | `unknown` | Perform the browser runtime operation: init inspector tabs. |
-| [app.js](app.js#L912) | `refreshActiveInspector` | `None` | `unknown` | Perform the browser runtime operation: refresh active inspector. |
-| [app.js](app.js#L917) | `knownPlanAgents` | `None` | `unknown` | Perform the browser runtime operation: known plan agents. |
-| [app.js](app.js#L918) | `renderPlanAgentPicker` | `None` | `unknown` | Perform the browser runtime operation: render plan agent picker. |
-| [app.js](app.js#L919) | `loadPlan` | `None` | `Promise<unknown>` | Perform the browser runtime operation: load plan. |
-| [app.js](app.js#L921) | `loadHistory` | `None` | `Promise<unknown>` | Perform the browser runtime operation: load history. |
-| [app.js](app.js#L955) | `loadOlderMessages` | `None` | `Promise<unknown>` | Perform the browser runtime operation: load older messages. |
-| [app.js](app.js#L989) | `rehydrateSelectedView` | `options: object` | `Promise<unknown>` | Perform the browser runtime operation: rehydrate selected view. |
-| [app.js](app.js#L990) | `switchSession` | `selected: unknown` | `Promise<unknown>` | Perform the browser runtime operation: switch session. |
-| [app.js](app.js#L1033) | `start` | `message: unknown, images: unknown, targetSession: unknown, files: unknown` | `Promise<unknown>` | Perform the browser runtime operation: start. |
-| [app.js](app.js#L1062) | `clearCompactStatus` | `None` | `unknown` | Perform the browser runtime operation: clear compact status. |
-| [app.js](app.js#L1063) | `scheduleCompactionRender` | `key: unknown` | `unknown` | Perform the browser runtime operation: schedule compaction render. |
-| [app.js](app.js#L1071) | `compactCardEvent` | `event: unknown, manual: unknown` | `unknown` | Perform the browser runtime operation: compact card event. |
-| [app.js](app.js#L1093) | `debounce` | `fn: unknown, wait: unknown, { maxWait: unknown` | `unknown` | Perform the browser runtime operation: debounce. |
-| [app.js](app.js#L1114) | `pushTraceEvent` | `event: unknown` | `unknown` | Perform the browser runtime operation: push trace event. |
-| [app.js](app.js#L1119) | `indexTraceEvent` | `event: unknown` | `unknown` | Perform the browser runtime operation: index trace event. |
-| [app.js](app.js#L1125) | `rebuildTraceEventIndex` | `None` | `unknown` | Perform the browser runtime operation: rebuild trace event index. |
-| [app.js](app.js#L1136) | `handleEvent` | `event: unknown` | `unknown` | Perform the browser runtime operation: handle event. |
-| [app.js](app.js#L1165) | `finish` | `None` | `unknown` | Perform the browser runtime operation: finish. |
-| [app.js](app.js#L1167) | `showSlashHelp` | `None` | `unknown` | Perform the browser runtime operation: show slash help. |
-| [app.js](app.js#L1180) | `sessionByName` | `name: unknown` | `unknown` | Perform the browser runtime operation: session by name. |
-| [app.js](app.js#L1181) | `switchSessionByName` | `name: unknown` | `Promise<unknown>` | Perform the browser runtime operation: switch session by name. |
-| [app.js](app.js#L1182) | `deleteSessionByName` | `name: unknown` | `Promise<unknown>` | Perform the browser runtime operation: delete session by name. |
-| [app.js](app.js#L1185) | `openSessionWorkspace` | `targetId: unknown` | `Promise<unknown>` | Perform the browser runtime operation: open session workspace. |
-| [app.js](app.js#L1193) | `deleteSession` | `targetId: unknown, name: unknown` | `Promise<unknown>` | Perform the browser runtime operation: delete session. |
-| [app.js](app.js#L1194) | `runStop` | `None` | `Promise<unknown>` | Perform the browser runtime operation: run stop. |
-| [app.js](app.js#L1195) | `runForceStop` | `None` | `Promise<unknown>` | Perform the browser runtime operation: run force stop. |
-| [app.js](app.js#L1197) | `runCompact` | `agent: unknown` | `Promise<unknown>` | Perform the browser runtime operation: run compact. |
-| [app.js](app.js#L1211) | `handleCompactStage` | `record: unknown, startedSession: unknown, requestedAgent: unknown` | `unknown` | Perform the browser runtime operation: handle compact stage. |
-| [app.js](app.js#L1245) | `dispatchSlashCommand` | `parsed: unknown` | `unknown` | Perform the browser runtime operation: dispatch slash command. |
-| [app.js](app.js#L1253) | `resizeComposer` | `None` | `unknown` | Perform the browser runtime operation: resize composer. |
-| [app.js](app.js#L1254) | `applyRunGraphEvent` | `event: unknown` | `unknown` | Perform the browser runtime operation: apply run graph event. |
-| [app.js](app.js#L1255) | `handleRunGraphEvent` | `event: unknown` | `unknown` | Perform the browser runtime operation: handle run graph event. |
-| [app.js](app.js#L1256) | `connectRunGraphEvents` | `None` | `unknown` | Perform the browser runtime operation: connect run graph events. |
-| [app.js](app.js#L1257) | `connectLifecycleEvents` | `None` | `unknown` | Perform the browser runtime operation: connect lifecycle events. |
-| [app.js](app.js#L1258) | `restoreRunState` | `None` | `Promise<unknown>` | Perform the browser runtime operation: restore run state. |
-| [app.js](app.js#L1270) | `loadContextOrder` | `None` | `Promise<unknown>` | Perform the browser runtime operation: load context order. |
-| [app.js](app.js#L1298) | `contextOrderFailure` | `message: unknown` | `unknown` | Perform the browser runtime operation: context order failure. |
-| [app.js](app.js#L1306) | `persistContextOrder` | `priorities: unknown` | `Promise<unknown>` | Perform the browser runtime operation: persist context order. |
-| [app.js](app.js#L1329) | `saveContextOrder` | `rows: unknown` | `Promise<unknown>` | Perform the browser runtime operation: save context order. |
-| [app.js](app.js#L1336) | `reorderContextBlocks` | `from: unknown, to: unknown` | `Promise<unknown>` | Perform the browser runtime operation: reorder context blocks. |
-| [app.js](app.js#L1360) | `resetContextOrder` | `None` | `Promise<unknown>` | Perform the browser runtime operation: reset context order. |
-| [app.js](app.js#L1386) | `confirmConnectorLeave` | `None` | `unknown` | Perform the browser runtime operation: confirm connector leave. |
-| [app.js](app.js#L1392) | `save` | `None` | `unknown` | Perform the browser runtime operation: save. |
-| [app.js](app.js#L1394) | `cleanup` | `None` | `unknown` | Perform the browser runtime operation: cleanup. |
-| [app.js](app.js#L1431) | `closeConnectorSettings` | `None` | `Promise<unknown>` | Perform the browser runtime operation: close connector settings. |
-| [app.js](app.js#L1484) | `pickWorkspaceDirectory` | `None` | `Promise<unknown>` | Perform the browser runtime operation: pick workspace directory. |
-| [app.js](app.js#L1485) | `createAndSwitchSession` | `name: unknown, projectPath: unknown` | `Promise<unknown>` | Perform the browser runtime operation: create and switch session. |
-| [app.js](app.js#L1559) | `loadProviders` | `None` | `Promise<unknown>` | Perform the browser runtime operation: load providers. |
-| [app.js](app.js#L1561) | `contextHandlerLabel` | `spec: unknown` | `unknown` | Perform the browser runtime operation: context handler label. |
-| [app.js](app.js#L1562) | `contextSettingValue` | `handlerId: unknown, key: unknown, fallback: unknown` | `unknown` | Perform the browser runtime operation: context setting value. |
-| [app.js](app.js#L1563) | `renderContextHandlerSettings` | `spec: unknown` | `unknown` | Perform the browser runtime operation: render context handler settings. |
-| [app.js](app.js#L1574) | `collectContextSettings` | `None` | `unknown` | Perform the browser runtime operation: collect context settings. |
-| [app.js](app.js#L1583) | `renderContextHandlerOptions` | `None` | `unknown` | Perform the browser runtime operation: render context handler options. |
-| [app.js](app.js#L1585) | `loadContextHandlers` | `None` | `Promise<unknown>` | Perform the browser runtime operation: load context handlers. |
-| [app.js](app.js#L1602) | `initializeConsole` | `None` | `Promise<unknown>` | Perform the browser runtime operation: initialize console. |
+| [app.js](app.js#L885) | `loadInspectorAgents` | `None` | `Promise<unknown>` | Perform the browser runtime operation: load inspector agents. |
+| [app.js](app.js#L887) | `loadGraphEditInfo` | `None` | `Promise<unknown>` | Perform the browser runtime operation: load graph edit info. |
+| [app.js](app.js#L894) | `usageCells` | `usage: unknown, run: unknown` | `unknown` | Perform the browser runtime operation: usage cells. |
+| [app.js](app.js#L895) | `value` | `key: unknown` | `unknown` | Perform the browser runtime operation: value. |
+| [app.js](app.js#L904) | `loadUsage` | `None` | `Promise<unknown>` | Perform the browser runtime operation: load usage. |
+| [app.js](app.js#L905) | `selectInspectorPanel` | `panel: unknown, refresh: unknown, open: unknown` | `unknown` | Perform the browser runtime operation: select inspector panel. |
+| [app.js](app.js#L906) | `initInspectorTabs` | `None` | `unknown` | Perform the browser runtime operation: init inspector tabs. |
+| [app.js](app.js#L908) | `refreshActiveInspector` | `None` | `unknown` | Perform the browser runtime operation: refresh active inspector. |
+| [app.js](app.js#L913) | `knownPlanAgents` | `None` | `unknown` | Perform the browser runtime operation: known plan agents. |
+| [app.js](app.js#L914) | `renderPlanAgentPicker` | `None` | `unknown` | Perform the browser runtime operation: render plan agent picker. |
+| [app.js](app.js#L915) | `loadPlan` | `None` | `Promise<unknown>` | Perform the browser runtime operation: load plan. |
+| [app.js](app.js#L917) | `loadHistory` | `None` | `Promise<unknown>` | Perform the browser runtime operation: load history. |
+| [app.js](app.js#L951) | `loadOlderMessages` | `None` | `Promise<unknown>` | Perform the browser runtime operation: load older messages. |
+| [app.js](app.js#L985) | `rehydrateSelectedView` | `options: object` | `Promise<unknown>` | Perform the browser runtime operation: rehydrate selected view. |
+| [app.js](app.js#L986) | `switchSession` | `selected: unknown` | `Promise<unknown>` | Perform the browser runtime operation: switch session. |
+| [app.js](app.js#L1029) | `start` | `message: unknown, images: unknown, targetSession: unknown, files: unknown` | `Promise<unknown>` | Perform the browser runtime operation: start. |
+| [app.js](app.js#L1058) | `clearCompactStatus` | `None` | `unknown` | Perform the browser runtime operation: clear compact status. |
+| [app.js](app.js#L1059) | `scheduleCompactionRender` | `key: unknown` | `unknown` | Perform the browser runtime operation: schedule compaction render. |
+| [app.js](app.js#L1067) | `compactCardEvent` | `event: unknown, manual: unknown` | `unknown` | Perform the browser runtime operation: compact card event. |
+| [app.js](app.js#L1089) | `debounce` | `fn: unknown, wait: unknown, { maxWait: unknown` | `unknown` | Perform the browser runtime operation: debounce. |
+| [app.js](app.js#L1110) | `pushTraceEvent` | `event: unknown` | `unknown` | Perform the browser runtime operation: push trace event. |
+| [app.js](app.js#L1115) | `indexTraceEvent` | `event: unknown` | `unknown` | Perform the browser runtime operation: index trace event. |
+| [app.js](app.js#L1121) | `rebuildTraceEventIndex` | `None` | `unknown` | Perform the browser runtime operation: rebuild trace event index. |
+| [app.js](app.js#L1132) | `handleEvent` | `event: unknown` | `unknown` | Perform the browser runtime operation: handle event. |
+| [app.js](app.js#L1161) | `finish` | `None` | `unknown` | Perform the browser runtime operation: finish. |
+| [app.js](app.js#L1163) | `showSlashHelp` | `None` | `unknown` | Perform the browser runtime operation: show slash help. |
+| [app.js](app.js#L1176) | `sessionByName` | `name: unknown` | `unknown` | Perform the browser runtime operation: session by name. |
+| [app.js](app.js#L1177) | `switchSessionByName` | `name: unknown` | `Promise<unknown>` | Perform the browser runtime operation: switch session by name. |
+| [app.js](app.js#L1178) | `deleteSessionByName` | `name: unknown` | `Promise<unknown>` | Perform the browser runtime operation: delete session by name. |
+| [app.js](app.js#L1181) | `openSessionWorkspace` | `targetId: unknown` | `Promise<unknown>` | Perform the browser runtime operation: open session workspace. |
+| [app.js](app.js#L1189) | `deleteSession` | `targetId: unknown, name: unknown` | `Promise<unknown>` | Perform the browser runtime operation: delete session. |
+| [app.js](app.js#L1190) | `runStop` | `None` | `Promise<unknown>` | Perform the browser runtime operation: run stop. |
+| [app.js](app.js#L1191) | `runForceStop` | `None` | `Promise<unknown>` | Perform the browser runtime operation: run force stop. |
+| [app.js](app.js#L1193) | `runCompact` | `agent: unknown` | `Promise<unknown>` | Perform the browser runtime operation: run compact. |
+| [app.js](app.js#L1207) | `handleCompactStage` | `record: unknown, startedSession: unknown, requestedAgent: unknown` | `unknown` | Perform the browser runtime operation: handle compact stage. |
+| [app.js](app.js#L1241) | `dispatchSlashCommand` | `parsed: unknown` | `unknown` | Perform the browser runtime operation: dispatch slash command. |
+| [app.js](app.js#L1249) | `resizeComposer` | `None` | `unknown` | Perform the browser runtime operation: resize composer. |
+| [app.js](app.js#L1250) | `applyRunGraphEvent` | `event: unknown` | `unknown` | Perform the browser runtime operation: apply run graph event. |
+| [app.js](app.js#L1251) | `handleRunGraphEvent` | `event: unknown` | `unknown` | Perform the browser runtime operation: handle run graph event. |
+| [app.js](app.js#L1252) | `connectRunGraphEvents` | `None` | `unknown` | Perform the browser runtime operation: connect run graph events. |
+| [app.js](app.js#L1253) | `connectLifecycleEvents` | `None` | `unknown` | Perform the browser runtime operation: connect lifecycle events. |
+| [app.js](app.js#L1254) | `restoreRunState` | `None` | `Promise<unknown>` | Perform the browser runtime operation: restore run state. |
+| [app.js](app.js#L1266) | `loadContextOrder` | `None` | `Promise<unknown>` | Perform the browser runtime operation: load context order. |
+| [app.js](app.js#L1294) | `contextOrderFailure` | `message: unknown` | `unknown` | Perform the browser runtime operation: context order failure. |
+| [app.js](app.js#L1302) | `persistContextOrder` | `priorities: unknown` | `Promise<unknown>` | Perform the browser runtime operation: persist context order. |
+| [app.js](app.js#L1325) | `saveContextOrder` | `rows: unknown` | `Promise<unknown>` | Perform the browser runtime operation: save context order. |
+| [app.js](app.js#L1332) | `reorderContextBlocks` | `from: unknown, to: unknown` | `Promise<unknown>` | Perform the browser runtime operation: reorder context blocks. |
+| [app.js](app.js#L1356) | `resetContextOrder` | `None` | `Promise<unknown>` | Perform the browser runtime operation: reset context order. |
+| [app.js](app.js#L1382) | `confirmConnectorLeave` | `None` | `unknown` | Perform the browser runtime operation: confirm connector leave. |
+| [app.js](app.js#L1388) | `save` | `None` | `unknown` | Perform the browser runtime operation: save. |
+| [app.js](app.js#L1390) | `cleanup` | `None` | `unknown` | Perform the browser runtime operation: cleanup. |
+| [app.js](app.js#L1427) | `closeConnectorSettings` | `None` | `Promise<unknown>` | Perform the browser runtime operation: close connector settings. |
+| [app.js](app.js#L1480) | `pickWorkspaceDirectory` | `None` | `Promise<unknown>` | Perform the browser runtime operation: pick workspace directory. |
+| [app.js](app.js#L1481) | `createAndSwitchSession` | `name: unknown, projectPath: unknown` | `Promise<unknown>` | Perform the browser runtime operation: create and switch session. |
+| [app.js](app.js#L1555) | `loadProviders` | `None` | `Promise<unknown>` | Perform the browser runtime operation: load providers. |
+| [app.js](app.js#L1557) | `contextHandlerLabel` | `spec: unknown` | `unknown` | Perform the browser runtime operation: context handler label. |
+| [app.js](app.js#L1558) | `contextSettingValue` | `handlerId: unknown, key: unknown, fallback: unknown` | `unknown` | Perform the browser runtime operation: context setting value. |
+| [app.js](app.js#L1559) | `renderContextHandlerSettings` | `spec: unknown` | `unknown` | Perform the browser runtime operation: render context handler settings. |
+| [app.js](app.js#L1570) | `collectContextSettings` | `None` | `unknown` | Perform the browser runtime operation: collect context settings. |
+| [app.js](app.js#L1579) | `renderContextHandlerOptions` | `None` | `unknown` | Perform the browser runtime operation: render context handler options. |
+| [app.js](app.js#L1581) | `loadContextHandlers` | `None` | `Promise<unknown>` | Perform the browser runtime operation: load context handlers. |
+| [app.js](app.js#L1598) | `initializeConsole` | `None` | `Promise<unknown>` | Perform the browser runtime operation: initialize console. |
 | [components/agent-graph-view.js](components/agent-graph-view.js#L6) | `createAgentGraphView` | `options: object` | `unknown` | Perform the browser runtime operation: create agent graph view. |
 | [components/agent-graph-view.js](components/agent-graph-view.js#L13) | `release` | `None` | `unknown` | Perform the browser runtime operation: release. |
 | [components/agent-graph-view.js](components/agent-graph-view.js#L22) | `render` | `options: object` | `unknown` | Perform the browser runtime operation: render. |
-| [components/agent-graph-view.js](components/agent-graph-view.js#L62) | `pick` | `None` | `unknown` | Perform the browser runtime operation: pick. |
-| [components/agent-graph-view.js](components/agent-graph-view.js#L82) | `focusNode` | `id: unknown` | `unknown` | Perform the browser runtime operation: focus node. |
+| [components/agent-graph-view.js](components/agent-graph-view.js#L55) | `pick` | `None` | `unknown` | Perform the browser runtime operation: pick. |
+| [components/agent-graph-view.js](components/agent-graph-view.js#L75) | `focusNode` | `id: unknown` | `unknown` | Perform the browser runtime operation: focus node. |
 | [components/agent-identity.js](components/agent-identity.js#L3) | `agentIdentity` | `agent: unknown, edges: unknown` | `unknown` | Perform the browser runtime operation: agent identity. |
-| [components/agent-workspace.js](components/agent-workspace.js#L7) | `a` | `key: unknown, variables: unknown` | `unknown` | Perform the browser runtime operation: a. |
-| [components/agent-workspace.js](components/agent-workspace.js#L9) | `createAgentWorkspace` | `options: object` | `unknown` | Perform the browser runtime operation: create agent workspace. |
-| [components/agent-workspace.js](components/agent-workspace.js#L15) | `dirty` | `None` | `unknown` | Perform the browser runtime operation: dirty. |
-| [components/agent-workspace.js](components/agent-workspace.js#L16) | `editable` | `None` | `unknown` | Perform the browser runtime operation: editable. |
-| [components/agent-workspace.js](components/agent-workspace.js#L17) | `runtime` | `None` | `unknown` | Perform the browser runtime operation: runtime. |
-| [components/agent-workspace.js](components/agent-workspace.js#L18) | `setFeedback` | `text: unknown, kind: unknown` | `unknown` | Perform the browser runtime operation: set feedback. |
-| [components/agent-workspace.js](components/agent-workspace.js#L19) | `shell` | `None` | `unknown` | Perform the browser runtime operation: shell. |
-| [components/agent-workspace.js](components/agent-workspace.js#L36) | `changes` | `None` | `unknown` | Perform the browser runtime operation: changes. |
-| [components/agent-workspace.js](components/agent-workspace.js#L53) | `chrome` | `None` | `unknown` | Perform the browser runtime operation: chrome. |
-| [components/agent-workspace.js](components/agent-workspace.js#L71) | `renderGraph` | `None` | `unknown` | Perform the browser runtime operation: render graph. |
-| [components/agent-workspace.js](components/agent-workspace.js#L76) | `renderSearch` | `None` | `unknown` | Perform the browser runtime operation: render search. |
-| [components/agent-workspace.js](components/agent-workspace.js#L81) | `el` | `tag: unknown, text: unknown, parent: unknown` | `unknown` | Perform the browser runtime operation: el. |
-| [components/agent-workspace.js](components/agent-workspace.js#L82) | `makeButton` | `text: unknown, callback: unknown, parent: unknown` | `unknown` | Perform the browser runtime operation: make button. |
-| [components/agent-workspace.js](components/agent-workspace.js#L83) | `label` | `text: unknown, control: unknown, parent: unknown` | `unknown` | Perform the browser runtime operation: label. |
-| [components/agent-workspace.js](components/agent-workspace.js#L84) | `input` | `value: unknown, area: unknown` | `unknown` | Perform the browser runtime operation: input. |
-| [components/agent-workspace.js](components/agent-workspace.js#L85) | `select` | `options: unknown, value: unknown` | `unknown` | Perform the browser runtime operation: select. |
-| [components/agent-workspace.js](components/agent-workspace.js#L86) | `nodes` | `None` | `unknown` | Perform the browser runtime operation: nodes. |
-| [components/agent-workspace.js](components/agent-workspace.js#L87) | `touch` | `None` | `unknown` | Perform the browser runtime operation: touch. |
-| [components/agent-workspace.js](components/agent-workspace.js#L88) | `failure` | `error: unknown` | `unknown` | Perform the browser runtime operation: failure. |
-| [components/agent-workspace.js](components/agent-workspace.js#L89) | `renderDetail` | `None` | `unknown` | Perform the browser runtime operation: render detail. |
-| [components/agent-workspace.js](components/agent-workspace.js#L166) | `commitCreating` | `None` | `unknown` | Perform the browser runtime operation: commit creating. |
-| [components/agent-workspace.js](components/agent-workspace.js#L170) | `commitConnecting` | `None` | `unknown` | Perform the browser runtime operation: commit connecting. |
-| [components/agent-workspace.js](components/agent-workspace.js#L176) | `render` | `None` | `unknown` | Perform the browser runtime operation: render. |
-| [components/agent-workspace.js](components/agent-workspace.js#L177) | `loadSession` | `None` | `Promise<unknown>` | Perform the browser runtime operation: load session. |
-| [components/agent-workspace.js](components/agent-workspace.js#L187) | `paintAttempts` | `None` | `unknown` | Perform the browser runtime operation: paint attempts. |
-| [components/agent-workspace.js](components/agent-workspace.js#L191) | `loadRuntime` | `None` | `Promise<unknown>` | Perform the browser runtime operation: load runtime. |
-| [components/agent-workspace.js](components/agent-workspace.js#L196) | `poll` | `None` | `Promise<unknown>` | Perform the browser runtime operation: poll. |
-| [components/agent-workspace.js](components/agent-workspace.js#L206) | `save` | `None` | `Promise<unknown>` | Perform the browser runtime operation: save. |
-| [components/agent-workspace.js](components/agent-workspace.js#L217) | `askLeave` | `None` | `unknown` | Perform the browser runtime operation: ask leave. |
-| [components/agent-workspace.js](components/agent-workspace.js#L222) | `transition` | `action: unknown` | `Promise<unknown>` | Perform the browser runtime operation: transition. |
-| [components/agent-workspace.js](components/agent-workspace.js#L223) | `close` | `None` | `unknown` | Perform the browser runtime operation: close. |
-| [components/agent-workspace.js](components/agent-workspace.js#L224) | `requestClose` | `None` | `Promise<unknown>` | Perform the browser runtime operation: request close. |
-| [components/agent-workspace.js](components/agent-workspace.js#L225) | `switchMode` | `next: unknown` | `Promise<unknown>` | Perform the browser runtime operation: switch mode. |
-| [components/agent-workspace.js](components/agent-workspace.js#L226) | `open` | `None` | `Promise<unknown>` | Perform the browser runtime operation: open. |
+| [components/agent-task-history.js](components/agent-task-history.js#L4) | `createAgentTaskHistory` | `None` | `unknown` | Perform the browser runtime operation: create agent task history. |
+| [components/agent-task-history.js](components/agent-task-history.js#L9) | `element` | `parent: unknown, tag: unknown, text: unknown` | `unknown` | Perform the browser runtime operation: element. |
+| [components/agent-task-history.js](components/agent-task-history.js#L10) | `render` | `options: object` | `unknown` | Perform the browser runtime operation: render. |
+| [components/agent-task-history.js](components/agent-task-history.js#L19) | `paint` | `None` | `unknown` | Perform the browser runtime operation: paint. |
+| [components/agent-task-history.js](components/agent-task-history.js#L42) | `load` | `append: unknown` | `Promise<unknown>` | Perform the browser runtime operation: load. |
+| [components/agent-task-history.js](components/agent-task-history.js#L56) | `detail` | `None` | `Promise<unknown>` | Perform the browser runtime operation: detail. |
+| [components/agent-workspace.js](components/agent-workspace.js#L8) | `a` | `key: unknown, variables: unknown` | `unknown` | Perform the browser runtime operation: a. |
+| [components/agent-workspace.js](components/agent-workspace.js#L10) | `createAgentWorkspace` | `options: object` | `unknown` | Perform the browser runtime operation: create agent workspace. |
+| [components/agent-workspace.js](components/agent-workspace.js#L17) | `dirty` | `None` | `unknown` | Perform the browser runtime operation: dirty. |
+| [components/agent-workspace.js](components/agent-workspace.js#L18) | `editable` | `None` | `unknown` | Perform the browser runtime operation: editable. |
+| [components/agent-workspace.js](components/agent-workspace.js#L19) | `runtime` | `None` | `unknown` | Perform the browser runtime operation: runtime. |
+| [components/agent-workspace.js](components/agent-workspace.js#L20) | `setFeedback` | `text: unknown, kind: unknown` | `unknown` | Perform the browser runtime operation: set feedback. |
+| [components/agent-workspace.js](components/agent-workspace.js#L21) | `shell` | `None` | `unknown` | Perform the browser runtime operation: shell. |
+| [components/agent-workspace.js](components/agent-workspace.js#L38) | `changes` | `None` | `unknown` | Perform the browser runtime operation: changes. |
+| [components/agent-workspace.js](components/agent-workspace.js#L55) | `chrome` | `None` | `unknown` | Perform the browser runtime operation: chrome. |
+| [components/agent-workspace.js](components/agent-workspace.js#L73) | `renderGraph` | `None` | `unknown` | Perform the browser runtime operation: render graph. |
+| [components/agent-workspace.js](components/agent-workspace.js#L78) | `renderSearch` | `None` | `unknown` | Perform the browser runtime operation: render search. |
+| [components/agent-workspace.js](components/agent-workspace.js#L83) | `el` | `tag: unknown, text: unknown, parent: unknown` | `unknown` | Perform the browser runtime operation: el. |
+| [components/agent-workspace.js](components/agent-workspace.js#L84) | `makeButton` | `text: unknown, callback: unknown, parent: unknown` | `unknown` | Perform the browser runtime operation: make button. |
+| [components/agent-workspace.js](components/agent-workspace.js#L85) | `label` | `text: unknown, control: unknown, parent: unknown` | `unknown` | Perform the browser runtime operation: label. |
+| [components/agent-workspace.js](components/agent-workspace.js#L86) | `input` | `value: unknown, area: unknown` | `unknown` | Perform the browser runtime operation: input. |
+| [components/agent-workspace.js](components/agent-workspace.js#L87) | `select` | `options: unknown, value: unknown` | `unknown` | Perform the browser runtime operation: select. |
+| [components/agent-workspace.js](components/agent-workspace.js#L88) | `nodes` | `None` | `unknown` | Perform the browser runtime operation: nodes. |
+| [components/agent-workspace.js](components/agent-workspace.js#L89) | `touch` | `None` | `unknown` | Perform the browser runtime operation: touch. |
+| [components/agent-workspace.js](components/agent-workspace.js#L90) | `failure` | `error: unknown` | `unknown` | Perform the browser runtime operation: failure. |
+| [components/agent-workspace.js](components/agent-workspace.js#L91) | `renderDetail` | `None` | `unknown` | Perform the browser runtime operation: render detail. |
+| [components/agent-workspace.js](components/agent-workspace.js#L172) | `commitCreating` | `None` | `unknown` | Perform the browser runtime operation: commit creating. |
+| [components/agent-workspace.js](components/agent-workspace.js#L176) | `commitConnecting` | `None` | `unknown` | Perform the browser runtime operation: commit connecting. |
+| [components/agent-workspace.js](components/agent-workspace.js#L182) | `render` | `None` | `unknown` | Perform the browser runtime operation: render. |
+| [components/agent-workspace.js](components/agent-workspace.js#L183) | `loadSession` | `None` | `Promise<unknown>` | Perform the browser runtime operation: load session. |
+| [components/agent-workspace.js](components/agent-workspace.js#L193) | `paintAttempts` | `None` | `unknown` | Perform the browser runtime operation: paint attempts. |
+| [components/agent-workspace.js](components/agent-workspace.js#L197) | `loadRuntime` | `None` | `Promise<unknown>` | Perform the browser runtime operation: load runtime. |
+| [components/agent-workspace.js](components/agent-workspace.js#L202) | `poll` | `None` | `Promise<unknown>` | Perform the browser runtime operation: poll. |
+| [components/agent-workspace.js](components/agent-workspace.js#L212) | `save` | `None` | `Promise<unknown>` | Perform the browser runtime operation: save. |
+| [components/agent-workspace.js](components/agent-workspace.js#L223) | `askLeave` | `None` | `unknown` | Perform the browser runtime operation: ask leave. |
+| [components/agent-workspace.js](components/agent-workspace.js#L228) | `transition` | `action: unknown` | `Promise<unknown>` | Perform the browser runtime operation: transition. |
+| [components/agent-workspace.js](components/agent-workspace.js#L229) | `close` | `None` | `unknown` | Perform the browser runtime operation: close. |
+| [components/agent-workspace.js](components/agent-workspace.js#L230) | `requestClose` | `None` | `Promise<unknown>` | Perform the browser runtime operation: request close. |
+| [components/agent-workspace.js](components/agent-workspace.js#L231) | `switchMode` | `next: unknown` | `Promise<unknown>` | Perform the browser runtime operation: switch mode. |
+| [components/agent-workspace.js](components/agent-workspace.js#L232) | `open` | `None` | `Promise<unknown>` | Perform the browser runtime operation: open. |
 | [components/call-reader.js](components/call-reader.js#L3) | `l` | `key: unknown, values: unknown` | `unknown` | Perform the browser runtime operation: l. |
 | [components/call-reader.js](components/call-reader.js#L7) | `timestamp` | `value: unknown` | `unknown` | Perform the browser runtime operation: timestamp. |
 | [components/call-reader.js](components/call-reader.js#L10) | `duration` | `record: unknown` | `unknown` | Perform the browser runtime operation: duration. |
@@ -703,6 +709,8 @@ Task/report metadata and Mapper/Router scope are visible in execution details.
 | [runtime/inspector-api.js](runtime/inspector-api.js#L46) | `disconnectGraphNodes` | `sessionId: unknown, payload: unknown` | `unknown` | Perform the browser runtime operation: disconnect graph nodes. |
 | [runtime/inspector-api.js](runtime/inspector-api.js#L49) | `saveWorkflow` | `sessionId: unknown, workflow: unknown` | `Promise<unknown>` | Perform the browser runtime operation: save workflow. |
 | [runtime/inspector-api.js](runtime/inspector-api.js#L67) | `getExecutionGraph` | `sessionId: unknown, executionId: unknown` | `unknown` | Perform the browser runtime operation: get execution graph. |
+| [runtime/inspector-api.js](runtime/inspector-api.js#L69) | `listAgentTasks` | `sessionId: unknown, agentId: unknown, executionId: unknown, before: unknown` | `unknown` | Perform the browser runtime operation: list agent tasks. |
+| [runtime/inspector-api.js](runtime/inspector-api.js#L75) | `getAgentTask` | `sessionId: unknown, agentId: unknown, taskId: unknown, executionId: unknown` | `unknown` | Perform the browser runtime operation: get agent task. |
 | [runtime/mcp-api.js](runtime/mcp-api.js#L2) | `sessionPath` | `sessionId: unknown, suffix: unknown` | `unknown` | Perform the browser runtime operation: session path. |
 | [runtime/mcp-api.js](runtime/mcp-api.js#L7) | `listMcpServers` | `None` | `unknown` | Perform the browser runtime operation: list mcp servers. |
 | [runtime/mcp-api.js](runtime/mcp-api.js#L11) | `listMcpBindings` | `sessionId: unknown` | `unknown` | Perform the browser runtime operation: list mcp bindings. |

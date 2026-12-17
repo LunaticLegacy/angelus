@@ -149,7 +149,7 @@ with tempfile.TemporaryDirectory(prefix='agent-workspace-browser-') as temporary
         # Record a tiny non-model operation to exercise execution history.
         def seed(attempt):
             attempt.journal.append('agent:completed',agent='coordinator')
-            attempt.journal.append('agent:completed',agent='probe',data={'task_id':'probe-task','parent_id':'coordinator'})
+            attempt.journal.append('agent:completed',agent='probe',data={'task_id':'probe-task','reply_to':'coordinator','identity':{'origin':'runtime','participation':'task','created_by':'coordinator'},'task':{'id':'probe-task','recipient':'probe','dispatched_by':'coordinator','reply_to':'coordinator','execution_id':attempt.execution_id,'objective':'offline inspection','created_at':1,'state':'completed','report':None}})
         attempt=executor.start(lambda controller:None,before_start=seed)
         assert executor.wait(5)
         js("document.getElementById('open-agent-workspace').click()")
@@ -160,6 +160,8 @@ with tempfile.TemporaryDirectory(prefix='agent-workspace-browser-') as temporary
         assert js("return document.querySelector('[data-agent-node=probe]').textContent.includes('Subagent')")
         js("document.querySelector('[data-agent-node=probe]').click()")
         assert js("return document.querySelector('[data-aw=detail]').textContent.includes('汇报给 coordinator') && document.querySelector('[data-aw=detail]').textContent.includes('probe-task')")
+        wait("return !!document.querySelector('.agent-task-history select')")
+        assert js("return document.querySelector('.agent-task-history select').value==='probe-task' && document.querySelector('.agent-task-history').textContent.includes('coordinator')")
         assert not js("return !!document.querySelector('#agent-workspace-dialog [data-agent-node=external]')")
         click('config-tab');wait("return document.querySelectorAll('#agent-workspace-dialog [data-agent-node]').length===3")
         # Branch and merge must remain a four-edge DAG, never a parent tree.
@@ -215,10 +217,10 @@ with tempfile.TemporaryDirectory(prefix='agent-workspace-browser-') as temporary
         # Navigation belongs exclusively to the open Session, not the chat header.
         def seed_many(attempt):
             attempt.journal.append('agent:completed',agent='coordinator')
-            attempt.journal.append('agent:completed',agent='researcher')
-            attempt.journal.append('agent:completed',agent='probe',data={'task_id':'probe-task','parent_id':'coordinator'})
+            attempt.journal.append('agent:completed',agent='researcher',data={'identity':{'origin':'blueprint','participation':'workflow','created_by':'user'}})
+            attempt.journal.append('agent:completed',agent='probe',data={'task_id':'probe-task','reply_to':'coordinator','identity':{'origin':'runtime','participation':'task','created_by':'coordinator'},'task':{'id':'probe-task','recipient':'probe','dispatched_by':'coordinator','reply_to':'coordinator','execution_id':attempt.execution_id,'objective':'offline inspection','created_at':1,'state':'completed','report':None}})
             for index in range(40):
-                attempt.journal.append('agent:completed',agent=f'helper-{index:02}',data={'task_id':f'task-{index}','parent_id':'coordinator'})
+                attempt.journal.append('agent:completed',agent=f'helper-{index:02}',data={'task_id':f'task-{index}','reply_to':'coordinator','identity':{'origin':'runtime','participation':'task','created_by':'coordinator'},'task':{'id':f'task-{index}','recipient':f'helper-{index:02}','dispatched_by':'coordinator','reply_to':'coordinator','execution_id':attempt.execution_id,'objective':'offline helper','created_at':index+2,'state':'completed','report':None}})
         executor.start(lambda controller:None,before_start=seed_many)
         assert executor.wait(5)
         core.session_service.create('other','Other session',Path(temporary))
