@@ -85,6 +85,12 @@ status and request attempts/raw replies/usage. Missing IDs return 404; storage
 errors are visible domain failures. Reads neither resume models nor reconcile
 unfinished records. No new-format history is reported as available=false.
 
+
+Trace v1 read routes: /api/sessions/{session_id}/trace/calls/{call_id},
+/trace/requests/{attempt_id}, /trace/streams, /trace/streams/{stream_id}.
+Stream ranges use UTF-8 after_byte/max_bytes; requests expose capture completeness.
+Session ownership is enforced before reading; these routes never create executions or call models.
+
 <!-- BEGIN GENERATED SYMBOL MAP -->
 
 ## Function Map
@@ -248,6 +254,10 @@ unfinished records. No new-format history is reported as available=false.
 | [session_console.py](session_console.py#L522) | `_package` | `value: ContextPackage` | `dict[str, object]` | Serialize one portable package without exposing executable tool data. |
 | [session_console.py](session_console.py#L537) | `compaction_history` | `session_id: str, agent: str, request: Request, before: int \| None, limit: int` | `Any` | Implement `compaction_history`. |
 | [session_console.py](session_console.py#L542) | `compaction_record` | `session_id: str, agent: str, compaction_id: str, request: Request` | `Any` | Implement `compaction_record`. |
+| [session_console.py](session_console.py#L546) | `trace_call` | `session_id: str, call_id: str, request: Request` | `Any` | Implement `trace_call`. |
+| [session_console.py](session_console.py#L550) | `trace_request` | `session_id: str, attempt_id: str, request: Request` | `Any` | Implement `trace_request`. |
+| [session_console.py](session_console.py#L554) | `trace_streams` | `session_id: str, request: Request, execution_id: str \| None` | `Any` | Implement `trace_streams`. |
+| [session_console.py](session_console.py#L558) | `trace_stream` | `session_id: str, stream_id: str, request: Request, after_byte: int, max_bytes: int` | `Any` | Implement `trace_stream`. |
 | [sessions.py](sessions.py#L28) | `_session_status` | `snapshot: Any` | `str` | Implement `_session_status`. |
 | [sessions.py](sessions.py#L53) | `_core` | `request: Request` | `AngelusCore` | Resolve the app-owned core without manufacturing application state. |
 | [sessions.py](sessions.py#L58) | `_open_directory` | `path: Path` | `None` | Ask the host desktop to open an existing directory. |

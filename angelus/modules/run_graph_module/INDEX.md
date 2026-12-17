@@ -17,6 +17,9 @@ and a safe live snapshot seed the projection.
 `/api/sessions/{id}/graph` is the attempt-specific execution graph API.
 `/api/sessions/{id}/workflow` is the separately editable static blueprint.
 
+
+Trace v1 replay seeks SQLite event seq after the checkpoint cursor; no prefix byte scan or NDJSON fallback.
+
 <!-- BEGIN GENERATED SYMBOL MAP -->
 
 ## Function Map
@@ -34,15 +37,15 @@ and a safe live snapshot seed the projection.
 | [projection.py](projection.py#L91) | `RunGraphProjector.recovery_checkpoint` | `execution_root: Path, execution_id: str \| None` | `dict[str, object]` | Read one verified recovery checkpoint without materializing a swarm. |
 | [projection.py](projection.py#L129) | `RunGraphProjector.events` | `session_id: str, execution_root: Path, execution_id: str \| None, cursor: int, limit: int` | `dict[str, object]` | Project journal facts into versioned RunGraph events. |
 | [projection.py](projection.py#L178) | `RunGraphProjector._attempt_root` | `root: Path, execution_id: str \| None` | `Path \| None` | Implement `RunGraphProjector._attempt_root`. |
-| [projection.py](projection.py#L188) | `RunGraphProjector._checkpoint_payload` | `attempt_root: Path, checkpoint: Mapping[str, Any], key: str` | `Mapping[str, Any] \| None` | Implement `RunGraphProjector._checkpoint_payload`. |
-| [projection.py](projection.py#L207) | `RunGraphProjector._events` | `path: Path, skip_lines: int` | `Any` | Yield JSON object lines in commit order, skipping the checkpointed prefix. |
-| [projection.py](projection.py#L239) | `RunGraphProjector._json` | `path: Path` | `dict[str, Any]` | Implement `RunGraphProjector._json`. |
-| [projection.py](projection.py#L247) | `_mapping` | `value: object` | `Mapping[str, Any]` | Implement `_mapping`. |
-| [projection.py](projection.py#L251) | `_string` | `value: object` | `str \| None` | Implement `_string`. |
-| [projection.py](projection.py#L255) | `_number` | `value: object` | `float \| None` | Implement `_number`. |
-| [projection.py](projection.py#L259) | `_int` | `value: object` | `int` | Implement `_int`. |
-| [projection.py](projection.py#L263) | `_run_state` | `value: object` | `RunState` | Implement `_run_state`. |
-| [projection.py](projection.py#L270) | `_run_graph_event` | `graph: RunGraph, journal: Mapping[str, Any], sequence: int, previous_run_state: RunState, previous_node_state: object` | `dict[str, object]` | Encode one reduced journal fact as the stable graph-event schema. |
+| [projection.py](projection.py#L192) | `RunGraphProjector._checkpoint_payload` | `attempt_root: Path, checkpoint: Mapping[str, Any], key: str` | `Mapping[str, Any] \| None` | Implement `RunGraphProjector._checkpoint_payload`. |
+| [projection.py](projection.py#L211) | `RunGraphProjector._events` | `path: Path, skip_lines: int` | `Any` | Seek the durable sequence after a checkpoint; never scan its prefix. |
+| [projection.py](projection.py#L217) | `RunGraphProjector._json` | `path: Path` | `dict[str, Any]` | Implement `RunGraphProjector._json`. |
+| [projection.py](projection.py#L225) | `_mapping` | `value: object` | `Mapping[str, Any]` | Implement `_mapping`. |
+| [projection.py](projection.py#L229) | `_string` | `value: object` | `str \| None` | Implement `_string`. |
+| [projection.py](projection.py#L233) | `_number` | `value: object` | `float \| None` | Implement `_number`. |
+| [projection.py](projection.py#L237) | `_int` | `value: object` | `int` | Implement `_int`. |
+| [projection.py](projection.py#L241) | `_run_state` | `value: object` | `RunState` | Implement `_run_state`. |
+| [projection.py](projection.py#L248) | `_run_graph_event` | `graph: RunGraph, journal: Mapping[str, Any], sequence: int, previous_run_state: RunState, previous_node_state: object` | `dict[str, object]` | Encode one reduced journal fact as the stable graph-event schema. |
 | [reducer.py](reducer.py#L22) | `_text` | `value: object` | `str \| None` | Implement `_text`. |
 | [reducer.py](reducer.py#L26) | `apply_live_snapshot` | `graph: RunGraph, snapshot: SwarmViewSnapshot` | `None` | Current topology comes only from nodes; assignment history is audit. |
 | [reducer.py](reducer.py#L59) | `apply_run_graph_snapshot` | `graph: RunGraph, snapshot: Mapping[str, Any]` | `None` | Hydrate a graph from a previously committed RunGraph checkpoint. |

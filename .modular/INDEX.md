@@ -12,6 +12,9 @@
 | [04-dependency-graph.md](04-dependency-graph.md) | 允许的依赖方向。 |
 | [05-validation.md](05-validation.md) | 设计与实现检查记录；PASS 需结合对应阶段理解。 |
 | [06-implementation-plan.md](06-implementation-plan.md) | 实施顺序、文件范围和验收要求。 |
+| [projects-pinned-navigation-design.md](projects-pinned-navigation-design.md) | Projects/Pinned、四层笔记与项目隔离、展开/收缩侧栏及分阶段任务；用户确认方向，尚未实施。 |
+| [trace-storage-schema-design.md](trace-storage-schema-design.md) | Trace v1：会话级 SQLite、去重内容、有序请求引用、合并流及提交恢复语义；已接入并验证，待用户验收，无旧格式兼容。 |
+| [trace-storage-schema.sql](trace-storage-schema.sql) | Trace v1 十一表设计 DDL；运行时副本在 execution_module/trace_schema.sql，非迁移。 |
 | [context-storage-schema-design.md](context-storage-schema-design.md) | 摘要/压缩历史同库 schema、JSON 入口、事务与故障语义；存储/压缩/只读 API 已实施并验证，待用户验收。 |
 | [context-storage-schema.sql](context-storage-schema.sql) | 七表 DDL 参考；运行时静态 schema 在 llmfetcher/context_handlers/durable.py，不是迁移脚本。 |
 | [architecture.yaml](architecture.yaml) | 架构依赖约束及设计补充说明。 |

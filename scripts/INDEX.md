@@ -99,6 +99,7 @@ independent scrolling of 41 temporary Subagents. No remote model calls.
 
 | Source | Function / method | Input types | Output type | Semantics |
 |---|---|---|---|---|
+| [benchmark_trace_store.py](benchmark_trace_store.py#L14) | `main` | `None` | `Any` | Implement `main`. |
 | [build_backend.py](build_backend.py#L19) | `add_data` | `source: Path, destination: str` | `str` | Return PyInstaller's platform-native source/destination argument. |
 | [build_backend.py](build_backend.py#L24) | `main` | `None` | `None` | Package the backend and install the resulting sidecar for Tauri. |
 | [check-model-picker.mjs](check-model-picker.mjs#L7) | `element` | `None` | `unknown` | Perform the browser runtime operation: element. |
@@ -128,6 +129,8 @@ independent scrolling of 41 temporary Subagents. No remote model calls.
 | [check_sql_binding.py](check_sql_binding.py#L527) | `check_file` | `path: Path` | `_FileChecker` | Parse and check one file, recording an unparsable file as a violation. |
 | [check_sql_binding.py](check_sql_binding.py#L654) | `_self_test` | `None` | `int` | Check the planted cases and return a process exit status. |
 | [check_sql_binding.py](check_sql_binding.py#L689) | `main` | `argv: list[str] \| None` | `int` | Run the checker over the repository and return a process exit status. |
+| [check_trace_browser.py](check_trace_browser.py#L15) | `freeport` | `None` | `Any` | Implement `freeport`. |
+| [check_trace_browser.py](check_trace_browser.py#L20) | `req` | `url: Any, data: Any, method: Any` | `Any` | Implement `req`. |
 | [check_versions.py](check_versions.py#L16) | `npm_version` | `pepit: str` | `str` | Convert the supported PEP 440 release-candidate form to SemVer. |
 | [check_versions.py](check_versions.py#L35) | `check_versions` | `None` | `list[str]` | Return one mismatch description for every stale version manifest. |
 | [check_versions.py](check_versions.py#L63) | `main` | `None` | `int` | Print version drift and return a conventional process status. |

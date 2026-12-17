@@ -111,9 +111,20 @@
 
 ## Trace 存储重做（2026-12-17）
 
-已确认取消旧 trace schema 兼容。[新版设计](.modular/trace-storage-schema-design.md)及[十一表 DDL](.modular/trace-storage-schema.sql)已形成，本轮仅设计，不改运行时代码或真实会话。
+已确认取消旧 trace schema 兼容。[新版设计](.modular/trace-storage-schema-design.md)及[十一表 DDL](.modular/trace-storage-schema.sql)已形成，运行时已接入并完成本地回归；真实会话未改动。
 
-- [ ] 按 TR-01～TR-02 落实调用身份契约、会话级 TraceStore、去重内容及事务。
-- [ ] 按 TR-03 将请求/工具正文改为引用，流 delta 改为合并批次及封存正文；实时推送保留。
-- [ ] 按 TR-04～TR-05 接入 trace/调用/请求复制/刷新恢复及分页；旧格式显式不支持。
-- [ ] 按 TR-06 验证并发、重试、中断、封存竞态、用量不重计、内容完整性与空间基准；完成用户验收。
+- [ ] 完成 Trace v1 用户验收：新执行、多 Agent、重试/停止、刷新恢复、请求复制和调用面板。自动回归、空间基准、trace_buffer/trace_ingest 类型注解及 docstring 已完成。
+
+## Projects（项目组）/ Pinned（置顶）与侧栏重做（2026-12-17）
+
+用户已确认[专项计划](.modular/projects-pinned-navigation-design.md)。项目组是会话归属与数据访问边界；置顶是项目组/会话的导航引用，和“固定给 Agent”的笔记注入分开。当前仅落盘，尚未实施。
+
+- [ ] PP-01：设计项目组/会话归属/导航置顶的 schema 与事务契约；明确默认项目、已有会话初始归属及工作目录语义，完成架构验证。
+- [ ] PP-02：后端持久化项目元信息与唯一会话归属；原子创建、归档及删除约束，拒绝运行中跨项目移动。
+- [ ] PP-03：统一项目隔离校验，覆盖历史检索、附件取用、handoff、上下文交换、Agent 工具与索引注入；旧 grants 不能绕过项目边界。
+- [ ] PP-04：新增 Project 笔记，形成 Agent/Session/Project/Global 四层；分别控制资源访问、索引注入和正文固定，明确 Global 公共库的显式授权。
+- [ ] PP-05：实现项目树、分组搜索、项目/会话置顶及排序；跨项目选择原子切换，保留只在当前会话展示 Agent 的规则。
+- [ ] PP-06：将收缩态重做为约 56px 纵向导航栏，共用临时导航面板；补齐新建/置顶/项目/会话/Agent 入口、焦点与 Esc、窄屏及禁用原因。
+- [ ] PP-07：回归项目隔离与故障矩阵、临时数据浏览器验收、INDEX/教程，完成用户验收。
+
+本计划不提供操作系统级文件沙箱；如要求 Shell 无法访问其他项目磁盘目录，另行设计。现有 context、trace、笔记和会话目录不随计划落盘自动迁移或删除。

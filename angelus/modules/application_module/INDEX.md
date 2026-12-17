@@ -70,6 +70,10 @@ At agent:start, execution_service binds the active execution ID to the composed
 linear context when supported. This associates durable compactions with their
 host execution without putting Session/AgentSwarm ownership into the storage port.
 
+
+Trace v1: execution_service binds typed Agent/compaction facts to one attempt's TraceStore.
+It flushes byte buffers before dispatch outcomes and propagates TracePersistenceError through required hooks.
+
 <!-- BEGIN GENERATED SYMBOL MAP -->
 
 ## Function Map
@@ -97,13 +101,13 @@ host execution without putting Session/AgentSwarm ownership into the storage por
 | [execution_service.py](execution_service.py#L37) | `_identity_facts` | `session: object` | `list[dict[str, object]]` | Copy explicit Agent identity facts before the scheduler starts. |
 | [execution_service.py](execution_service.py#L84) | `_remove_journal_hook` | `swarm: object, hook: object` | `None` | Best-effort remove an attempt-local hook across supported swarm builds. |
 | [execution_service.py](execution_service.py#L134) | `ExecutionService.start` | `session_id: str, message: str, recovery: dict[str, object] \| None, images: list[dict[str, Any]] \| None, target_agent: str \| None, connector_id: str \| None` | `ExecutionSnapshot` | Start the configured Session AgentSwarm under a fresh attempt. |
-| [execution_service.py](execution_service.py#L341) | `ExecutionService._validate_images` | `session: Any, images: list[dict[str, Any]]` | `list[dict[str, Any]]` | Resolve ownership and metadata before an execution can start. |
-| [execution_service.py](execution_service.py#L370) | `ExecutionService.recover` | `session_id: str, execution_id: str \| None` | `ExecutionSnapshot` | Start a safe, guided continuation from a verified RunGraph checkpoint. |
-| [execution_service.py](execution_service.py#L404) | `ExecutionService.status` | `session_id: str` | `ExecutionSnapshot` | Return current in-process execution state, or synthetic idle state. |
-| [execution_service.py](execution_service.py#L417) | `ExecutionService.stop` | `session_id: str, force: bool, reason: str` | `ExecutionSnapshot` | Request graceful or forced cancellation through the same controller. |
-| [execution_service.py](execution_service.py#L437) | `ExecutionService.control` | `session_id: str, agent_id: str, action: str, message: str, reason: str` | `AgentControlReceipt` | Route one typed browser command to all or one active Agent. |
-| [execution_service.py](execution_service.py#L496) | `ExecutionService.events` | `session_id: str` | `Iterator[dict[str, Any]]` | Yield durable events from the most recent in-process attempt. |
-| [execution_service.py](execution_service.py#L510) | `ExecutionService._require_session` | `session_id: str` | `None` | Raise ``UnknownSession`` before an operation reaches Session state. |
+| [execution_service.py](execution_service.py#L350) | `ExecutionService._validate_images` | `session: Any, images: list[dict[str, Any]]` | `list[dict[str, Any]]` | Resolve ownership and metadata before an execution can start. |
+| [execution_service.py](execution_service.py#L379) | `ExecutionService.recover` | `session_id: str, execution_id: str \| None` | `ExecutionSnapshot` | Start a safe, guided continuation from a verified RunGraph checkpoint. |
+| [execution_service.py](execution_service.py#L413) | `ExecutionService.status` | `session_id: str` | `ExecutionSnapshot` | Return current in-process execution state, or synthetic idle state. |
+| [execution_service.py](execution_service.py#L426) | `ExecutionService.stop` | `session_id: str, force: bool, reason: str` | `ExecutionSnapshot` | Request graceful or forced cancellation through the same controller. |
+| [execution_service.py](execution_service.py#L446) | `ExecutionService.control` | `session_id: str, agent_id: str, action: str, message: str, reason: str` | `AgentControlReceipt` | Route one typed browser command to all or one active Agent. |
+| [execution_service.py](execution_service.py#L505) | `ExecutionService.events` | `session_id: str` | `Iterator[dict[str, Any]]` | Yield durable events from the most recent in-process attempt. |
+| [execution_service.py](execution_service.py#L519) | `ExecutionService._require_session` | `session_id: str` | `None` | Raise ``UnknownSession`` before an operation reaches Session state. |
 | [session_service.py](session_service.py#L32) | `_tap_compaction_stream` | `linear: 'ContextHandlerLinear', on_delta: Callable[[str], None]` | `Iterator[None]` | Forward the compaction model output to ``on_delta`` while it streams. |
 | [session_service.py](session_service.py#L96) | `SessionService.delete_async` | `session_id: str, confirmation: str` | `'SessionDeleteOperation'` | Implement `SessionService.delete_async`. |
 | [session_service.py](session_service.py#L107) | `SessionService.delete_operation` | `operation_id: str` | `'SessionDeleteOperation'` | Implement `SessionService.delete_operation`. |

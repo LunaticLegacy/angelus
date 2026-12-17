@@ -6,7 +6,7 @@ by storing mutable runtime state in an API adapter.
 | Domain | Index | Responsibility |
 |---|---|---|
 | Session aggregate | [`session_module/INDEX.md`](session_module/INDEX.md) | Session registry, coordinator role, Agent/Swarm ownership. |
-| Execution | [`execution_module/INDEX.md`](execution_module/INDEX.md) | Attempt lifecycle, journal, checkpoint, signal interruption evidence. |
+| Execution | [`execution_module/INDEX.md`](execution_module/INDEX.md) | Attempt lifecycle, SQLite trace facts/content/streams, checkpoints and interruption evidence. |
 | Application | [`application_module/INDEX.md`](application_module/INDEX.md) | Cross-domain Session, execution and settings use cases. |
 | Settings | [`settings_module/INDEX.md`](settings_module/INDEX.md) | Atomic JSON and global/session future-run profiles. |
 | Connector | [`connector_module/INDEX.md`](connector_module/INDEX.md) | Provider discovery and secret-separated connector persistence. |
