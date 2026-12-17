@@ -7,7 +7,7 @@
 import { t } from "../i18n.js";
 import { escapeHtml } from "./dom.js?v=dom-selectors-1";
 import { agentIdentity } from "./agent-identity.js?v=agent-semantics-1";
-import { hydrateIcons } from "../ui/icons.js?v=icon-7";
+import { hydrateIcons } from "../ui/icons.js?v=icon-8";
 import { UNASSIGNED_GROUP, groupKeyForSession } from "../state/workspace-model.js?v=projects-2";
 
 const VIEWS = new Set(["pinned", "projects", "sessions", "agent"]);
@@ -44,6 +44,9 @@ export function createNavigationPanel({
  backdrop,
  getSnapshot,
  onSelectSession,
+ onSplitSession,
+ onSplitAgent,
+ onFocusPane,
  onSelectProject,
  onSelectAgent,
  onNewSession,
@@ -99,7 +102,9 @@ export function createNavigationPanel({
  function optionMarkup({ type, id, name, meta, active, search = "", icon = "" }) {
  const activeMarkup = active ? ' aria-current="true"' : "";
  const iconMarkup = icon ? `<i class="navigation-option-icon ${escapeHtml(icon)}" aria-hidden="true"></i>` : "";
- return `<button class="navigation-option ${active ? "active" : ""}" type="button" data-panel-pick="${escapeHtml(type)}" data-target-id="${escapeHtml(id)}" data-search-text="${escapeHtml(search || `${name} ${id} ${meta}`)}"${activeMarkup}>${iconMarkup}<span class="navigation-option-main"><strong>${escapeHtml(name)}</strong><small>${escapeHtml(meta)}</small></span></button>`;
+ const option = `<button class="navigation-option ${active ? "active" : ""}" type="button" data-panel-pick="${escapeHtml(type)}" data-target-id="${escapeHtml(id)}" data-search-text="${escapeHtml(search || `${name} ${id} ${meta}`)}"${activeMarkup}>${iconMarkup}<span class="navigation-option-main"><strong>${escapeHtml(name)}</strong><small>${escapeHtml(meta)}</small></span></button>`;
+ if (type !== "session") return option;
+ return `<div class="navigation-panel-option-row">${option}<button class="navigation-option-split" type="button" data-panel-split="${escapeHtml(id)}" data-icon="split" title="在右侧窗格打开" aria-label="在右侧窗格打开"></button></div>`;
  }
 
  function pinnedMarkup(snapshot, query) {
@@ -232,7 +237,9 @@ export function createNavigationPanel({
  const ui = view?.ui || "";
  const message = view?.message || "";
  const selected = agent.id === snapshot.selectedAgent;
- return `<button class="navigation-option navigation-agent-option ${selected ? "active" : ""}" type="button" data-panel-pick="agent" data-target-id="${escapeHtml(agent.id)}" aria-current="${selected ? "true" : "false"}"><i class="navigation-agent-state ${escapeHtml(ui)}" title="${escapeHtml(message)}" aria-hidden="true"></i><span class="navigation-option-main"><strong>${escapeHtml(agent.name || agent.id)}</strong>${agent.id !== "all" ? `<small>${escapeHtml(agent.id)}</small>` : ""}</span></button>`;
+ const peer = (snapshot.paneViews || []).find((view) => !view.active && view.sessionId === snapshot.currentSessionId && view.agentId === agent.id);
+ const marker = peer ? `<button class="pane-peer-marker" type="button" data-panel-focus-pane="${escapeHtml(peer.id)}" title="${escapeHtml(t("pane.focusOther"))}" aria-label="${escapeHtml(t("pane.focusOther"))}">${escapeHtml(t(selected ? "pane.bothViews" : "pane.otherView"))}</button>` : "";
+ return `<div class="navigation-panel-option-row ${peer ? "other-pane-view" : ""}"><button class="navigation-option navigation-agent-option ${selected ? "active" : ""}" type="button" data-panel-pick="agent" data-target-id="${escapeHtml(agent.id)}" aria-current="${selected ? "true" : "false"}"><i class="navigation-agent-state ${escapeHtml(ui)}" title="${escapeHtml(message)}" aria-hidden="true"></i><span class="navigation-option-main"><strong>${escapeHtml(agent.name || agent.id)}</strong>${agent.id !== "all" ? `<small>${escapeHtml(agent.id)}</small>` : ""}</span></button>${marker}<button class="navigation-agent-split" type="button" data-panel-agent-split="${escapeHtml(agent.id)}" ${window.matchMedia("(max-width:1020px)").matches ? "disabled" : ""} title="${escapeHtml(t(window.matchMedia("(max-width:1020px)").matches ? "pane.splitUnavailable" : "pane.openAgentRight"))}" aria-label="${escapeHtml(t("pane.openAgentRight") + ": " + (agent.name || agent.id))}"><span aria-hidden="true">◫</span></button></div>`;
  };
  const fixed = [allAgent, coordinator];
  const workflow = workers.length
@@ -437,10 +444,30 @@ export function createNavigationPanel({
  backdrop.addEventListener("click", () => close({ restoreFocus: true }));
 
  root.addEventListener("click", (event) => {
- const target = event.target.closest?.("[data-panel-close], [data-panel-new-project], [data-session-scope], [data-panel-pick]");
+ const target = event.target.closest?.("[data-panel-close], [data-panel-new-project], [data-session-scope], [data-panel-pick], [data-panel-split], [data-panel-agent-split], [data-panel-focus-pane]");
  if (!target) return;
  if (target.matches("[data-panel-close]")) {
  close({ restoreFocus: true });
+ return;
+ }
+ if (target.matches("[data-panel-focus-pane]")) {
+ const paneId = target.dataset.panelFocusPane;
+ close({ restoreFocus: false });
+ onFocusPane?.(paneId);
+ return;
+ }
+ if (target.matches("[data-panel-agent-split]")) {
+ if (target.disabled) return;
+ const snapshot = getSnapshot();
+ const agentId = target.dataset.panelAgentSplit;
+ close({ restoreFocus: false });
+ onSplitAgent?.(snapshot.currentSessionId, agentId);
+ return;
+ }
+ if (target.matches("[data-panel-split]")) {
+ const splitId = target.dataset.panelSplit;
+ close({ restoreFocus: false });
+ if (splitId) onSplitSession?.(splitId);
  return;
  }
  if (target.matches("[data-panel-new-project]")) {

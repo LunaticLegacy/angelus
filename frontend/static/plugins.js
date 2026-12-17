@@ -31,7 +31,7 @@
 
 import { apiJson, apiPost } from "./api.js";
 import { pluginAssetAvailable } from "./runtime/plugin-api.js";
-import { hydrateIcons } from "./ui/icons.js?v=icon-7";
+import { hydrateIcons } from "./ui/icons.js?v=icon-8";
 
 /* ================================================================
  * Constants

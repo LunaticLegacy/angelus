@@ -46,7 +46,7 @@ function connectorMarkup(state) {
 
 /** The system prompt the next run will use, beside the toolset that governs it. */
 function promptMarkup() {
-  return `<label class="tool-panel-prompt"><span>${t("composer.systemPrompt")}</span><textarea id="composer-system-prompt" rows="4" spellcheck="false"></textarea></label>`;
+  return `<label class="tool-panel-prompt"><span>${t("composer.systemPrompt")}</span><textarea data-composer-system-prompt rows="4" spellcheck="false"></textarea></label>`;
 }
 
 /**
@@ -208,14 +208,14 @@ export function createComposerScope({
       // A repaint drops focus and the caret, so a prompt being typed into has
       // to survive the refresh that follows every save and every preview.
       const active = document.activeElement;
-      const typing = active?.id === "composer-system-prompt"
+      const typing = active?.matches?.("[data-composer-system-prompt]")
         ? [active.selectionStart, active.selectionEnd]
         : null;
       panel.innerHTML = `<div class="tool-panel-head"><strong>${t("composer.messageSettings")}</strong><small>${escapeHtml(summarize(state))} · ${t("composer.permissionsHint")}</small></div>${promptMarkup()}${
         (state.catalog || []).length ? cardMarkup(state) : `<p class="tool-panel-empty">${t("composer.loadingTools")}</p>`
       }${orderMarkup(state.order)}`;
       // The prompt is prose: assign it as a value rather than into markup.
-      const field = panel.querySelector("#composer-system-prompt");
+      const field = panel.querySelector("[data-composer-system-prompt]");
       if (field) {
         field.value = state.systemPrompt || "";
         if (typing) {
@@ -236,7 +236,7 @@ export function createComposerScope({
   });
   panel.addEventListener("change", (event) => {
     const input = event.target;
-    if (input.id === "composer-system-prompt") onSystemPrompt(input.value);
+    if (input.matches?.("[data-composer-system-prompt]")) onSystemPrompt(input.value);
     else if (input.dataset.composerCategory) onPermission({ category: input.dataset.composerCategory, enabled: input.checked });
     else if (input.dataset.composerTool) onPermission({ tool: input.dataset.composerTool, enabled: input.checked });
   });
@@ -258,19 +258,27 @@ export function createComposerScope({
     onReorder?.(from, to);
   });
   // A click anywhere else, or Escape, closes without changing anything.
-  document.addEventListener("pointerdown", (event) => {
+  function closeOnOutsidePointer(event) {
     if (!openPopover) return;
     if (connectorPanel.contains(event.target) || connectorChip.contains(event.target)) return;
     if (panel.contains(event.target) || chip.contains(event.target)) return;
     setOpen(null);
-  });
-  document.addEventListener("keydown", (event) => {
+  }
+  function closeOnEscape(event) {
     if (event.defaultPrevented || document.querySelector("dialog[open]")) return;
     if (openPopover && event.key === "Escape") {
       event.preventDefault();
       setOpen(null);
     }
-  });
+  }
 
-  return { refresh, close: () => setOpen(null) };
+  document.addEventListener("pointerdown", closeOnOutsidePointer);
+  document.addEventListener("keydown", closeOnEscape);
+
+  function destroy() {
+    document.removeEventListener("pointerdown", closeOnOutsidePointer);
+    document.removeEventListener("keydown", closeOnEscape);
+  }
+
+  return { refresh, close: () => setOpen(null), destroy };
 }

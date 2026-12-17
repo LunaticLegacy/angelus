@@ -1,4 +1,4 @@
-import { listSessions, moveSessionProject } from "../runtime/session-api.js?v=project-membership-1";
+import { listSessions, moveSessionProject, renameSession as renameSessionRequest } from "../runtime/session-api.js?v=project-membership-2";
 import {
     createProject as createProjectRequest,
     deleteProject as deleteProjectRequest,
@@ -83,7 +83,17 @@ export function createWorkspaceController() {
         return { stale: false, sessions, selectedId: selectedSessionId };
     }
 
-    function selectGroup(groupId) {
+    /** Highlight an existing Session without re-fetching canonical state. */
+ function selectSession(sessionId) {
+ const session = sessions.find((item) => item.id === sessionId);
+ if (!session) return false;
+ selectedSessionId = session.id;
+ activeGroupId = groupKeyForSession(session);
+ materializeExpanded().add(activeGroupId);
+ return true;
+ }
+
+ function selectGroup(groupId) {
         if (groupId === UNASSIGNED_GROUP) {
             if (!sessions.some((session) => !session.project_id)) return false;
         } else if (!projects.some((project) => project.id === groupId)) {
@@ -117,7 +127,13 @@ export function createWorkspaceController() {
         return true;
     }
 
-    async function moveSession(sessionId, targetGroupId) {
+    async function renameSession(sessionId, name) {
+ const payload = await renameSessionRequest(sessionId, name);
+ await refresh(selectedSessionId);
+ return payload;
+ }
+
+ async function moveSession(sessionId, targetGroupId) {
         const targetProjectId = targetGroupId === UNASSIGNED_GROUP ? null : targetGroupId;
         const payload = await moveSessionProject(sessionId, targetProjectId);
         const movedSelected = sessionId === selectedSessionId;
@@ -152,8 +168,9 @@ export function createWorkspaceController() {
 
     return {
         refresh,
-        selectGroup, toggleGroup,
-        createProject, deleteProject, moveSession,
+        selectSession,
+ selectGroup, toggleGroup,
+        createProject, deleteProject, moveSession, renameSession,
         setPin, reorderPins,
         getSessions, getProjects, getPins,
         getSelectedSessionId, getActiveGroupId, getExpandedGroups,

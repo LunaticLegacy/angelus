@@ -18,6 +18,10 @@ export function moveSessionProject(sessionId, projectId) {
   return apiPatch(sessionPath(sessionId, "/project"), { project_id: projectId ?? null });
 }
 
+export function renameSession(sessionId, name) {
+ return apiPatch(sessionPath(sessionId), { name });
+}
+
 export function deleteSession(sessionId) {
   return request(sessionPath(sessionId), {
     method: "DELETE",

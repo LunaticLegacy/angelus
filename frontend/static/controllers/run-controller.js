@@ -1,4 +1,4 @@
-import { controlRun, openCompactionStream, startRun } from "../runtime/run-api.js";
+import { controlRun, openCompactionStream, startRun } from "../runtime/run-api.js?v=mcp-approval-1";
 
 /** Keep run commands behind one session-aware controller. */
 export function createRunController({ getSessionId }) {

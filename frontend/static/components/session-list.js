@@ -9,8 +9,9 @@ export function renderSessionList({
     select, recent, pinned,
     sessions, projects, pins, selectedId, currentProjectId, expandedProjects,
     onSelect, onOpen, onDelete,
-    onSelectProject, onToggleProject, onPin, onReorderPins, onOpenProjectNotes, onDeleteProject, onMoveSession,
+    onSelectProject, onToggleProject, onPin, onReorderPins, onOpenProjectNotes, onDeleteProject, onMoveSession, onRenameSession, onSplitSession,
     hydrateIcons,
+ statusFor = (session) => session.status || "idle",
 }) {
     const projectList = Array.isArray(projects) ? projects : [];
     const pinList = Array.isArray(pins) ? pins : [];
@@ -57,8 +58,11 @@ export function renderSessionList({
             expanded: expanded.has(group.id),
             pinnedSessionIds,
             pinnedProjectIds,
+            statusFor,
         }))
         .join("");
+
+    bindSessionMenus(recent);
 
     if (pinned) {
         pinned.innerHTML = renderPinned(pinList, sessions, projectById, selectedId, currentProjectId);
@@ -92,7 +96,19 @@ export function renderSessionList({
     recent.querySelectorAll("[data-session-delete]").forEach((button) => {
         button.addEventListener("click", () => onDelete(button.dataset.sessionDelete, button.dataset.sessionName));
     });
-    recent.querySelectorAll("[data-session-move]").forEach((button) => {
+    recent.querySelectorAll("[data-session-split]").forEach((button) => {
+ button.addEventListener("click", (event) => {
+ event.stopPropagation();
+ onSplitSession?.(button.dataset.sessionSplit);
+ });
+ });
+ recent.querySelectorAll("[data-session-rename]").forEach((button) => {
+ button.addEventListener("click", (event) => {
+ event.stopPropagation();
+ onRenameSession?.(button.dataset.sessionRename, button.dataset.sessionName);
+ });
+ });
+ recent.querySelectorAll("[data-session-move]").forEach((button) => {
         button.addEventListener("click", (event) => {
             event.stopPropagation();
             onMoveSession?.(button.dataset.sessionMove, button.dataset.sessionName);
@@ -125,14 +141,15 @@ export function renderSessionList({
     recent.querySelectorAll("[data-pin-toggle]").forEach((button) => {
         button.addEventListener("click", (event) => {
             event.stopPropagation();
-            onPin?.(button.dataset.pinType, button.dataset.pinId, button.getAttribute("aria-pressed") !== "true");
+            const pressed = button.getAttribute("aria-pressed") ?? button.getAttribute("aria-checked");
+            onPin?.(button.dataset.pinType, button.dataset.pinId, pressed !== "true");
         });
     });
     if (pinned) bindPinned(pinned, pinList, onSelect, onSelectProject, onPin, onReorderPins);
     recent.querySelector(".recent-session.active")?.scrollIntoView({ block: "nearest" });
 }
 
-function projectMarkup(group, { selectedId, currentProjectId, expanded, pinnedSessionIds, pinnedProjectIds }) {
+function projectMarkup(group, { selectedId, currentProjectId, expanded, pinnedSessionIds, pinnedProjectIds, statusFor }) {
     const activeProject = group.id === currentProjectId;
     const pinned = pinnedProjectIds.has(group.id);
     const activeSession = group.sessions.find((session) => session.id === selectedId);
@@ -140,7 +157,7 @@ function projectMarkup(group, { selectedId, currentProjectId, expanded, pinnedSe
         ? `<button class="project-notes-link" type="button" data-project-notes="${escapeHtml(group.id)}">${escapeHtml(t("nav.projectNotes"))}</button>`
         : "";
     const sessions = group.sessions
-        .map((session) => sessionMarkup(session, selectedId, group, pinnedSessionIds.has(session.id)))
+        .map((session) => sessionMarkup(session, selectedId, group, pinnedSessionIds.has(session.id), statusFor(session)))
         .join("");
     const hasSessions = group.sessions.length >0;
     const isDefault = group.id === "personal";
@@ -156,15 +173,68 @@ function projectMarkup(group, { selectedId, currentProjectId, expanded, pinnedSe
         : "";
     return `<section class="project-group ${activeProject ? "current" : ""} ${expanded ? "expanded" : ""} ${group.archived ? "archived" : ""}" data-project-group="${escapeHtml(group.id)}" data-project-id="${escapeHtml(group.id)}" data-project-name="${escapeHtml(group.name)}"><div class="project-header"><button class="project-toggle" type="button" data-project-toggle="${escapeHtml(group.id)}" aria-expanded="${expanded}" aria-label="${escapeHtml(t("nav.toggleProject", { name: group.name }))}">${expanded ? "▾" : "▸"}</button><button class="project-name" type="button" data-project-select="${escapeHtml(group.id)}" title="${escapeHtml(group.name)} · ${escapeHtml(group.id)}"><span>${escapeHtml(group.name)}</span>${group.archived ? `<small>${escapeHtml(t("nav.archived"))}</small>` : ""}</button><div class="project-actions">${pinButton}${deleteButton}</div></div>${expanded ? `<div class="project-sessions">${notesLink}${sessions || (group.kind === "project" ? `<p class="project-empty">${escapeHtml(t("nav.noSessions"))}</p>` : "")}</div>` : ""}</section>`;
 }
-function sessionMarkup(session, selectedId, group, pinned) {
-    const id = escapeHtml(session.id);
-    const name = escapeHtml(session.name);
+function sessionMarkup(session, selectedId, group, pinned, statusValue) {
+    const id = escapeHtml(session.id), name = escapeHtml(session.name);
     const active = session.id === selectedId ? "active" : "";
-    const status = escapeHtml(session.status || "idle");
+    const status = escapeHtml(statusValue || "idle");
     const projectName = escapeHtml(group.name || t("nav.unassigned"));
     const moveDisabled = !isSessionMovable(session);
     const moveLabel = escapeHtml(t(moveDisabled ? "session.moveRunning" : "session.move"));
-    return `<article class="recent-session ${active}" data-session-id="${id}" data-status="${status}" data-session-name="${name}" data-project-name="${projectName}"><div class="recent-session-header">${active ? `<button class="session-expand" type="button" data-session-expand aria-controls="session-agent-nav" aria-expanded="true" aria-label="${escapeHtml(t("agentNav.toggle"))}">⌄</button>` : ""}<button class="recent-session-select" type="button" data-session-select="${id}" title="切换到 ${name}"><span>${name}</span></button><div class="recent-session-actions"><button class="recent-session-action pin-toggle ${pinned ? "is-pinned" : ""}" type="button" data-pin-type="session" data-pin-id="${id}" data-pin-toggle aria-pressed="${pinned}" title="${escapeHtml(pinned ? t("nav.unpin") : t("nav.pin"))}" aria-label="${escapeHtml(pinned ? t("nav.unpin") : t("nav.pin"))}" data-icon="star"></button><button class="recent-session-action" type="button" data-session-move="${id}" data-session-name="${name}" ${moveDisabled ? "disabled" : ""} title="${moveLabel}" aria-label="${moveLabel}" data-icon="move"></button><button class="recent-session-action" type="button" data-session-open="${id}" title="打开该会话的工作目录" aria-label="打开该会话的工作目录" data-icon="external"></button><button class="recent-session-action danger" type="button" data-session-delete="${id}" data-session-name="${name}" title="删除该会话" aria-label="删除该会话" data-icon="trash"></button></div></div>${active ? '<nav id="session-agent-nav" class="session-agent-nav" aria-label="' + escapeHtml(t("agentNav.navigation")) + '"><label class="session-agent-search"><span class="sr-only">' + escapeHtml(t("agentNav.search")) + '</span><input id="agent-search" type="search" placeholder="' + escapeHtml(t("agentNav.search")) + '" aria-controls="agent-row" autocomplete="off" /></label><div id="agent-row" class="session-agent-list"></div></nav>' : ""}</article>`;
+    const label = (key) => escapeHtml(t(key));
+    const actions = `<div class="recent-session-actions"><button class="recent-session-action session-more" type="button" data-session-menu-toggle aria-haspopup="menu" aria-expanded="false" aria-controls="session-actions-${id}" title="${label("session.moreActions")}" aria-label="${label("session.moreActions")}">…</button><div id="session-actions-${id}" class="session-actions-menu" data-session-menu popover="auto" role="menu" aria-label="${label("session.moreActions")}">
+      <button type="button" role="menuitem" data-session-split="${id}" data-icon="split">${label("pane.openRight")}</button>
+      <button type="button" role="menuitemcheckbox" aria-checked="${pinned}" data-pin-type="session" data-pin-id="${id}" data-pin-toggle data-icon="star">${label(pinned ? "nav.unpin" : "nav.pin")}</button>
+      <button type="button" role="menuitem" data-session-rename="${id}" data-session-name="${name}" data-icon="edit">${label("session.rename")}</button>
+      <button type="button" role="menuitem" data-session-move="${id}" data-session-name="${name}" ${moveDisabled ? "disabled" : ""} title="${moveLabel}" aria-label="${moveLabel}" data-icon="move">${label("session.move")}</button>
+      <button type="button" role="menuitem" data-session-open="${id}" data-icon="external">${label("session.openDirectory")}</button>
+      <button type="button" role="menuitem" class="danger" data-session-delete="${id}" data-session-name="${name}" data-icon="trash">${label("session.deleteAction")}</button>
+    </div></div>`;
+    return `<article class="recent-session ${active}" data-session-id="${id}" data-status="${status}" data-session-name="${name}" data-project-name="${projectName}"><div class="recent-session-header">${active ? `<button class="session-expand" type="button" data-session-expand aria-controls="session-agent-nav" aria-expanded="true" aria-label="${escapeHtml(t("agentNav.toggle"))}">⌄</button>` : ""}<button class="recent-session-select" type="button" data-session-select="${id}" title="${name}"><span>${name}</span></button>${actions}</div>${active ? '<nav id="session-agent-nav" class="session-agent-nav" aria-label="' + label("agentNav.navigation") + '"><label class="session-agent-search"><span class="sr-only">' + label("agentNav.search") + '</span><input id="agent-search" type="search" placeholder="' + label("agentNav.search") + '" aria-controls="agent-row" autocomplete="off" /></label><div id="agent-row" class="session-agent-list"></div></nav>' : ""}</article>`;
+}
+
+/** Bind top-layer menus to their own row, without document-level listeners. */
+function bindSessionMenus(recent) {
+    recent.querySelectorAll("[data-session-menu-toggle]").forEach((trigger) => {
+        const menu = trigger.parentElement.querySelector("[data-session-menu]");
+        const items = () => [...menu.querySelectorAll("button:not(:disabled)")];
+        const close = (focus = false) => {
+            if (menu.matches(":popover-open")) menu.hidePopover();
+            trigger.setAttribute("aria-expanded", "false");
+            if (focus && trigger.isConnected) trigger.focus();
+        };
+        const open = (last = false) => {
+            menu.showPopover();
+            const rect = trigger.getBoundingClientRect();
+            menu.style.left = `${Math.max(8, Math.min(rect.right - menu.offsetWidth, window.innerWidth - menu.offsetWidth - 8))}px`;
+            menu.style.top = `${Math.max(8, Math.min(rect.bottom + 4, window.innerHeight - menu.offsetHeight - 8))}px`;
+            trigger.setAttribute("aria-expanded", "true");
+            (last ? items().at(-1) : items()[0])?.focus();
+        };
+        trigger.addEventListener("click", (event) => {
+            event.stopPropagation();
+            if (menu.matches(":popover-open")) close(true); else open();
+        });
+        trigger.addEventListener("keydown", (event) => {
+            if (!["ArrowDown", "ArrowUp"].includes(event.key)) return;
+            event.preventDefault();
+            open(event.key === "ArrowUp");
+        });
+        menu.addEventListener("toggle", () => trigger.setAttribute("aria-expanded", String(menu.matches(":popover-open"))));
+        menu.addEventListener("click", (event) => {
+            if (event.target.closest("button:not(:disabled)")) close();
+        }, { capture: true });
+        menu.addEventListener("keydown", (event) => {
+            if (event.key === "Escape") {
+                event.preventDefault(); event.stopPropagation(); close(true); return;
+            }
+            if (event.key === "Tab") { close(); return; }
+            if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+            event.preventDefault();
+            const controls = items(), current = controls.indexOf(document.activeElement);
+            const index = event.key === "Home" ? 0 : event.key === "End" ? controls.length - 1 : (current + (event.key === "ArrowDown" ? 1 : -1) + controls.length) % controls.length;
+            controls[index]?.focus();
+        });
+    });
 }
 
 function renderPinned(pins, sessions, projectById, selectedId, currentProjectId) {

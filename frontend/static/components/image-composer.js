@@ -72,7 +72,11 @@ export function createImageComposer({ input, picker, button, previews, feedback,
       draft.sending = true; draft.error = ""; render();
       return { sessionId: activeSession, message: draft.text, images: [...draft.images] };
     },
-    finishSend(snapshot, accepted) {
+    hasDraft(sessionId = activeSession) {
+ const draft = drafts.get(sessionId);
+ return Boolean(draft && (String(draft.text || "").trim() || draft.images.length || draft.pending));
+ },
+ finishSend(snapshot, accepted) {
       const draft = getDraft(snapshot.sessionId); draft.sending = false;
       if (accepted) {
         draft.images = draft.images.filter(image => !snapshot.images.includes(image));

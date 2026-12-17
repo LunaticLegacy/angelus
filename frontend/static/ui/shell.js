@@ -4,7 +4,7 @@
  * and navigation between inspector surfaces. It deliberately knows nothing
  * about API payloads or backend URLs.
  */
-import { hydrateIcons, setIcon } from "./icons.js?v=icon-7";
+import { hydrateIcons, setIcon } from "./icons.js?v=icon-8";
 import { t } from "../i18n.js";
 
 export function element(id) { return document.getElementById(id); }
@@ -165,7 +165,7 @@ export function initShellLayout() {
  // Native dialog cancellation happens separately from keydown propagation.
  const modalEscapes = new WeakSet();
  window.addEventListener("keydown", (event) => {
- if (event.key === "Escape" && document.querySelector("dialog[open]")) {
+ if (event.key === "Escape" && document.querySelector("dialog[open], [popover]:popover-open")) {
  modalEscapes.add(event);
  }
  }, { capture: true });
