@@ -232,3 +232,54 @@ class TraceFailureBoundaryTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,'ownership'):
                 store.append('e','agent:usage',ids,agent='two')
             self.assertEqual(1,store.last_seq('e'))
+
+
+class GraphFailureTracePersistenceTests(unittest.TestCase):
+    def test_graph_agent_failure_event_is_json_persistable(self):
+        from llmfetcher.events import TracePersistenceError
+        from llmfetcher.swarm_module.execution_graph import ExecutionGraph
+
+        class FailingAgent:
+            def __init__(self):
+                self.hooks = []
+                self.system_prompt = "fail"
+
+            def add_hook(self, hook):
+                self.hooks.append(hook)
+
+            def run(self, message, **kwargs):
+                raise RuntimeError("empty response")
+
+        with TemporaryDirectory() as directory:
+            attempt = ExecutionAttempt('s',1, Path(directory))
+            graph = ExecutionGraph()
+            graph.add_agent('coordinator', FailingAgent())
+
+            def journal_hook(event):
+                try:
+                    attempt.journal.append(
+                        event.event_type, event.data,
+                        agent=event.agent_name, message=event.message,
+                    )
+                except Exception as exc:
+                    raise TracePersistenceError('cannot persist execution trace') from exc
+
+            graph.add_hook(journal_hook)
+
+            def operation(_controller):
+                outputs = graph.run('hello')
+                root = outputs['coordinator']
+                raise RuntimeError(f"{root.agent_name} failed: {root.error}")
+
+            attempt.start(operation)
+            self.assertTrue(attempt.wait(3))
+            snapshot = attempt.snapshot()
+            self.assertEqual('failed', snapshot.state)
+            self.assertEqual('RuntimeError: coordinator failed: empty response', snapshot.error)
+            self.assertNotIn('TracePersistenceError', snapshot.error)
+            failed = [
+                event for event in attempt.trace.events(attempt.execution_id, limit=100, hydrate=True)
+                if event['type'] == 'agent:failed'
+            ]
+            self.assertEqual(1, len(failed))
+            self.assertEqual({'error': 'empty response'}, failed[0]['data'])
