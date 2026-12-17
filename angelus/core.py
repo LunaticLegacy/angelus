@@ -168,7 +168,7 @@ class AngelusCore:
         # instances, gated by its role and effective Tool grants.
         self.context_registry = ContextProviderRegistry()
         self.context_registry.register(workspace_context_registration())
-        self.context_registry.register(note_context_registration(self.state_root))
+        self.context_registry.register(note_context_registration(self.state_root, self.project_access))
         self.context_registry.register(plan_context_registration())
         self.context_registry.register(knowledge_context_registration(self.knowledge_injection))
         # Plugins can only extend the application through this same ToolRegistry.

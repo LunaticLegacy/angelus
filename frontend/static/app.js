@@ -1,6 +1,6 @@
 import { createTraceStreamReader } from "./runtime/trace-stream-reader.js?v=trace-1";
 import {initComposerAdd} from "./components/composer-add.js?v=composer-1";
-import {initNoteIndexSettings} from "./components/note-index-settings.js?v=notes-2";
+import {initNoteIndexSettings} from "./components/note-index-settings.js?v=notes-3";
 import { agentIdentity } from "./components/agent-identity.js?v=agent-semantics-1";
 import { createCallReader } from "./components/call-reader.js?v=trace-1";
 import { createContextReader } from "./components/context-reader.js?v=trace-1";
@@ -20,7 +20,7 @@ import { createFileComposer } from "./components/file-composer.js";
 import { createTraceView } from "./components/trace-view.js";
 import { renderTaskPlanItem } from "./components/task-plan-view.js?v=task-plan-1";
 import { createExternalAgentHubView } from "./components/external-agent-hub-view.js?v=context-exchange-1";
-import { createNotesView } from "./components/notes-view.js?v=notes-3";
+import { createNotesView } from "./components/notes-view.js?v=notes-4";
 import { createSessionController } from "./controllers/session-controller.js?v=session-agents-2";
 import { createConnectorController } from "./controllers/connector-controller.js";
 import { createStreamController } from "./controllers/stream-controller.js";

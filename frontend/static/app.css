@@ -1449,7 +1449,7 @@ button.connector-primary { background:color-mix(in srgb,var(--purple) 18%,var(--
 .agent-task-history pre { max-height:240px; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; font-size:var(--fs-small); }
 .agent-graph-edge.report { stroke:var(--green); stroke-dasharray:3 5; }
 
-.note-index-settings {border-top:1px solid var(--line);margin-top:20px;padding-top:16px;display:grid;gap:10px}.note-index-settings label {display:flex;justify-content:space-between;gap:12px}.notes-index-status {font-size:var(--fs-small);color:var(--muted)}
+.note-index-settings {border-top:1px solid var(--line);margin-top:20px;padding-top:16px;display:grid;gap:10px}.note-index-settings label {display:flex;justify-content:space-between;gap:12px}.notes-index-status {font-size:var(--fs-small);color:var(--muted)}.note-index-access {display:grid;gap:6px;border-top:1px solid var(--line);padding-top:10px}.note-index-access p {margin:0;color:var(--muted);font-size:var(--fs-small)}
 
 /* Form controls use the workbench UI family; code blocks retain their own font. */
 :root { --font-ui:"Aptos","Segoe UI","Microsoft YaHei","PingFang SC",system-ui,sans-serif; }
