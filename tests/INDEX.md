@@ -103,6 +103,14 @@ stream byte/CAS/seal invariants, restart prefixes, real-Agent fake-model tools a
 trace_fixtures.py builds fresh SQLite facts; obsolete file-rotation/per-delta NDJSON assertions
 were replaced by normalized call/detail, sequence pagination and isolated batch tests.
 
+test_session_materialization.py：新会话无默认连接器的显式启动、静态 worker 连接器一致性、缓存空图修复、构建失败重试，以及通过 HTTP 对 coordinator/全部执行的真实 Agent/Swarm＋假模型冒烟；要求存在调用正文和 trace 证据。
+
+test_projects_persistence.py覆盖项目创建/重命名/归档/删除约束、默认项目与唯一会话归属、运行中会话拒绝移动并清理项目笔记固定、导航置顶幂等/排序/删除清理、v1目录兼容读取，以及项目/会话/置顶 HTTP路由与404/409/422映射。
+
+test_project_isolation.py：旧跨会话 grants不能越项目读取记忆/附件/handoff；隐式搜索只扫同项目；同项目仍需 grant；未归属会话只匹配自身；附件 relative_path穿越、绝对路径、符号链接与非法 SHA-256 digest被拒绝，合法附件仍可复制。
+
+test_project_notes.py：Project笔记 scope在同项目会话间共享、跨项目读取被拒绝；未归属 legacy会话不可用；note工具不接受调用方 project_id；Global笔记需项目组 read/write显式授权且与索引开关、正文固定独立；四层 NoteIndexPolicy继承、/api/projects/{id}/note-index与 /api/sessions/{id}/note-index投影。
+
 <!-- BEGIN GENERATED SYMBOL MAP -->
 
 ## Function Map
@@ -481,10 +489,12 @@ were replaced by normalized call/detail, sequence pagination and isolated batch 
 | [test_native_vision_payload.py](test_native_vision_payload.py#L111) | `NativeVisionPayloadTests.test_anthropic_wire_carries_durable_bytes` | `None` | `None` | Anthropic receives a native base64 image source block. |
 | [test_native_vision_payload.py](test_native_vision_payload.py#L131) | `NativeVisionPayloadTests.test_request_snapshot_stays_byte_free` | `None` | `None` | The prepared request snapshot keeps references and never bytes. |
 | [test_native_vision_payload.py](test_native_vision_payload.py#L149) | `NativeVisionPayloadTests.test_text_only_turn_never_resolves_bytes` | `None` | `None` | A text-only turn keeps a plain string content and calls no resolver. |
-| [test_note_scopes.py](test_note_scopes.py#L10) | `NoteScopeTests.test_scope_boundaries_and_no_project_creation` | `None` | `Any` | Implement `NoteScopeTests.test_scope_boundaries_and_no_project_creation`. |
-| [test_note_scopes.py](test_note_scopes.py#L26) | `NoteScopeTests.test_defaults_overrides_live_refresh_and_pins` | `None` | `Any` | Implement `NoteScopeTests.test_defaults_overrides_live_refresh_and_pins`. |
-| [test_note_scopes.py](test_note_scopes.py#L47) | `NoteScopeTests.test_api_rejects_unknown_agent_and_project_scope` | `None` | `Any` | Implement `NoteScopeTests.test_api_rejects_unknown_agent_and_project_scope`. |
-| [test_note_scopes.py](test_note_scopes.py#L70) | `NoteScopeTests.test_private_owner_cannot_escape_agent_directory` | `None` | `Any` | Implement `NoteScopeTests.test_private_owner_cannot_escape_agent_directory`. |
+| [test_note_scopes.py](test_note_scopes.py#L15) | `NoteScopeTests.test_scope_boundaries_and_no_project_creation` | `None` | `Any` | Unassigned Sessions have no Project store and Agent notes never leak. |
+| [test_note_scopes.py](test_note_scopes.py#L35) | `NoteScopeTests.test_project_scope_follows_only_the_resolved_project_store` | `None` | `Any` | Two Sessions sharing one Project store read it; another Project never does. |
+| [test_note_scopes.py](test_note_scopes.py#L52) | `NoteScopeTests.test_defaults_overrides_live_refresh_and_pins` | `None` | `Any` | Global injection needs an explicit read grant; pins stay independent. |
+| [test_note_scopes.py](test_note_scopes.py#L80) | `NoteScopeTests.test_api_scopes_project_notes_and_policy` | `None` | `Any` | HTTP exposes Project notes for an assigned Session and keeps Agent rules. |
+| [test_note_scopes.py](test_note_scopes.py#L112) | `NoteScopeTests.test_api_rejects_project_scope_for_unassigned_session` | `None` | `Any` | A legacy Session without project_id cannot use Project notes or policy. |
+| [test_note_scopes.py](test_note_scopes.py#L148) | `NoteScopeTests.test_private_owner_cannot_escape_agent_directory` | `None` | `Any` | Agent names that would traverse the Session directory are rejected. |
 | [test_notes_concurrency.py](test_notes_concurrency.py#L14) | `NoteConcurrencyTests.test_pins_are_isolated_per_agent_and_scope` | `None` | `None` | Implement `NoteConcurrencyTests.test_pins_are_isolated_per_agent_and_scope`. |
 | [test_notes_concurrency.py](test_notes_concurrency.py#L35) | `NoteConcurrencyTests.test_concurrent_updates_of_different_fields_keep_both` | `None` | `None` | Implement `NoteConcurrencyTests.test_concurrent_updates_of_different_fields_keep_both`. |
 | [test_notes_concurrency.py](test_notes_concurrency.py#L71) | `NoteConcurrencyTests.test_revision_guard_lets_exactly_one_writer_win` | `None` | `None` | Implement `NoteConcurrencyTests.test_revision_guard_lets_exactly_one_writer_win`. |
@@ -517,6 +527,51 @@ were replaced by normalized call/detail, sequence pagination and isolated batch 
 | [test_plugin_manager.py](test_plugin_manager.py#L304) | `PluginManagerTests.test_development_packages_are_discovered_and_can_be_loaded` | `None` | `None` | Repository-style development packages remain inert until enabled. |
 | [test_plugin_manager.py](test_plugin_manager.py#L334) | `PluginManagerTests.test_repository_plugin_manifests_match_current_contract` | `None` | `None` | Every bundled source plugin is valid and POFP tools can publish. |
 | [test_plugin_manager.py](test_plugin_manager.py#L355) | `_json` | `path: Path, value: object` | `None` | Write a test fixture manifest. |
+| [test_project_isolation.py](test_project_isolation.py#L33) | `_workspace` | `root: Path, name: str` | `Path` | Create one user project directory for a test Session. |
+| [test_project_isolation.py](test_project_isolation.py#L40) | `_grant` | `core: AngelusCore, session_id: str, sources: list[str]` | `None` | Persist legacy cross-Session grants for one Session profile. |
+| [test_project_isolation.py](test_project_isolation.py#L48) | `_tools` | `core: AngelusCore, session_id: str` | `dict[str, object]` | Materialize Session-memory tools for one Session coordinator. |
+| [test_project_isolation.py](test_project_isolation.py#L58) | `SessionMemoryProjectIsolationTests._core` | `root: Path` | `AngelusCore` | Implement `SessionMemoryProjectIsolationTests._core`. |
+| [test_project_isolation.py](test_project_isolation.py#L67) | `SessionMemoryProjectIsolationTests.test_cross_project_grants_reject_every_session_memory_tool` | `None` | `None` | A grant naming another project's Session cannot read, copy or handoff. |
+| [test_project_isolation.py](test_project_isolation.py#L86) | `SessionMemoryProjectIsolationTests.test_default_search_scans_only_same_project_grants` | `None` | `None` | An implicit search skips granted Sessions outside the caller's project. |
+| [test_project_isolation.py](test_project_isolation.py#L101) | `SessionMemoryProjectIsolationTests.test_same_project_source_still_needs_its_own_grant` | `None` | `None` | The project boundary adds to the profile grant; it never replaces it. |
+| [test_project_isolation.py](test_project_isolation.py#L112) | `SessionMemoryProjectIsolationTests.test_unassigned_session_matches_only_itself` | `None` | `None` | An unassigned legacy Session cannot reach any other Session. |
+| [test_project_isolation.py](test_project_isolation.py#L131) | `ArtifactPathConfinementTests._core` | `root: Path` | `AngelusCore` | Implement `ArtifactPathConfinementTests._core`. |
+| [test_project_isolation.py](test_project_isolation.py#L138) | `ArtifactPathConfinementTests._forget_snapshot` | `core: AngelusCore, session_id: str` | `None` | Implement `ArtifactPathConfinementTests._forget_snapshot`. |
+| [test_project_isolation.py](test_project_isolation.py#L143) | `ArtifactPathConfinementTests._store` | `core: AngelusCore` | `SessionMemoryStore` | Implement `ArtifactPathConfinementTests._store`. |
+| [test_project_isolation.py](test_project_isolation.py#L149) | `ArtifactPathConfinementTests.test_manifest_traversal_and_absolute_paths_are_rejected` | `None` | `None` | A user-editable manifest cannot point an artifact copy outside the project. |
+| [test_project_isolation.py](test_project_isolation.py#L178) | `ArtifactPathConfinementTests.test_symlink_escape_and_invalid_digest_are_rejected` | `None` | `None` | A symlink target outside the project and an unsafe digest never copy. |
+| [test_project_isolation.py](test_project_isolation.py#L210) | `ArtifactPathConfinementTests.test_confined_artifact_copies_with_a_valid_digest` | `None` | `None` | A legitimate manifest entry still copies its immutable readonly bytes. |
+| [test_project_notes.py](test_project_notes.py#L31) | `_workspace` | `root: Path, name: str` | `Path` | Create one user project directory for a test Session. |
+| [test_project_notes.py](test_project_notes.py#L38) | `_tools` | `core: AngelusCore, session_id: str, agent: str` | `dict[str, object]` | Materialize the note tools for one Session Agent. |
+| [test_project_notes.py](test_project_notes.py#L45) | `_provider` | `core: AngelusCore, session_id: str, agent: str` | `Any` | Build the real note context provider bound to one Session Agent. |
+| [test_project_notes.py](test_project_notes.py#L55) | `_context_text` | `provider: Any` | `str` | Join the provider's injected blocks into one searchable string. |
+| [test_project_notes.py](test_project_notes.py#L63) | `ProjectNoteScopeTests._core` | `root: Path` | `AngelusCore` | Implement `ProjectNoteScopeTests._core`. |
+| [test_project_notes.py](test_project_notes.py#L72) | `ProjectNoteScopeTests.test_project_notes_are_shared_inside_one_project_only` | `None` | `None` | Same-project Sessions read Project notes; another project stays empty. |
+| [test_project_notes.py](test_project_notes.py#L93) | `ProjectNoteScopeTests.test_note_tools_accept_no_caller_supplied_project_id` | `None` | `None` | Project storage cannot be steered by a model argument. |
+| [test_project_notes.py](test_project_notes.py#L102) | `ProjectNoteScopeTests.test_unassigned_legacy_session_has_no_project_notes` | `None` | `None` | A legacy Session without project_id cannot use Project note scope. |
+| [test_project_notes.py](test_project_notes.py#L126) | `ProjectNoteScopeTests.test_move_stops_old_project_notes_and_clears_project_pins` | `None` | `None` | Moving a Session follows the new Project store only. |
+| [test_project_notes.py](test_project_notes.py#L148) | `GlobalNoteAuthorizationTests._core` | `root: Path` | `AngelusCore` | Implement `GlobalNoteAuthorizationTests._core`. |
+| [test_project_notes.py](test_project_notes.py#L156) | `GlobalNoteAuthorizationTests.test_agent_tools_need_explicit_read_and_write_grants` | `None` | `None` | Read and write grants are independent and never cross projects. |
+| [test_project_notes.py](test_project_notes.py#L189) | `GlobalNoteAuthorizationTests.test_user_http_management_keeps_user_permission` | `None` | `None` | The user note UI can still manage Global notes without Agent grants. |
+| [test_project_notes.py](test_project_notes.py#L204) | `GlobalNoteAuthorizationTests.test_global_injection_requires_read_grant_and_enabled_index` | `None` | `None` | Global index rows need both the project read grant and the index switch. |
+| [test_project_notes.py](test_project_notes.py#L238) | `ProjectNoteIndexPolicyTests._core` | `root: Path` | `AngelusCore` | Implement `ProjectNoteIndexPolicyTests._core`. |
+| [test_project_notes.py](test_project_notes.py#L246) | `ProjectNoteIndexPolicyTests._policy` | `core: AngelusCore, session_id: str, agent_name: str` | `NoteIndexPolicy` | Implement `ProjectNoteIndexPolicyTests._policy`. |
+| [test_project_notes.py](test_project_notes.py#L254) | `ProjectNoteIndexPolicyTests.test_effective_resolves_global_project_and_agent_layers` | `None` | `None` | Project override beats the Global default; Agent override beats both. |
+| [test_project_notes.py](test_project_notes.py#L280) | `ProjectNoteIndexPolicyTests.test_project_notes_reach_the_agent_index_and_toggle_independently` | `None` | `None` | A Project note is indexed for same-project Agents unless switched off. |
+| [test_project_notes.py](test_project_notes.py#L293) | `ProjectNoteIndexPolicyTests.test_policy_write_layers_require_their_owner` | `None` | `None` | Unassigned Project and missing Agent layers are rejected. |
+| [test_project_notes.py](test_project_notes.py#L309) | `ProjectNoteIndexPolicyTests.test_project_note_index_http_routes_and_session_projection` | `None` | `None` | Project policy routes validate input and reflect in Session projections. |
+| [test_projects_persistence.py](test_projects_persistence.py#L26) | `_core` | `root: Path` | `AngelusCore` | Build one fresh host over a shared state root. |
+| [test_projects_persistence.py](test_projects_persistence.py#L31) | `_catalog` | `root: Path` | `dict[str, object]` | Read the committed catalog JSON document. |
+| [test_projects_persistence.py](test_projects_persistence.py#L36) | `_note_pin_scopes` | `state_path: Path` | `list[str]` | Return stored NoteStore pin scopes for one session database. |
+| [test_projects_persistence.py](test_projects_persistence.py#L45) | `ProjectCatalogTests.test_new_session_creates_default_project_in_the_same_commit` | `None` | `None` | A session without project_id lands in the durable default project. |
+| [test_projects_persistence.py](test_projects_persistence.py#L60) | `ProjectCatalogTests.test_explicit_project_must_exist_and_be_active` | `None` | `None` | Unknown or archived project IDs never receive a new Session. |
+| [test_projects_persistence.py](test_projects_persistence.py#L80) | `ProjectCatalogTests.test_project_lifecycle_persists_across_restart` | `None` | `None` | Create, rename, archive and unarchive are durable catalog commits. |
+| [test_projects_persistence.py](test_projects_persistence.py#L105) | `ProjectCatalogTests.test_default_and_non_empty_projects_cannot_be_deleted` | `None` | `None` | Deletion is limited to empty, explicitly confirmed, non-default projects. |
+| [test_projects_persistence.py](test_projects_persistence.py#L133) | `ProjectCatalogTests.test_move_rejects_running_session_and_clears_project_note_pins` | `None` | `None` | Ownership moves only idle sessions and drop stale project note pins. |
+| [test_projects_persistence.py](test_projects_persistence.py#L167) | `ProjectCatalogTests.test_navigation_pins_are_ordered_idempotent_and_cleaned_with_targets` | `None` | `None` | Pins reference existing targets only and dense positions are preserved. |
+| [test_projects_persistence.py](test_projects_persistence.py#L204) | `ProjectCatalogTests.test_v1_catalog_reads_legacy_sessions_as_unassigned` | `None` | `None` | Old records stay unassigned and upgrade to schema2 on the next write. |
+| [test_projects_persistence.py](test_projects_persistence.py#L238) | `ProjectApiTests.test_project_session_and_pin_routes` | `None` | `None` | Routes validate targets and return the documented projections. |
+| [test_projects_persistence.py](test_projects_persistence.py#L298) | `ProjectApiTests.test_running_session_move_returns_conflict` | `None` | `None` | A live execution blocks the cross-project move with HTTP409. |
 | [test_run_graph_projection.py](test_run_graph_projection.py#L21) | `RunGraphProjectionTests.test_projects_checkpoint_and_journal_into_normalized_states` | `None` | `None` | Implement `RunGraphProjectionTests.test_projects_checkpoint_and_journal_into_normalized_states`. |
 | [test_run_graph_projection.py](test_run_graph_projection.py#L56) | `RunGraphProjectionTests.test_live_snapshot_overlays_latest_attempt_without_changing_history_source` | `None` | `None` | Implement `RunGraphProjectionTests.test_live_snapshot_overlays_latest_attempt_without_changing_history_source`. |
 | [test_run_graph_projection.py](test_run_graph_projection.py#L79) | `RunGraphProjectionTests.test_recovery_requires_verified_run_graph_checkpoint` | `None` | `None` | Implement `RunGraphProjectionTests.test_recovery_requires_verified_run_graph_checkpoint`. |
@@ -609,6 +664,13 @@ were replaced by normalized call/detail, sequence pagination and isolated batch 
 | [test_session_console.py](test_session_console.py#L1120) | `FrontendContextLoadTests.test_legacy_chat_handler_also_reloads_on_plan_mutations` | `None` | `None` | The legacy chat.js handler must mirror the plan-prefix guard. |
 | [test_session_console.py](test_session_console.py#L1131) | `FrontendContextLoadTests.test_round_content_renders_readable_request_messages` | `None` | `None` | The per-round input block renders the literal model:/messages: layout. |
 | [test_session_console.py](test_session_console.py#L1148) | `FrontendContextLoadTests.test_calls_tab_is_wired_to_the_journal_ledger` | `None` | `None` | Implement `FrontendContextLoadTests.test_calls_tab_is_wired_to_the_journal_ledger`. |
+| [test_session_materialization.py](test_session_materialization.py#L21) | `SessionMaterializationTests.setUp` | `None` | `None` | Create a fresh Session with a catalog connector and no default binding. |
+| [test_session_materialization.py](test_session_materialization.py#L33) | `SessionMaterializationTests.tearDown` | `None` | `None` | Remove temporary data; these tests never use the user's state root. |
+| [test_session_materialization.py](test_session_materialization.py#L38) | `SessionMaterializationTests.test_explicit_connector_materializes_coordinator_without_default` | `None` | `None` | A per-run selection reaches graph assembly without becoming a saved default. |
+| [test_session_materialization.py](test_session_materialization.py#L45) | `SessionMaterializationTests.test_cached_role_with_empty_graph_is_repaired` | `None` | `None` | Recover the inconsistent in-memory state left by the original failure. |
+| [test_session_materialization.py](test_session_materialization.py#L53) | `SessionMaterializationTests.test_failed_materialization_is_dirty_and_retry_rebuilds` | `None` | `None` | A graph construction error cannot mark a cached role ready for execution. |
+| [test_session_materialization.py](test_session_materialization.py#L65) | `SessionMaterializationTests.test_explicit_connector_overrides_default_for_workers_too` | `None` | `None` | Every node in the prepared graph uses the same selected connector. |
+| [test_session_materialization.py](test_session_materialization.py#L80) | `SessionMaterializationTests.test_http_first_selected_coordinator_run_records_a_real_dispatch` | `None` | `None` | Submit the screenshot's flow through HTTP and require model and trace evidence. |
 | [test_session_memory_concurrency.py](test_session_memory_concurrency.py#L14) | `SessionMemoryConcurrencyTests.test_concurrent_snapshots_get_distinct_generations` | `None` | `None` | Implement `SessionMemoryConcurrencyTests.test_concurrent_snapshots_get_distinct_generations`. |
 | [test_settings_service.py](test_settings_service.py#L17) | `SettingsServiceTests.test_connector_secret_never_appears_in_public_catalog` | `None` | `None` | Connector metadata is readable while its API key stays separate. |
 | [test_settings_service.py](test_settings_service.py#L33) | `SettingsServiceTests.test_session_profile_is_session_owned_and_can_restore_inheritance` | `None` | `None` | A full Session override survives global changes until explicitly cleared. |
@@ -817,13 +879,20 @@ were replaced by normalized call/detail, sequence pagination and isolated batch 
 | [test_module_context_registration.py](test_module_context_registration.py#L90) | `PlanContextProviderTests` | `None` | `unittest.TestCase` | Provide `PlanContextProviderTests` behavior. |
 | [test_module_context_registration.py](test_module_context_registration.py#L161) | `ContextProviderRegistryTests` | `None` | `unittest.TestCase` | Provide `ContextProviderRegistryTests` behavior. |
 | [test_native_vision_payload.py](test_native_vision_payload.py#L38) | `NativeVisionPayloadTests` | `None` | `unittest.TestCase` | Provider wire conversion happens from durable references, not history. |
-| [test_note_scopes.py](test_note_scopes.py#L9) | `NoteScopeTests` | `None` | `unittest.TestCase` | Provide `NoteScopeTests` behavior. |
+| [test_note_scopes.py](test_note_scopes.py#L12) | `NoteScopeTests` | `None` | `unittest.TestCase` | Agent/Session/Project/Global storage boundaries and index policy. |
 | [test_notes_concurrency.py](test_notes_concurrency.py#L13) | `NoteConcurrencyTests` | `None` | `unittest.TestCase` | Provide `NoteConcurrencyTests` behavior. |
 | [test_paged_context_storage.py](test_paged_context_storage.py#L13) | `_NoopCompactor` | `None` | `object` | Minimal compactor placeholder because this test does not compact. |
 | [test_paged_context_storage.py](test_paged_context_storage.py#L17) | `PagedContextStorageTests` | `None` | `unittest.TestCase` | Verify the durable reader returns bounded newest-first windows. |
 | [test_persistence_symmetry.py](test_persistence_symmetry.py#L120) | `DocumentSchemaTests` | `None` | `unittest.TestCase` | Provide `DocumentSchemaTests` behavior. |
 | [test_persistence_symmetry.py](test_persistence_symmetry.py#L142) | `StoreRoundTripTests` | `None` | `unittest.TestCase` | Provide `StoreRoundTripTests` behavior. |
 | [test_plugin_manager.py](test_plugin_manager.py#L18) | `PluginManagerTests` | `None` | `unittest.TestCase` | Assert discovery never executes code and loaded packages stay bounded. |
+| [test_project_isolation.py](test_project_isolation.py#L55) | `SessionMemoryProjectIsolationTests` | `None` | `unittest.TestCase` | Old grants and bare Session IDs never cross a project boundary. |
+| [test_project_isolation.py](test_project_isolation.py#L127) | `ArtifactPathConfinementTests` | `None` | `unittest.TestCase` | Artifact copies resolve only files under the source Session-owned roots. |
+| [test_project_notes.py](test_project_notes.py#L60) | `ProjectNoteScopeTests` | `None` | `unittest.TestCase` | Project notes are shared inside one project only and never cross it. |
+| [test_project_notes.py](test_project_notes.py#L145) | `GlobalNoteAuthorizationTests` | `None` | `unittest.TestCase` | Global notes stay closed until the owning Project grants read or write. |
+| [test_project_notes.py](test_project_notes.py#L235) | `ProjectNoteIndexPolicyTests` | `None` | `unittest.TestCase` | Four-layer index policy resolution and its HTTP projection. |
+| [test_projects_persistence.py](test_projects_persistence.py#L42) | `ProjectCatalogTests` | `None` | `unittest.TestCase` | Backend project metadata, single ownership and navigation pins. |
+| [test_projects_persistence.py](test_projects_persistence.py#L235) | `ProjectApiTests` | `None` | `unittest.TestCase` | HTTP projection of projects, ownership and navigation pins. |
 | [test_run_graph_projection.py](test_run_graph_projection.py#L20) | `RunGraphProjectionTests` | `None` | `unittest.TestCase` | Provide `RunGraphProjectionTests` behavior. |
 | [test_run_graph_projection.py](test_run_graph_projection.py#L128) | `RunGraphCheckpointReplayTests` | `None` | `unittest.TestCase` | Bounded replay must resume from the checkpoint cursor exactly. |
 | [test_run_stop_routes.py](test_run_stop_routes.py#L17) | `_BlockingSwarm` | `None` | `object` | Swarm facade holding one attempt open while recording legacy shutdown calls. |
@@ -847,6 +916,7 @@ were replaced by normalized call/detail, sequence pagination and isolated batch 
 | [test_session_console.py](test_session_console.py#L935) | `_LedgerCore` | `session: _LedgerSession` | `object` | Minimal composition root exposing one durable Session lookup. |
 | [test_session_console.py](test_session_console.py#L942) | `CallLedgerProjectionTests` | `None` | `unittest.TestCase` | Normalized lists are light; request/output/tool bodies load on selection. |
 | [test_session_console.py](test_session_console.py#L1011) | `FrontendContextLoadTests` | `None` | `unittest.TestCase` | Static guards for the payload and lazy-tab frontend regressions. |
+| [test_session_materialization.py](test_session_materialization.py#L18) | `SessionMaterializationTests` | `None` | `unittest.TestCase` | Exercise real factories/graphs with temporary credentials and fake model I/O. |
 | [test_session_memory_concurrency.py](test_session_memory_concurrency.py#L13) | `SessionMemoryConcurrencyTests` | `None` | `unittest.TestCase` | Provide `SessionMemoryConcurrencyTests` behavior. |
 | [test_settings_service.py](test_settings_service.py#L14) | `SettingsServiceTests` | `None` | `unittest.TestCase` | Verify the new settings path has one durable authority per concern. |
 | [test_subagent_prompt.py](test_subagent_prompt.py#L14) | `_Worker` | `system_prompt: str` | `object` | Provide `_Worker` behavior. |

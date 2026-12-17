@@ -43,7 +43,7 @@ The boundary is implemented by:
 - `controllers/run-controller.js`: Session-aware Run commands and Compact stream ownership
 - `controllers/inspector-controller.js`: Inspector tab registration, activation, persistence, and loader dispatch
 - `controllers/agent-state-controller.js`: Canonical Agent state mapping and acknowledgement persistence
-- `components/notes-view.js`: Session-scoped local Notes panel mounted in the right Inspector
+- `components/notes-view.js`: Agent/Session/Project/Global note browser mounted in the right Inspector; `components/note-index-settings.js` owns the four-layer index policy controls
 
 `app.js` remains the composition root during migration. It may coordinate
 feature state and pass callbacks to components, but active presentation modules

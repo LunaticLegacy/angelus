@@ -76,3 +76,21 @@ Defaults agent/session true, global false; pins are independent and Agent-local.
 Validation PASS: no cycles, each state has one owner, unknown Agent rejected.
 Plan: store/policy -> tools/context/API -> frontend -> isolation and browser tests.
 Scope: note_module, notes API, notes UI/app/settings, tests/docs/nearest indexes.
+
+## Projects / Pinned设计验证（PP-01，2026-12-17）
+PASS（设计阶段）：已核对现有 catalog/session/notes/memory/attachment/context-exchange/API/前端源码；
+无新循环依赖，状态单一所有者，权限与归属在后端校验；前端架构检查与 Python编译通过。
+未决产品决策（已有会话初始归属、跨项目移动、Global授权粒度）已列出选项与影响。
+详见 projects-pinned-schema-design.md §7–§8。
+
+## Projects / Pinned隔离实施验证（PP-03，2026-12-17）
+PASS：SessionMemory六个工具在既有 run-profile grant之外统一调用 `ProjectAccess.assert_same_project`；跨项目目标被拒绝，隐式搜索过滤其他项目，同项目仍保留 grant限制，未归属会话只匹配自身。
+附件复制把 `relative_path`限定在源项目目录/会话状态根内，拒绝穿越、绝对路径与符号链接并校验 SHA-256 digest；`view_image`继续限制于当前项目目录。上下文交换与附件 API只接受显式会话 ID。
+定向回归41项通过（含新增 tests/test_project_isolation.py7项）。
+
+## Projects / Pinned四层笔记实施验证（PP-04，2026-12-17）
+PASS：Project笔记仅在会话所属项目内共享并可被同项目 Agent工具/索引读取；跨项目读取被拒绝；未归属 legacy会话不可用。
+Global笔记默认拒绝，需项目 global_notes_read/write显式授权；撤销读后索引与固定正文都不再注入。
+四层 NoteIndexPolicy继承（Global默认→Project覆盖→Agent覆盖）与 /api/projects/{id}/note-index、/api/sessions/{id}/note-index投影通过。
+全量回归436 passed, 10 skipped（含新增 tests/test_project_notes.py 11项与更新 tests/test_note_scopes.py 6项）；
+前端语法检查、scripts/check-frontend-architecture.mjs通过；SQL绑定检查新增笔记代码无新违例（既有 trace历史问题不变）。

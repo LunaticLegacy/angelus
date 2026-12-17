@@ -5,6 +5,7 @@ or terminal presentation logic.
 
 | File | Responsibility |
 |---|---|
+| `project_service.py` | Project lifecycle, session ownership assignment/move, Global-note grants, navigation pins and the shared `ProjectAccess` resolver. |
 | `session_service.py` | Create/list/delete Session + Workspace pairs and materialize coordinator from saved configuration. |
 | `execution_service.py` | Start/inspect/stop/replay a Session-owned execution attempt and checkpoint a safe live graph view after every persisted Agent round. |
 | `settings_service.py` | Validate connector/profile relationships and perform settings use cases. |
@@ -33,6 +34,8 @@ changes coordinator identity and therefore applies on the next materialization.
 
 | Source | Class | Semantics |
 |---|---|---|
+| `project_service.py` | `ProjectService` | Project lifecycle, idle session moves, navigation pins and Global-note grants. |
+| `project_service.py` | `ProjectAccess` | Single resolver for session project ownership and Global-note authorization. |
 | `session_service.py` | `SessionService` | Session/workspace lifecycle and coordinator materialization. |
 | `execution_service.py` | `ExecutionService` | Session execution lifecycle facade. |
 | `settings_service.py` | `SettingsService` | Cross-store settings transaction boundary. |
@@ -74,6 +77,12 @@ host execution without putting Session/AgentSwarm ownership into the storage por
 Trace v1: execution_service binds typed Agent/compaction facts to one attempt's TraceStore.
 It flushes byte buffers before dispatch outcomes and propagates TracePersistenceError through required hooks.
 
+首次运行准备契约：ensure_coordinator 将本次显式 connector_id 贯穿 materialize/rebuild_swarm，静态 worker 使用同一选择且不修改会话默认值。角色与图就绪后才清除 runtime_agents_dirty；匹配指纹但 coordinator 缺失/错绑时先修复图。构建失败不会将半成品标为可复用。
+
+##项目组与导航置顶（PP-02）
+
+`ProjectService`协调项目创建/重命名/归档/删除、会话唯一归属与空闲移动、导航置顶/排序和 Global笔记授权；`ProjectAccess`是唯一项目资源访问判定（`project_of`/`assert_same_project`/`require_project`/`can_read_global`/`can_write_global`）。目录文件 `workspaces.json`（schema_version2）由 `WorkspaceCatalog`单次原子提交；运行中会话移动返回冲突，移动前清理项目作用域正文固定引用；旧会话保持未归属，不自动迁移。
+
 <!-- BEGIN GENERATED SYMBOL MAP -->
 
 ## Function Map
@@ -108,24 +117,47 @@ It flushes byte buffers before dispatch outcomes and propagates TracePersistence
 | [execution_service.py](execution_service.py#L446) | `ExecutionService.control` | `session_id: str, agent_id: str, action: str, message: str, reason: str` | `AgentControlReceipt` | Route one typed browser command to all or one active Agent. |
 | [execution_service.py](execution_service.py#L505) | `ExecutionService.events` | `session_id: str` | `Iterator[dict[str, Any]]` | Yield durable events from the most recent in-process attempt. |
 | [execution_service.py](execution_service.py#L519) | `ExecutionService._require_session` | `session_id: str` | `None` | Raise ``UnknownSession`` before an operation reaches Session state. |
+| [project_service.py](project_service.py#L49) | `ProjectAccess.project_of` | `session_id: str` | `str \| None` | Return the Session's unique project id, or ``None`` when unassigned. |
+| [project_service.py](project_service.py#L53) | `ProjectAccess.assert_same_project` | `caller_session_id: str, target_session_id: str` | `str \| None` | Require both Sessions to share one real project. |
+| [project_service.py](project_service.py#L68) | `ProjectAccess.require_project` | `session_id: str` | `Project` | Resolve the owning Project or reject an unassigned Session. |
+| [project_service.py](project_service.py#L78) | `ProjectAccess.notes_root` | `session_id: str` | `Path \| None` | Resolve the Project notes directory owned through this Session. |
+| [project_service.py](project_service.py#L101) | `ProjectAccess.can_read_global` | `session_id: str` | `bool` | Return whether Agents in this Session's project may read Global notes. |
+| [project_service.py](project_service.py#L108) | `ProjectAccess.can_write_global` | `session_id: str` | `bool` | Return whether Agents in this Session's project may write Global notes. |
+| [project_service.py](project_service.py#L124) | `ProjectService.project_notes_root` | `project_id: str` | `Path` | Return the validated Angelus-owned notes directory for one Project. |
+| [project_service.py](project_service.py#L139) | `ProjectService.list_projects` | `include_archived: bool` | `tuple[Project, ...]` | List project records including archived ones by default. |
+| [project_service.py](project_service.py#L143) | `ProjectService.get_project` | `project_id: str` | `Project` | Return one project or raise ``KeyError`` when unknown. |
+| [project_service.py](project_service.py#L147) | `ProjectService.create_project` | `name: str, project_id: str \| None` | `Project` | Create one durable project, generating an identity when omitted. |
+| [project_service.py](project_service.py#L151) | `ProjectService.rename_project` | `project_id: str, name: str` | `Project` | Rename one existing project. |
+| [project_service.py](project_service.py#L155) | `ProjectService.archive_project` | `project_id: str` | `Project` | Archive one project so it accepts no new Sessions. |
+| [project_service.py](project_service.py#L159) | `ProjectService.unarchive_project` | `project_id: str` | `Project` | Restore one archived project to active use. |
+| [project_service.py](project_service.py#L163) | `ProjectService.set_global_notes_access` | `project_id: str, read: bool \| None, write: bool \| None` | `Project` | Explicitly grant or revoke Agent Global-note read/write access. |
+| [project_service.py](project_service.py#L167) | `ProjectService.delete_project` | `project_id: str, confirmation: str \| None` | `Project` | Delete an empty project after confirmation and clean its state dir. |
+| [project_service.py](project_service.py#L175) | `ProjectService.assign_session` | `session_id: str, project_id: str` | `Workspace` | Move or assign one idle Session to an active project atomically. |
+| [project_service.py](project_service.py#L196) | `ProjectService._ensure_session_idle` | `session_id: str` | `None` | Reject cross-project moves while the Session has an active execution. |
+| [project_service.py](project_service.py#L208) | `ProjectService._clear_project_note_pins` | `workspace: Workspace` | `None` | Remove project-scope note body pins before leaving the old project. |
+| [project_service.py](project_service.py#L216) | `ProjectService._remove_project_directory` | `project_id: str` | `None` | Best-effort removal of one project's Angelus-owned state directory. |
+| [project_service.py](project_service.py#L228) | `ProjectService.project_for_session` | `session_id: str` | `Project` | Return the Session's owning project or reject an unassigned Session. |
+| [project_service.py](project_service.py#L232) | `ProjectService.list_pins` | `None` | `tuple[NavigationPin, ...]` | Return navigation pins in persisted order. |
+| [project_service.py](project_service.py#L236) | `ProjectService.set_pin` | `target_type: str, target_id: str, pinned: bool` | `tuple[NavigationPin, ...]` | Pin or unpin one existing project/session idempotently. |
+| [project_service.py](project_service.py#L240) | `ProjectService.reorder_pins` | `items: tuple[tuple[str, str], ...]` | `tuple[NavigationPin, ...]` | Persist a permutation-based ordering of all current pins. |
 | [session_service.py](session_service.py#L32) | `_tap_compaction_stream` | `linear: 'ContextHandlerLinear', on_delta: Callable[[str], None]` | `Iterator[None]` | Forward the compaction model output to ``on_delta`` while it streams. |
 | [session_service.py](session_service.py#L96) | `SessionService.delete_async` | `session_id: str, confirmation: str` | `'SessionDeleteOperation'` | Implement `SessionService.delete_async`. |
 | [session_service.py](session_service.py#L107) | `SessionService.delete_operation` | `operation_id: str` | `'SessionDeleteOperation'` | Implement `SessionService.delete_operation`. |
 | [session_service.py](session_service.py#L114) | `SessionService.is_deleting` | `session_id: str` | `bool` | Implement `SessionService.is_deleting`. |
 | [session_service.py](session_service.py#L122) | `SessionService._run_delete` | `operation_id: str, confirmation: str` | `None` | Implement `SessionService._run_delete`. |
 | [session_service.py](session_service.py#L138) | `SessionService._context_providers` | `session_id: str, session: 'Session', workspace: Workspace, policy: ToolPolicy, role: str, agent_name: str` | `tuple[ContextProvider, ...]` | Materialize every module and plugin source for one Agent. |
-| [session_service.py](session_service.py#L169) | `SessionService.create` | `session_id: str, name: str, project_path: Path \| None` | `Workspace` | Register an empty Session and its durable workspace metadata. |
-| [session_service.py](session_service.py#L204) | `SessionService.list` | `None` | `tuple[Workspace, ...]` | List durable workspace records, including sessions configured later. |
-| [session_service.py](session_service.py#L212) | `SessionService.touch_activity` | `session_id: str` | `None` | Implement `SessionService.touch_activity`. |
-| [session_service.py](session_service.py#L217) | `SessionService.ensure_coordinator` | `session_id: str, connector_id: str \| None` | `None` | Build or retain the Session's required coordinator from saved profile. |
-| [session_service.py](session_service.py#L308) | `SessionService.compact` | `session_id: str, agent_name: str, on_event: Callable[[str, str, dict], None] \| None, on_delta: Callable[[str], None] \| None` | `Agent` | Compact one existing Session Agent through its configured fetcher. |
-| [session_service.py](session_service.py#L378) | `SessionService.rebuild_swarm` | `session_id: str` | `None` | Materialize the safe console blueprint into the Session's one swarm. |
-| [session_service.py](session_service.py#L416) | `SessionService.create_runtime_worker` | `session_id: str, name: str, system_prompt: str, connector_id: str \| None` | `Agent` | Build one worker using the effective Session profile and ToolRegistry. |
-| [session_service.py](session_service.py#L475) | `SessionService.preview_agent` | `session_id: str, name: str, connector_id: str \| None, context_handler_name: str \| None` | `Agent` | Build one detached Agent for a no-I/O request preview. |
-| [session_service.py](session_service.py#L556) | `SessionService._resolved_api_url` | `profile: dict[str, object], connector_id: str` | `str` | Resolve a profile endpoint, falling back to connector metadata. |
-| [session_service.py](session_service.py#L564) | `SessionService._agent_budget` | `profile: dict[str, object], name: str` | `tuple[int, int, int]` | Resolve one Agent's optional execution overrides from the profile. |
-| [session_service.py](session_service.py#L576) | `SessionService._resolve_connector_id` | `session_id: str, connector_id: str \| None, profile: dict[str, object]` | `str` | Resolve a per-run connector, then optional Session default. |
-| [session_service.py](session_service.py#L589) | `SessionService.delete` | `session_id: str, confirmation: str, wait_timeout: float` | `Workspace` | Force-stop, durably remove, and unregister one confirmed Session. |
+| [session_service.py](session_service.py#L169) | `SessionService.create` | `session_id: str, name: str, project_path: Path \| None, project_id: str \| None` | `Workspace` | Register an empty Session and its durable workspace metadata. |
+| [session_service.py](session_service.py#L205) | `SessionService.list` | `None` | `tuple[Workspace, ...]` | List durable workspace records, including sessions configured later. |
+| [session_service.py](session_service.py#L213) | `SessionService.touch_activity` | `session_id: str` | `None` | Implement `SessionService.touch_activity`. |
+| [session_service.py](session_service.py#L218) | `SessionService.ensure_coordinator` | `session_id: str, connector_id: str \| None` | `None` | Build or retain the Session's required coordinator from saved profile. |
+| [session_service.py](session_service.py#L319) | `SessionService.compact` | `session_id: str, agent_name: str, on_event: Callable[[str, str, dict], None] \| None, on_delta: Callable[[str], None] \| None` | `Agent` | Compact one existing Session Agent through its configured fetcher. |
+| [session_service.py](session_service.py#L389) | `SessionService.rebuild_swarm` | `session_id: str, connector_id: str \| None` | `None` | Materialize the safe console blueprint into the Session's one swarm. |
+| [session_service.py](session_service.py#L433) | `SessionService.create_runtime_worker` | `session_id: str, name: str, system_prompt: str, connector_id: str \| None` | `Agent` | Build one worker using the effective Session profile and ToolRegistry. |
+| [session_service.py](session_service.py#L492) | `SessionService.preview_agent` | `session_id: str, name: str, connector_id: str \| None, context_handler_name: str \| None` | `Agent` | Build one detached Agent for a no-I/O request preview. |
+| [session_service.py](session_service.py#L573) | `SessionService._resolved_api_url` | `profile: dict[str, object], connector_id: str` | `str` | Resolve a profile endpoint, falling back to connector metadata. |
+| [session_service.py](session_service.py#L581) | `SessionService._agent_budget` | `profile: dict[str, object], name: str` | `tuple[int, int, int]` | Resolve one Agent's optional execution overrides from the profile. |
+| [session_service.py](session_service.py#L593) | `SessionService._resolve_connector_id` | `session_id: str, connector_id: str \| None, profile: dict[str, object]` | `str` | Resolve a per-run connector, then optional Session default. |
+| [session_service.py](session_service.py#L606) | `SessionService.delete` | `session_id: str, confirmation: str, wait_timeout: float` | `Workspace` | Force-stop, durably remove, and unregister one confirmed Session. |
 | [settings_service.py](settings_service.py#L34) | `SettingsService._connector_key` | `provider: str, api_url: str, api_key: str, connector_id: str \| None, models_url: str` | `str` | Resolve a draft key without sending stored credentials to edited origins. |
 | [settings_service.py](settings_service.py#L56) | `SettingsService.discover_models` | `provider: str, api_url: str, api_key: str, connector_id: str \| None, models_url: str` | `Any` | Discover models for a draft without persisting it or exposing secrets. |
 | [settings_service.py](settings_service.py#L64) | `SettingsService.test_connector` | `provider: str, model: str, api_url: str, api_key: str, connector_id: str \| None` | `dict[str, bool]` | Probe one selected model with a small, explicit inference request. |
@@ -148,21 +180,21 @@ It flushes byte buffers before dispatch outcomes and propagates TracePersistence
 | [swarm_graph_service.py](swarm_graph_service.py#L186) | `SwarmGraphService.topology` | `session_id: str` | `dict[str, object]` | Return the editable static topology derived from :meth:`snapshot`. |
 | [swarm_graph_service.py](swarm_graph_service.py#L210) | `SwarmGraphService._workflow_document` | `blueprint: ConsoleBlueprint` | `dict[str, object]` | Project only durable configuration and hash its canonical content. |
 | [swarm_graph_service.py](swarm_graph_service.py#L228) | `SwarmGraphService.replace_workflow` | `session_id: str, expected_revision: str, nodes: list[dict], edges: list[dict], mappers: dict[str, str], routers: dict[str, list[str]]` | `dict[str, object]` | Commit a validated workflow atomically against execution start and other editors. |
-| [swarm_graph_service.py](swarm_graph_service.py#L264) | `SwarmGraphService.materialize` | `session_id: str` | `None` | Rebuild the live swarm from the durable blueprint. |
-| [swarm_graph_service.py](swarm_graph_service.py#L282) | `SwarmGraphService.control_nodes` | `session_id: str` | `list[dict[str, object]]` | Return agent nodes used to pre-register control views. |
-| [swarm_graph_service.py](swarm_graph_service.py#L330) | `SwarmGraphService.add_agent` | `session_id: str, name: str, system_prompt: str, created_by: Any` | `SwarmGraphResult` | Add one worker to the durable and live graph through one path. |
-| [swarm_graph_service.py](swarm_graph_service.py#L379) | `SwarmGraphService.remove_agent` | `session_id: str, name: str` | `SwarmGraphResult` | Remove one worker from the durable and live graph through one path. |
-| [swarm_graph_service.py](swarm_graph_service.py#L427) | `SwarmGraphService.dispatch_agent` | `session_id: str, name: str, system_prompt: str, dispatch: Callable[[object], object], created_by: str \| None` | `SwarmGraphResult` | Create one Worker and dispatch its first task through one path. |
-| [swarm_graph_service.py](swarm_graph_service.py#L505) | `SwarmGraphService.add_connection` | `session_id: str, source: str, target: str` | `SwarmGraphResult` | Add one acyclic dependency edge through one path. |
-| [swarm_graph_service.py](swarm_graph_service.py#L528) | `SwarmGraphService.remove_connection` | `session_id: str, source: str, target: str` | `SwarmGraphResult` | Remove one dependency edge through one path. |
-| [swarm_graph_service.py](swarm_graph_service.py#L551) | `SwarmGraphService.set_mapper` | `session_id: str, agent: str, mode: str` | `SwarmGraphResult` | Set one declarative mapper through one path. |
-| [swarm_graph_service.py](swarm_graph_service.py#L574) | `SwarmGraphService.set_router` | `session_id: str, agent: str, targets: list[str]` | `SwarmGraphResult` | Set one fixed router target list through one path. |
-| [swarm_graph_service.py](swarm_graph_service.py#L597) | `SwarmGraphService._mutate` | `session_id: str, mutate: Callable[[ConsoleState], None], apply_live: Callable[[object], str], status: str` | `SwarmGraphResult` | Apply one persisted topology mutation and mirror it to a live swarm. |
-| [swarm_graph_service.py](swarm_graph_service.py#L637) | `SwarmGraphService._decorate` | `graph: dict[str, object], blueprint: object, live: bool` | `None` | Attach roles, mappers, routers, revision and the data source. |
-| [swarm_graph_service.py](swarm_graph_service.py#L714) | `SwarmGraphService._session` | `session_id: str` | `'Session'` | Resolve one Session without hiding an unknown identity. |
-| [swarm_graph_service.py](swarm_graph_service.py#L729) | `SwarmGraphService._is_live` | `session: 'Session'` | `bool` | Return whether the Session has an active execution attempt. |
-| [swarm_graph_service.py](swarm_graph_service.py#L742) | `SwarmGraphService._require_console` | `session: 'Session'` | `ConsoleState` | Require the durable console state used by every topology mutation. |
-| [swarm_graph_service.py](swarm_graph_service.py#L759) | `SwarmGraphService._require_live_swarm` | `session: 'Session'` | `object` | Require a materialized live swarm for an active mutation. |
+| [swarm_graph_service.py](swarm_graph_service.py#L264) | `SwarmGraphService.materialize` | `session_id: str, connector_id: str \| None` | `None` | Rebuild the live swarm from the durable blueprint. |
+| [swarm_graph_service.py](swarm_graph_service.py#L287) | `SwarmGraphService.control_nodes` | `session_id: str` | `list[dict[str, object]]` | Return agent nodes used to pre-register control views. |
+| [swarm_graph_service.py](swarm_graph_service.py#L335) | `SwarmGraphService.add_agent` | `session_id: str, name: str, system_prompt: str, created_by: Any` | `SwarmGraphResult` | Add one worker to the durable and live graph through one path. |
+| [swarm_graph_service.py](swarm_graph_service.py#L384) | `SwarmGraphService.remove_agent` | `session_id: str, name: str` | `SwarmGraphResult` | Remove one worker from the durable and live graph through one path. |
+| [swarm_graph_service.py](swarm_graph_service.py#L432) | `SwarmGraphService.dispatch_agent` | `session_id: str, name: str, system_prompt: str, dispatch: Callable[[object], object], created_by: str \| None` | `SwarmGraphResult` | Create one Worker and dispatch its first task through one path. |
+| [swarm_graph_service.py](swarm_graph_service.py#L510) | `SwarmGraphService.add_connection` | `session_id: str, source: str, target: str` | `SwarmGraphResult` | Add one acyclic dependency edge through one path. |
+| [swarm_graph_service.py](swarm_graph_service.py#L533) | `SwarmGraphService.remove_connection` | `session_id: str, source: str, target: str` | `SwarmGraphResult` | Remove one dependency edge through one path. |
+| [swarm_graph_service.py](swarm_graph_service.py#L556) | `SwarmGraphService.set_mapper` | `session_id: str, agent: str, mode: str` | `SwarmGraphResult` | Set one declarative mapper through one path. |
+| [swarm_graph_service.py](swarm_graph_service.py#L579) | `SwarmGraphService.set_router` | `session_id: str, agent: str, targets: list[str]` | `SwarmGraphResult` | Set one fixed router target list through one path. |
+| [swarm_graph_service.py](swarm_graph_service.py#L602) | `SwarmGraphService._mutate` | `session_id: str, mutate: Callable[[ConsoleState], None], apply_live: Callable[[object], str], status: str` | `SwarmGraphResult` | Apply one persisted topology mutation and mirror it to a live swarm. |
+| [swarm_graph_service.py](swarm_graph_service.py#L642) | `SwarmGraphService._decorate` | `graph: dict[str, object], blueprint: object, live: bool` | `None` | Attach roles, mappers, routers, revision and the data source. |
+| [swarm_graph_service.py](swarm_graph_service.py#L719) | `SwarmGraphService._session` | `session_id: str` | `'Session'` | Resolve one Session without hiding an unknown identity. |
+| [swarm_graph_service.py](swarm_graph_service.py#L734) | `SwarmGraphService._is_live` | `session: 'Session'` | `bool` | Return whether the Session has an active execution attempt. |
+| [swarm_graph_service.py](swarm_graph_service.py#L747) | `SwarmGraphService._require_console` | `session: 'Session'` | `ConsoleState` | Require the durable console state used by every topology mutation. |
+| [swarm_graph_service.py](swarm_graph_service.py#L764) | `SwarmGraphService._require_live_swarm` | `session: 'Session'` | `object` | Require a materialized live swarm for an active mutation. |
 | [task_history_service.py](task_history_service.py#L4) | `persist_task_history` | `session: Any` | `Any` | Implement `persist_task_history`. |
 | [task_history_service.py](task_history_service.py#L9) | `restore_task_history` | `session: Any, swarm: Any` | `Any` | Implement `restore_task_history`. |
 | [task_history_service.py](task_history_service.py#L14) | `session_has_agent` | `core: Any, session_id: Any, agent_id: Any` | `Any` | Return whether the identity belongs to the Session's current roster. |
@@ -185,6 +217,8 @@ It flushes byte buffers before dispatch outcomes and propagates TracePersistence
 | [execution_service.py](execution_service.py#L22) | `UnknownSession` | `None` | `LookupError` | Raised when a lifecycle request does not name a registered session. |
 | [execution_service.py](execution_service.py#L27) | `_JournalBinding` | `attempt: ExecutionAttempt[object] \| None` | `object` | Attempt-scoped target used by a swarm hook before worker scheduling. |
 | [execution_service.py](execution_service.py#L117) | `ExecutionService` | `core: 'AngelusCore'` | `object` | Perform Session execution lifecycle use cases without transport code. |
+| [project_service.py](project_service.py#L36) | `ProjectAccess` | `workspaces: Any, state_root: Path \| None` | `object` | Single server-side resolver for Session ownership, notes and Global grants. |
+| [project_service.py](project_service.py#L116) | `ProjectService` | `core: 'AngelusCore', access: ProjectAccess \| None` | `object` | Coordinate project lifecycle, session ownership and navigation pins. |
 | [session_service.py](session_service.py#L73) | `SessionDeleteOperation` | `operation_id: str, session_id: str, state: str, error: str \| None` | `object` | Provide `SessionDeleteOperation` behavior. |
 | [session_service.py](session_service.py#L80) | `SessionService` | `core: 'AngelusCore'` | `object` | Create Sessions and materialize their required coordinator when runnable. |
 | [settings_service.py](settings_service.py#L16) | `SettingsService` | `core: 'AngelusCore'` | `object` | Apply settings transactions without letting HTTP handlers own policy. |

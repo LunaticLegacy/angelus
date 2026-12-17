@@ -87,4 +87,4 @@
 
 - [Agent 工作流与任务委派教程](agent-workflow-and-task-guide.md)：执行范围、Mapper/Router、委派、历史、停止和恢复。
 
-- [笔记作用域与索引配置](note-scopes.md)：Agent/Session/Global 存储、可见性、实时索引配置及 pin 规则。
+- [笔记作用域与索引配置](note-scopes.md)：Agent/Session/Project/Global四层存储、项目组隔离、Global显式授权、实时索引配置及 pin规则。

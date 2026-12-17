@@ -139,3 +139,21 @@ Defaults agent/session true, global false; pins are independent and Agent-local.
 Validation PASS: no cycles, each state has one owner, unknown Agent rejected.
 Plan: store/policy -> tools/context/API -> frontend -> isolation and browser tests.
 Scope: note_module, notes API, notes UI/app/settings, tests/docs/nearest indexes.
+
+## Projects / Pinned契约（PP-01，2026-12-17）
+GET/POST/PATCH/DELETE /api/projects、归档/取消归档、global-notes-access、note-index；
+GET/POST /api/sessions增加 project_id，PATCH /api/sessions/{id}/project空闲移动；
+GET/POST /api/navigation/pins与 PUT /api/navigation/pins/order；
+笔记 scope=project与四层 NoteIndexPolicy投影。完整字段与错误码见 projects-pinned-schema-design.md §4。
+
+## Projects / Pinned隔离契约（PP-03，2026-12-17）
+`ProjectAccess.assert_same_project(caller, target)`：同一会话自身允许；不同会话必须同属一个非空 `project_id`，否则拒绝且不返回数据。
+SessionMemory六个工具：每次调用同时要求 profile grant与 `assert_same_project`；隐式搜索按同项目过滤 grant列表。
+附件复制：`relative_path`不得为绝对路径或含 `..`，解析后须落在源项目目录或会话状态根内；`sha256`必须为64位十六进制。
+
+## 四层笔记契约（PP-04，2026-12-17）
+GET/PATCH /api/projects/{project_id}/note-index读写项目层覆盖（null继承全局默认）；
+GET /api/sessions/{id}/note-index增加 project_id与 project_overrides，保留 defaults/overrides/effective；
+PATCH /api/sessions/{id}/note-index新增 project_default=true。笔记 scope=project未归属会话422。
+Agent note工具新增 project scope：Global读写按项目授权判定（读含 list/search/read/pin，写含 create/update/delete），
+unpin仅为本地引用清理；工具不接受 project_id参数。NoteStore(project_root=...)由会话归属解析后传入。

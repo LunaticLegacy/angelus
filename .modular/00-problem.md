@@ -37,3 +37,8 @@ Defaults agent/session true, global false; pins are independent and Agent-local.
 Validation PASS: no cycles, each state has one owner, unknown Agent rejected.
 Plan: store/policy -> tools/context/API -> frontend -> isolation and browser tests.
 Scope: note_module, notes API, notes UI/app/settings, tests/docs/nearest indexes.
+
+## Projects / Pinned schema设计（PP-01，2026-12-17）
+项目组是会话归属与 Angelus数据访问边界；导航置顶独立于笔记正文固定。
+先落盘 schema/接口/事务/依赖契约并通过架构检查，再按依赖实施；不自动分配或搬动真实会话。
+完整契约：[projects-pinned-schema-design.md](projects-pinned-schema-design.md)。

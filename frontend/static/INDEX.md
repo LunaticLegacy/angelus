@@ -548,9 +548,10 @@ Trace reverse pagination now passes before seq. No provider SDK or SQLite access
 | [components/model-picker.js](components/model-picker.js#L49) | `refresh` | `None` | `unknown` | Perform the browser runtime operation: refresh. |
 | [components/model-picker.js](components/model-picker.js#L56) | `invalidate` | `None` | `unknown` | Perform the browser runtime operation: invalidate. |
 | [components/model-picker.js](components/model-picker.js#L57) | `load` | `None` | `Promise<unknown>` | Perform the browser runtime operation: load. |
-| [components/note-index-settings.js](components/note-index-settings.js#L3) | `initNoteIndexSettings` | `readSession: unknown, readAgent: unknown` | `unknown` | Perform the browser runtime operation: init note index settings. |
-| [components/note-index-settings.js](components/note-index-settings.js#L7) | `json` | `url: unknown, options: unknown` | `Promise<unknown>` | Perform the browser runtime operation: json. |
-| [components/note-index-settings.js](components/note-index-settings.js#L8) | `refresh` | `chosen: unknown` | `Promise<unknown>` | Perform the browser runtime operation: refresh. |
+| [components/note-index-settings.js](components/note-index-settings.js#L4) | `initNoteIndexSettings` | `readSession: unknown, readAgent: unknown` | `unknown` | Perform the browser runtime operation: init note index settings. |
+| [components/note-index-settings.js](components/note-index-settings.js#L9) | `json` | `url: unknown, options: unknown` | `Promise<unknown>` | Perform the browser runtime operation: json. |
+| [components/note-index-settings.js](components/note-index-settings.js#L10) | `policyUrl` | `id: unknown` | `unknown` | Perform the browser runtime operation: policy url. |
+| [components/note-index-settings.js](components/note-index-settings.js#L14) | `refresh` | `next: unknown` | `Promise<unknown>` | Perform the browser runtime operation: refresh. |
 | [components/notes-view.js](components/notes-view.js#L4) | `jsonRequest` | `url: unknown, options: unknown` | `Promise<unknown>` | Perform the browser runtime operation: json request. |
 | [components/notes-view.js](components/notes-view.js#L11) | `draft` | `scope: unknown` | `unknown` | Perform the browser runtime operation: draft. |
 | [components/notes-view.js](components/notes-view.js#L12) | `formatDate` | `value: unknown` | `unknown` | Perform the browser runtime operation: format date. |

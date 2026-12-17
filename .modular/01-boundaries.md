@@ -128,3 +128,15 @@ Defaults agent/session true, global false; pins are independent and Agent-local.
 Validation PASS: no cycles, each state has one owner, unknown Agent rejected.
 Plan: store/policy -> tools/context/API -> frontend -> isolation and browser tests.
 Scope: note_module, notes API, notes UI/app/settings, tests/docs/nearest indexes.
+
+## Projects / Pinned schema（PP-01，2026-12-17）
+workspace_module拥有 Project、NavigationPin与唯一会话归属（单一目录文件原子提交）；
+application_module拥有 ProjectService事务编排与 ProjectAccess统一项目边界判定；
+note_module拥有四层笔记与策略，项目存储位置由会话归属解析；API只校验并投影；前端不持久化。
+非目标：操作系统级文件沙箱（工作目录与项目组 ID分别建模）。详见 projects-pinned-schema-design.md。
+
+## Projects / Pinned四层笔记边界（PP-04，2026-12-17）
+note_module拥有 Agent/Session/Project/Global四层笔记与正文固定；Project存储位置
+（state_root/projects/<project_id>/notes.sqlite3与 notes-index.json）只由 ProjectAccess从会话归属解析，
+不接受前端或模型提供的 project_id。NoteIndexPolicy拥有 Global默认→Project覆盖→Agent覆盖的索引策略；
+Global读写授权由项目级布尔显式控制，HTTP用户管理保持用户权限。

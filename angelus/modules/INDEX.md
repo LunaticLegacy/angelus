@@ -56,34 +56,38 @@ by storing mutable runtime state in an API adapter.
 | [context_module/registry.py](context_module/registry.py#L88) | `ContextProviderRegistry.register` | `registration: ContextProviderRegistration` | `None` | Register one complete module contribution atomically. |
 | [context_module/registry.py](context_module/registry.py#L112) | `ContextProviderRegistry.materialize` | `request: ContextProviderRequest` | `tuple[ContextProvider, ...]` | Build every source authorized for the requested Agent. |
 | [context_module/registry.py](context_module/registry.py#L133) | `ContextProviderRegistry.registrations` | `None` | `tuple[ContextProviderRegistration, ...]` | Return every registration in stable registration order. |
-| [note_module/context_provider.py](note_module/context_provider.py#L35) | `NoteContextProvider.source_id` | `None` | `str` | Implement `NoteContextProvider.source_id`. |
-| [note_module/context_provider.py](note_module/context_provider.py#L38) | `NoteContextProvider.build_blocks` | `snapshot: ContextSnapshot` | `Sequence[ContextBlock]` | Implement `NoteContextProvider.build_blocks`. |
-| [note_module/context_provider.py](note_module/context_provider.py#L102) | `NoteContextFactory.build` | `request: ContextProviderRequest` | `Sequence[ContextProvider]` | Return the note source bound to this Agent's Session and Project. |
-| [note_module/context_provider.py](note_module/context_provider.py#L117) | `note_context_registration` | `state_root: Path` | `ContextProviderRegistration` | Return the note source registration for the process registry. |
-| [note_module/policy.py](note_module/policy.py#L16) | `NoteIndexPolicy._read` | `path: Any` | `Any` | Implement `NoteIndexPolicy._read`. |
-| [note_module/policy.py](note_module/policy.py#L22) | `NoteIndexPolicy.view` | `None` | `Any` | Implement `NoteIndexPolicy.view`. |
-| [note_module/policy.py](note_module/policy.py#L29) | `NoteIndexPolicy.update` | `values: Any, global_default: Any` | `Any` | Implement `NoteIndexPolicy.update`. |
+| [note_module/context_provider.py](note_module/context_provider.py#L57) | `NoteContextProvider.source_id` | `None` | `str` | Return the stable provider identity. |
+| [note_module/context_provider.py](note_module/context_provider.py#L61) | `NoteContextProvider._available` | `scope: str` | `bool` | Return whether this Agent may receive notes from one scope. |
+| [note_module/context_provider.py](note_module/context_provider.py#L69) | `NoteContextProvider.build_blocks` | `snapshot: ContextSnapshot` | `Sequence[ContextBlock]` | Build the note index and pinned-body context blocks. |
+| [note_module/context_provider.py](note_module/context_provider.py#L141) | `NoteContextFactory.build` | `request: ContextProviderRequest` | `Sequence[ContextProvider]` | Return the note source bound to this Agent's Session and Project. |
+| [note_module/context_provider.py](note_module/context_provider.py#L167) | `note_context_registration` | `state_root: Path, project_access: Any` | `ContextProviderRegistration` | Return the note source registration for the process registry. |
+| [note_module/policy.py](note_module/policy.py#L50) | `NoteIndexPolicy._read` | `path: Any` | `Any` | Return the stored values of one policy document, or empty. |
+| [note_module/policy.py](note_module/policy.py#L59) | `NoteIndexPolicy._layer` | `path: Any` | `Any` | Project one overlay document onto the known scope names. |
+| [note_module/policy.py](note_module/policy.py#L64) | `NoteIndexPolicy.view` | `None` | `Any` | Return defaults, Project overrides, Agent overrides and effective values. |
+| [note_module/policy.py](note_module/policy.py#L87) | `NoteIndexPolicy.update` | `values: Any, global_default: Any, project_default: Any` | `Any` | Persist one policy layer under its write lock. |
 | [note_module/store.py](note_module/store.py#L65) | `Note.as_dict` | `None` | `dict[str, Any]` | Implement `Note.as_dict`. |
-| [note_module/store.py](note_module/store.py#L83) | `NoteStore._path` | `scope: str` | `Path` | Implement `NoteStore._path`. |
-| [note_module/store.py](note_module/store.py#L92) | `NoteStore._initialize` | `path: Path` | `None` | Implement `NoteStore._initialize`. |
-| [note_module/store.py](note_module/store.py#L108) | `NoteStore._connection` | `path: Path` | `Any` | Implement `NoteStore._connection`. |
-| [note_module/store.py](note_module/store.py#L119) | `NoteStore._write_connection` | `path: Path` | `Any` | Hold one read-modify-write span behind SQLite's write lock. |
-| [note_module/store.py](note_module/store.py#L147) | `NoteStore._validate_text` | `value: object, field: str` | `str` | Implement `NoteStore._validate_text`. |
-| [note_module/store.py](note_module/store.py#L156) | `NoteStore._tags` | `tags: object` | `tuple[str, ...]` | Implement `NoteStore._tags`. |
-| [note_module/store.py](note_module/store.py#L164) | `NoteStore._row` | `row: tuple[Any, ...]` | `Note` | Implement `NoteStore._row`. |
-| [note_module/store.py](note_module/store.py#L167) | `NoteStore.create` | `scope: str, title: object, content: object, tags: object` | `Note` | Implement `NoteStore.create`. |
-| [note_module/store.py](note_module/store.py#L187) | `NoteStore.read` | `scope: str, note_id: str` | `Note` | Implement `NoteStore.read`. |
-| [note_module/store.py](note_module/store.py#L196) | `NoteStore.update` | `scope: str, note_id: str, title: object \| None, content: object \| None, tags: object \| None, status: str \| None, revision: int \| None` | `Note` | Replace selected fields of one note inside its write lock. |
-| [note_module/store.py](note_module/store.py#L243) | `NoteStore.delete` | `scope: str, note_id: str, revision: int \| None` | `Note` | Implement `NoteStore.delete`. |
-| [note_module/store.py](note_module/store.py#L247) | `NoteStore._agent_name` | `agent_name: object` | `str` | Implement `NoteStore._agent_name`. |
-| [note_module/store.py](note_module/store.py#L253) | `NoteStore.pinned` | `agent_name: str` | `list[tuple[str, str]]` | Return this Agent's durable ``(scope, note_id)`` pin references. |
-| [note_module/store.py](note_module/store.py#L260) | `NoteStore.pin` | `agent_name: str, scope: str, note_id: str` | `list[tuple[str, str]]` | Pin one active note for one Agent, idempotently. |
-| [note_module/store.py](note_module/store.py#L276) | `NoteStore.unpin` | `agent_name: str, scope: str, note_id: str` | `list[tuple[str, str]]` | Remove one Agent's pin, idempotently. |
-| [note_module/store.py](note_module/store.py#L289) | `NoteStore.list` | `scope: str, include_inactive: bool, limit: int` | `list[Note]` | Implement `NoteStore.list`. |
-| [note_module/store.py](note_module/store.py#L298) | `NoteStore.search` | `scope: str, query: str, limit: int` | `list[Note]` | Implement `NoteStore.search`. |
-| [note_module/tool_provider.py](note_module/tool_provider.py#L21) | `NoteToolProvider._store` | `session: object, agent: str` | `NoteStore` | Implement `NoteToolProvider._store`. |
-| [note_module/tool_provider.py](note_module/tool_provider.py#L26) | `NoteToolProvider.materialize` | `session: object, policy: ToolPolicy, role: str, agent_name: str \| None` | `list[Tool]` | Implement `NoteToolProvider.materialize`. |
-| [note_module/tool_provider.py](note_module/tool_provider.py#L61) | `note_tool_registration` | `core: 'AngelusCore'` | `ToolProviderRegistration` | Implement `note_tool_registration`. |
+| [note_module/store.py](note_module/store.py#L94) | `NoteStore._path` | `scope: str` | `Path` | Implement `NoteStore._path`. |
+| [note_module/store.py](note_module/store.py#L106) | `NoteStore._initialize` | `path: Path` | `None` | Implement `NoteStore._initialize`. |
+| [note_module/store.py](note_module/store.py#L122) | `NoteStore._connection` | `path: Path` | `Any` | Implement `NoteStore._connection`. |
+| [note_module/store.py](note_module/store.py#L133) | `NoteStore._write_connection` | `path: Path` | `Any` | Hold one read-modify-write span behind SQLite's write lock. |
+| [note_module/store.py](note_module/store.py#L161) | `NoteStore._validate_text` | `value: object, field: str` | `str` | Implement `NoteStore._validate_text`. |
+| [note_module/store.py](note_module/store.py#L170) | `NoteStore._tags` | `tags: object` | `tuple[str, ...]` | Implement `NoteStore._tags`. |
+| [note_module/store.py](note_module/store.py#L178) | `NoteStore._row` | `row: tuple[Any, ...]` | `Note` | Implement `NoteStore._row`. |
+| [note_module/store.py](note_module/store.py#L181) | `NoteStore.create` | `scope: str, title: object, content: object, tags: object` | `Note` | Implement `NoteStore.create`. |
+| [note_module/store.py](note_module/store.py#L201) | `NoteStore.read` | `scope: str, note_id: str` | `Note` | Implement `NoteStore.read`. |
+| [note_module/store.py](note_module/store.py#L210) | `NoteStore.update` | `scope: str, note_id: str, title: object \| None, content: object \| None, tags: object \| None, status: str \| None, revision: int \| None` | `Note` | Replace selected fields of one note inside its write lock. |
+| [note_module/store.py](note_module/store.py#L257) | `NoteStore.delete` | `scope: str, note_id: str, revision: int \| None` | `Note` | Implement `NoteStore.delete`. |
+| [note_module/store.py](note_module/store.py#L261) | `NoteStore._agent_name` | `agent_name: object` | `str` | Implement `NoteStore._agent_name`. |
+| [note_module/store.py](note_module/store.py#L267) | `NoteStore.pinned` | `agent_name: str` | `list[tuple[str, str]]` | Return this Agent's durable ``(scope, note_id)`` pin references. |
+| [note_module/store.py](note_module/store.py#L274) | `NoteStore.pin` | `agent_name: str, scope: str, note_id: str` | `list[tuple[str, str]]` | Pin one active note for one Agent, idempotently. |
+| [note_module/store.py](note_module/store.py#L290) | `NoteStore.unpin` | `agent_name: str, scope: str, note_id: str` | `list[tuple[str, str]]` | Remove one Agent's pin, idempotently. |
+| [note_module/store.py](note_module/store.py#L303) | `NoteStore.list` | `scope: str, include_inactive: bool, limit: int` | `list[Note]` | Implement `NoteStore.list`. |
+| [note_module/store.py](note_module/store.py#L312) | `NoteStore.search` | `scope: str, query: str, limit: int` | `list[Note]` | Implement `NoteStore.search`. |
+| [note_module/store.py](note_module/store.py#L317) | `NoteStore.clear_scope_pins` | `session_root: Path, scope: str` | `None` | Remove all Agent pin references for one invalidated scope. |
+| [note_module/tool_provider.py](note_module/tool_provider.py#L24) | `NoteToolProvider._session_id` | `session: object` | `str` | Return the live Session identity owning this materialization. |
+| [note_module/tool_provider.py](note_module/tool_provider.py#L28) | `NoteToolProvider._store` | `session: object, agent: str` | `NoteStore` | Bind note storage; project scope follows Session ownership only. |
+| [note_module/tool_provider.py](note_module/tool_provider.py#L36) | `NoteToolProvider.materialize` | `session: object, policy: ToolPolicy, role: str, agent_name: str \| None` | `list[Tool]` | Return the permitted note tools for one Agent. |
+| [note_module/tool_provider.py](note_module/tool_provider.py#L102) | `note_tool_registration` | `core: 'AngelusCore'` | `ToolProviderRegistration` | Register the note capability and its Agent tool definitions. |
 
 ## Class Map
 
@@ -99,12 +103,12 @@ by storing mutable runtime state in an API adapter.
 | [context_module/registry.py](context_module/registry.py#L49) | `ContextProviderFactory` | `None` | `Protocol` | Materialize one module's sources for one Agent. |
 | [context_module/registry.py](context_module/registry.py#L65) | `ContextProviderRegistration` | `id: str, factory: ContextProviderFactory, roles: frozenset[str], gates: tuple[tuple[str, str], ...]` | `object` | One module contribution to every Agent's Composer. |
 | [context_module/registry.py](context_module/registry.py#L81) | `ContextProviderRegistry` | `None` | `object` | Validate unique registrations and materialize sources per Agent. |
-| [note_module/context_provider.py](note_module/context_provider.py#L20) | `NoteContextProvider` | `store: NoteStore, agent_name: str, max_index_notes: int, max_index_characters: int, max_pinned_notes: int, max_pinned_characters: int, policy: NoteIndexPolicy \| None` | `object` | Provide `NoteContextProvider` behavior. |
-| [note_module/context_provider.py](note_module/context_provider.py#L91) | `NoteContextFactory` | `state_root: Path` | `object` | Materialize the active-note source for one Agent. |
-| [note_module/policy.py](note_module/policy.py#L8) | `NoteIndexPolicy` | `state_root: Any, session_root: Any, agent_name: Any` | `object` | Provide `NoteIndexPolicy` behavior. |
+| [note_module/context_provider.py](note_module/context_provider.py#L20) | `NoteContextProvider` | `store: NoteStore, agent_name: str, max_index_notes: int, max_index_characters: int, max_pinned_notes: int, max_pinned_characters: int, policy: NoteIndexPolicy \| None, global_read: bool` | `object` | Inject the bounded note index and Agent-pinned note bodies for one Agent. |
+| [note_module/context_provider.py](note_module/context_provider.py#L127) | `NoteContextFactory` | `state_root: Path, project_access: Any` | `object` | Materialize the active-note source for one Agent. |
+| [note_module/policy.py](note_module/policy.py#L12) | `NoteIndexPolicy` | `state_root: Any, session_root: Any, agent_name: Any, project_id: Any, project_root: Any` | `object` | Resolve automatic note-index injection across Global, Project and Agent. |
 | [note_module/store.py](note_module/store.py#L49) | `NoteError` | `None` | `ValueError` | Safe rejection of an invalid note operation. |
 | [note_module/store.py](note_module/store.py#L54) | `Note` | `note_id: str, scope: str, title: str, content: str, tags: tuple[str, ...], status: str, created_at: float, updated_at: float, revision: int` | `object` | Provide `Note` behavior. |
-| [note_module/store.py](note_module/store.py#L71) | `NoteStore` | `session_root: Path, global_root: Path \| None, agent_name: str \| None` | `object` | SQLite-backed notes with optimistic revision checks. |
-| [note_module/tool_provider.py](note_module/tool_provider.py#L17) | `NoteToolProvider` | `core: 'AngelusCore'` | `object` | Provide `NoteToolProvider` behavior. |
+| [note_module/store.py](note_module/store.py#L71) | `NoteStore` | `session_root: Path, global_root: Path \| None, agent_name: str \| None, project_root: Path \| None` | `object` | SQLite-backed notes with optimistic revision checks. |
+| [note_module/tool_provider.py](note_module/tool_provider.py#L17) | `NoteToolProvider` | `core: 'AngelusCore'` | `object` | Publish note CRUD and pin tools bound to the caller's own scopes. |
 
 <!-- END GENERATED SYMBOL MAP -->

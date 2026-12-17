@@ -8,6 +8,8 @@ They do not own Session, Agent, execution, persistence or credentials.
 |---|---|---|
 | `__init__.py` | `/`, `/favicon.ico`, `/static/*` | Install mounted routers and SPA shell; call core shutdown hook. |
 | `sessions.py` | `/api/sessions` | Create/list/delete Session identities and page legacy transcript projection. |
+| `projects.py` | `/api/projects…`, `/api/navigation/pins` | Project lifecycle, Session ownership move, Global-note authorization, Project note-index policy and persistent navigation pins. |
+| `notes.py` | `/api/sessions/{id}/notes…`, `/api/sessions/{id}/note-index` | Session-owned Agent/Session/Project/Global notes, revision checks and the four-layer index policy projection. |
 | `runs.py` | `/api/runs`, `/api/runs/{id}/…` | Start (including optional targeted Agent), inspect, stop/force-stop and event-index cursor-resumable replay/follow of one Session attempt. |
 | `attachments.py` | `/api/sessions/{id}/attachments/images` | Session-scoped image upload (bounded raw bytes plus `filename` query) and validated download. Owns no storage; the Session aggregate owns the bytes. |
 | `settings.py` | `/api/connectors`, `/api/settings/run-profile`, `/api/sessions/{id}/run-profile` | Connector CRUD and global/Session future-run settings. |
@@ -97,7 +99,7 @@ Session ownership is enforced before reading; these routes never create executio
 
 | Source | Function / method | Input types | Output type | Semantics |
 |---|---|---|---|---|
-| [__init__.py](__init__.py#L27) | `include_api_routes` | `app: FastAPI, core: AngelusCore` | `None` | Install API routes and the local workbench assets on one host. |
+| [__init__.py](__init__.py#L28) | `include_api_routes` | `app: FastAPI, core: AngelusCore` | `None` | Install API routes and the local workbench assets on one host. |
 | [attachments.py](attachments.py#L31) | `_manifest_lock` | `root: Path` | `threading.RLock` | Return the per-artifact-root lock protecting manifest read-modify-write. |
 | [attachments.py](attachments.py#L47) | `attachment_capabilities` | `None` | `dict[str, object]` | Publish the attachment limits used by both UI validation and storage. |
 | [attachments.py](attachments.py#L67) | `_store` | `request: Request, session_id: str` | `Any` | Implement `_store`. |
@@ -183,15 +185,16 @@ Session ownership is enforced before reading; these routes never create executio
 | [memory.py](memory.py#L47) | `list_handoffs` | `session_id: str, request: Request` | `dict[str, object]` | Implement `list_handoffs`. |
 | [memory.py](memory.py#L54) | `get_handoff` | `session_id: str, handoff_id: str, request: Request` | `dict[str, object]` | Implement `get_handoff`. |
 | [memory.py](memory.py#L63) | `create_handoff` | `session_id: str, request: Request, payload: dict[str, Any]` | `dict[str, object]` | Implement `create_handoff`. |
-| [notes.py](notes.py#L14) | `_store` | `request: Request, session_id: str, agent: str \| None` | `NoteStore` | Implement `_store`. |
-| [notes.py](notes.py#L26) | `_payload` | `payload: object` | `dict[str, Any]` | Implement `_payload`. |
-| [notes.py](notes.py#L33) | `list_notes` | `session_id: str, request: Request, scope: str, query: str, include_inactive: bool, agent: str \| None` | `dict[str, object]` | Implement `list_notes`. |
-| [notes.py](notes.py#L47) | `create_note` | `session_id: str, request: Request, payload: object, agent: str \| None` | `dict[str, object]` | Implement `create_note`. |
-| [notes.py](notes.py#L57) | `update_note` | `session_id: str, scope: str, note_id: str, request: Request, payload: object, agent: str \| None` | `dict[str, object]` | Implement `update_note`. |
-| [notes.py](notes.py#L68) | `delete_note` | `session_id: str, scope: str, note_id: str, request: Request, revision: int \| None, agent: str \| None` | `dict[str, object]` | Implement `delete_note`. |
-| [notes.py](notes.py#L77) | `note_index` | `session_id: str, request: Request, agent: str \| None` | `Any` | Implement `note_index`. |
-| [notes.py](notes.py#L84) | `update_note_index` | `session_id: str, request: Request, payload: object, agent: str \| None, global_default: bool` | `Any` | Implement `update_note_index`. |
-| [notes.py](notes.py#L92) | `pin_note` | `session_id: str, scope: str, note_id: str, request: Request, agent: str, pinned: bool` | `Any` | Implement `pin_note`. |
+| [notes.py](notes.py#L15) | `_store` | `request: Request, session_id: str, agent: str \| None, core: AngelusCore \| None` | `NoteStore` | Bind note storage; Project scope follows server-side Session ownership. |
+| [notes.py](notes.py#L40) | `_policy` | `request: Request, session_id: str, agent_name: str \| None, core: AngelusCore \| None` | `NoteIndexPolicy` | Resolve the four-layer index policy for this Session's own project. |
+| [notes.py](notes.py#L51) | `_payload` | `payload: object` | `dict[str, Any]` | Implement `_payload`. |
+| [notes.py](notes.py#L58) | `list_notes` | `session_id: str, request: Request, scope: str, query: str, include_inactive: bool, agent: str \| None` | `dict[str, object]` | List or search notes in one scope, with the Agent's independent pins. |
+| [notes.py](notes.py#L72) | `create_note` | `session_id: str, request: Request, payload: object, agent: str \| None` | `dict[str, object]` | Create one note in the explicitly requested scope. |
+| [notes.py](notes.py#L83) | `update_note` | `session_id: str, scope: str, note_id: str, request: Request, payload: object, agent: str \| None` | `dict[str, object]` | Update selected fields of one note with optimistic revision checking. |
+| [notes.py](notes.py#L95) | `delete_note` | `session_id: str, scope: str, note_id: str, request: Request, revision: int \| None, agent: str \| None` | `dict[str, object]` | Mark one note deleted after an optional revision check. |
+| [notes.py](notes.py#L105) | `note_index` | `session_id: str, request: Request, agent: str \| None` | `dict[str, object]` | Project Global defaults, Project overrides, Agent overrides and effective values. |
+| [notes.py](notes.py#L115) | `update_note_index` | `session_id: str, request: Request, payload: object, agent: str \| None, global_default: bool, project_default: bool` | `dict[str, object]` | Update one index policy layer; index toggles never grant note access. |
+| [notes.py](notes.py#L127) | `pin_note` | `session_id: str, scope: str, note_id: str, request: Request, agent: str, pinned: bool` | `dict[str, object]` | Pin or unpin one active note body for the explicitly selected Agent. |
 | [plugins.py](plugins.py#L35) | `_core` | `request: Request` | `AngelusCore` | Resolve the host's only plugin manager ownership graph. |
 | [plugins.py](plugins.py#L51) | `active_plugins` | `request: Request` | `dict[str, object]` | Return only currently active browser-loadable plugin packages. |
 | [plugins.py](plugins.py#L64) | `plugin_status` | `request: Request` | `dict[str, object]` | Return discovered, registered, inactive, and active plugin status. |
@@ -204,6 +207,23 @@ Session ownership is enforced before reading; these routes never create executio
 | [plugins.py](plugins.py#L216) | `invoke_plugin_panel` | `plugin_id: str, panel_id: str, request: Request, values: object` | `dict[str, object]` | Submit transient user input to one active declarative plugin panel. |
 | [plugins.py](plugins.py#L250) | `_action_result_json` | `result: PluginUiActionResult` | `dict[str, str]` | Serialize one typed plugin action result for the browser. |
 | [plugins.py](plugins.py#L263) | `plugin_static` | `name: str, asset: str, request: Request` | `FileResponse` | Serve one active plugin's manifest-whitelisted static asset. |
+| [projects.py](projects.py#L77) | `_call` | `operation: Callable[[], T]` | `T` | Translate domain failures into stable HTTP status codes. |
+| [projects.py](projects.py#L91) | `_project` | `project: Project` | `dict[str, Any]` | Project one durable project record into the public response shape. |
+| [projects.py](projects.py#L104) | `_pin` | `pin: NavigationPin` | `dict[str, Any]` | Project one navigation pin reference. |
+| [projects.py](projects.py#L114) | `_pins` | `pins: tuple[NavigationPin, ...]` | `dict[str, list[dict[str, Any]]]` | Wrap an ordered pin list in the shared response envelope. |
+| [projects.py](projects.py#L120) | `list_projects` | `request: Request, include_archived: bool` | `dict[str, list[dict[str, Any]]]` | List durable project groups, active first. |
+| [projects.py](projects.py#L128) | `create_project` | `payload: CreateProjectRequest, request: Request` | `dict[str, object]` | Create one project group. |
+| [projects.py](projects.py#L136) | `rename_project` | `project_id: str, payload: RenameProjectRequest, request: Request` | `dict[str, object]` | Rename one project without changing its identity. |
+| [projects.py](projects.py#L144) | `archive_project` | `project_id: str, request: Request` | `dict[str, object]` | Archive one project so it accepts no new sessions. |
+| [projects.py](projects.py#L152) | `unarchive_project` | `project_id: str, request: Request` | `dict[str, object]` | Restore one archived project. |
+| [projects.py](projects.py#L160) | `delete_project` | `project_id: str, payload: DeleteProjectRequest, request: Request` | `dict[str, str]` | Delete one empty confirmed project and remove its navigation pin. |
+| [projects.py](projects.py#L168) | `update_global_notes_access` | `project_id: str, payload: GlobalNotesAccessRequest, request: Request` | `dict[str, object]` | Explicitly grant or revoke Agent Global-note access for one project. |
+| [projects.py](projects.py#L176) | `list_navigation_pins` | `request: Request` | `dict[str, list[dict[str, Any]]]` | Return all persisted navigation pins in order. |
+| [projects.py](projects.py#L182) | `set_navigation_pin` | `payload: PinRequest, request: Request` | `dict[str, list[dict[str, Any]]]` | Pin or unpin one existing project/session idempotently. |
+| [projects.py](projects.py#L190) | `reorder_navigation_pins` | `payload: PinOrderRequest, request: Request` | `dict[str, list[dict[str, Any]]]` | Persist a new full ordering of the existing navigation pins. |
+| [projects.py](projects.py#L198) | `_project_policy` | `core: Any, project_id: str` | `NoteIndexPolicy` | Bind a policy view to one existing Project's own notes directory. |
+| [projects.py](projects.py#L209) | `project_note_index` | `project_id: str, request: Request` | `dict[str, object]` | Return the Project layer over Global note index defaults. |
+| [projects.py](projects.py#L216) | `update_project_note_index` | `project_id: str, request: Request, payload: object` | `dict[str, object]` | Write Project note index overrides; null inherits the Global default. |
 | [providers.py](providers.py#L18) | `_core` | `request: Request` | `AngelusCore` | Resolve the application-owned core and its provider catalog. |
 | [providers.py](providers.py#L24) | `list_providers` | `request: Request` | `dict[str, list[str]]` | Return providers available from the installed LLMFetcher handlers. |
 | [runs.py](runs.py#L22) | `_status_wire` | `snapshot: Any` | `dict[str, Any]` | Expose the stable React run projection from the kernel snapshot. |
@@ -258,19 +278,20 @@ Session ownership is enforced before reading; these routes never create executio
 | [session_console.py](session_console.py#L550) | `trace_request` | `session_id: str, attempt_id: str, request: Request` | `Any` | Implement `trace_request`. |
 | [session_console.py](session_console.py#L554) | `trace_streams` | `session_id: str, request: Request, execution_id: str \| None` | `Any` | Implement `trace_streams`. |
 | [session_console.py](session_console.py#L558) | `trace_stream` | `session_id: str, stream_id: str, request: Request, after_byte: int, max_bytes: int` | `Any` | Implement `trace_stream`. |
-| [sessions.py](sessions.py#L28) | `_session_status` | `snapshot: Any` | `str` | Implement `_session_status`. |
-| [sessions.py](sessions.py#L53) | `_core` | `request: Request` | `AngelusCore` | Resolve the app-owned core without manufacturing application state. |
-| [sessions.py](sessions.py#L58) | `_open_directory` | `path: Path` | `None` | Ask the host desktop to open an existing directory. |
-| [sessions.py](sessions.py#L85) | `list_sessions` | `request: Request` | `dict[str, list[dict[str, Any]]]` | List durable workspace identities, not process-local execution state. |
-| [sessions.py](sessions.py#L105) | `list_workspaces` | `request: Request` | `dict[str, list[dict[str, Any]]]` | Compatibility alias during the session/workspace naming migration. |
-| [sessions.py](sessions.py#L116) | `create_session` | `payload: CreateSessionRequest, request: Request` | `dict[str, Any]` | Create an empty session; Agent and graph configuration come afterwards. |
-| [sessions.py](sessions.py#L135) | `create_workspace` | `payload: CreateSessionRequest, request: Request` | `dict[str, Any]` | Compatibility alias for clients that still call a workspace a workspace. |
-| [sessions.py](sessions.py#L141) | `open_session_folder` | `session_id: str, request: Request` | `dict[str, str]` | Open the session project directory in the host file manager. |
-| [sessions.py](sessions.py#L156) | `delete_session` | `session_id: str, payload: DeleteSessionRequest, request: Request` | `dict[str, str]` | Delete one confirmed Session after its active execution has stopped. |
-| [sessions.py](sessions.py#L169) | `delete_session_async` | `session_id: str, payload: DeleteSessionRequest, request: Request` | `dict[str, Any]` | Implement `delete_session_async`. |
-| [sessions.py](sessions.py#L179) | `delete_operation_status` | `operation_id: str, request: Request` | `dict[str, Any]` | Implement `delete_operation_status`. |
-| [sessions.py](sessions.py#L187) | `rename_session` | `session_id: str, payload: RenameSessionRequest, request: Request` | `dict[str, str]` | Rename one Session without changing its state or execution history. |
-| [sessions.py](sessions.py#L199) | `get_session_messages` | `session_id: str, request: Request, before: int \| None, limit: int, agent: str \| None` | `dict[str, Any]` | Return one Agent's durable context as a chronological chat page. |
+| [sessions.py](sessions.py#L29) | `_session_status` | `snapshot: Any` | `str` | Implement `_session_status`. |
+| [sessions.py](sessions.py#L62) | `_core` | `request: Request` | `AngelusCore` | Resolve the app-owned core without manufacturing application state. |
+| [sessions.py](sessions.py#L67) | `_open_directory` | `path: Path` | `None` | Ask the host desktop to open an existing directory. |
+| [sessions.py](sessions.py#L94) | `list_sessions` | `request: Request` | `dict[str, list[dict[str, Any]]]` | List durable workspace identities, not process-local execution state. |
+| [sessions.py](sessions.py#L115) | `list_workspaces` | `request: Request` | `dict[str, list[dict[str, Any]]]` | Compatibility alias during the session/workspace naming migration. |
+| [sessions.py](sessions.py#L126) | `create_session` | `payload: CreateSessionRequest, request: Request` | `dict[str, Any]` | Create an empty session; Agent and graph configuration come afterwards. |
+| [sessions.py](sessions.py#L147) | `create_workspace` | `payload: CreateSessionRequest, request: Request` | `dict[str, Any]` | Compatibility alias for clients that still call a workspace a workspace. |
+| [sessions.py](sessions.py#L153) | `open_session_folder` | `session_id: str, request: Request` | `dict[str, str]` | Open the session project directory in the host file manager. |
+| [sessions.py](sessions.py#L168) | `delete_session` | `session_id: str, payload: DeleteSessionRequest, request: Request` | `dict[str, str]` | Delete one confirmed Session after its active execution has stopped. |
+| [sessions.py](sessions.py#L181) | `delete_session_async` | `session_id: str, payload: DeleteSessionRequest, request: Request` | `dict[str, Any]` | Implement `delete_session_async`. |
+| [sessions.py](sessions.py#L191) | `delete_operation_status` | `operation_id: str, request: Request` | `dict[str, Any]` | Implement `delete_operation_status`. |
+| [sessions.py](sessions.py#L199) | `rename_session` | `session_id: str, payload: RenameSessionRequest, request: Request` | `dict[str, str]` | Rename one Session without changing its state or execution history. |
+| [sessions.py](sessions.py#L211) | `move_session_project` | `session_id: str, payload: MoveSessionRequest, request: Request` | `dict[str, object]` | Atomically assign or move one idle Session to an active project. |
+| [sessions.py](sessions.py#L226) | `get_session_messages` | `session_id: str, request: Request, before: int \| None, limit: int, agent: str \| None` | `dict[str, Any]` | Return one Agent's durable context as a chronological chat page. |
 | [settings.py](settings.py#L74) | `_core` | `request: Request` | `AngelusCore` | Resolve host-owned core without creating a second settings store. |
 | [settings.py](settings.py#L84) | `tool_registry` | `request: Request` | `ToolCatalog` | Return categories and tools actually registered by backend providers. |
 | [settings.py](settings.py#L97) | `context_handlers` | `None` | `dict[str, Any]` | Return the context strategies available to future Session runs. |
@@ -299,6 +320,13 @@ Session ownership is enforced before reading; these routes never create executio
 | [compact.py](compact.py#L47) | `_AbstractText` | `None` | `object` | Turn the streamed compaction response into clean, incremental text. |
 | [external_agent_hub.py](external_agent_hub.py#L20) | `ExternalAgentInput` | `id: str, title: str, adapter_kind: str, endpoint: str, connector_id: str, enabled: bool, description: str` | `object` | Validated HTTP body fields for a complete external Agent definition. |
 | [plugins.py](plugins.py#L22) | `PluginConfirmation` | `confirm: bool, grant_permissions: bool` | `BaseModel` | Explicit browser confirmation required for executable plugin actions. |
+| [projects.py](projects.py#L24) | `CreateProjectRequest` | `name: str, project_id: str \| None` | `BaseModel` | Input for creating one project group. |
+| [projects.py](projects.py#L32) | `RenameProjectRequest` | `name: str` | `BaseModel` | Input for renaming one project group. |
+| [projects.py](projects.py#L39) | `DeleteProjectRequest` | `confirmation: str` | `BaseModel` | Explicit confirmation for deleting an empty project. |
+| [projects.py](projects.py#L45) | `GlobalNotesAccessRequest` | `read: bool \| None, write: bool \| None` | `BaseModel` | Explicit Agent Global-note authorization toggles. |
+| [projects.py](projects.py#L53) | `PinRequest` | `target_type: Literal['project', 'session'], target_id: str, pinned: bool` | `BaseModel` | Input for pinning or unpinning one existing target. |
+| [projects.py](projects.py#L62) | `PinItem` | `target_type: Literal['project', 'session'], target_id: str` | `BaseModel` | One navigation pin identity used by a full-order update. |
+| [projects.py](projects.py#L70) | `PinOrderRequest` | `items: list[PinItem]` | `BaseModel` | New order for every current navigation pin. |
 | [runs.py](runs.py#L36) | `RunImageReference` | `attachment_id: str, media_type: Literal['image/png', 'image/jpeg', 'image/webp', 'image/gif'], detail: Literal['auto', 'low', 'high']` | `BaseModel` | An existing Session image, never arbitrary paths or remote URLs. |
 | [runs.py](runs.py#L45) | `RunRequest` | `session_id: str, message: str, images: list[RunImageReference], target_agent: str \| None, connector_id: str \| None` | `BaseModel` | HTTP input for one configured Session execution. |
 | [runs.py](runs.py#L61) | `StopRequest` | `reason: str` | `BaseModel` | HTTP input for either graceful or forced stop. |
@@ -314,9 +342,10 @@ Session ownership is enforced before reading; these routes never create executio
 | [session_console.py](session_console.py#L101) | `WorkflowPayload` | `nodes: list[WorkflowNode], edges: list[WorkflowEdge], mappers: dict[str, str], routers: dict[str, list[str]]` | `BaseModel` | One complete draft; plans and credentials are not editable here. |
 | [session_console.py](session_console.py#L110) | `PlanPayload` | `goal: str, summary: str, tasks: list[dict[str, object]]` | `BaseModel` | Provide `PlanPayload` behavior. |
 | [session_console.py](session_console.py#L116) | `TaskStatusPayload` | `status: str` | `BaseModel` | Provide `TaskStatusPayload` behavior. |
-| [sessions.py](sessions.py#L33) | `CreateSessionRequest` | `session_id: str \| None, name: str, project_path: str \| None` | `BaseModel` | HTTP input for an empty logical Session and its workspace. |
-| [sessions.py](sessions.py#L41) | `DeleteSessionRequest` | `confirmation: str` | `BaseModel` | Explicit confirmation for an irreversible session-data deletion. |
-| [sessions.py](sessions.py#L47) | `RenameSessionRequest` | `name: str` | `BaseModel` | HTTP input for changing one Session's display name only. |
+| [sessions.py](sessions.py#L34) | `CreateSessionRequest` | `session_id: str \| None, name: str, project_path: str \| None, project_id: str \| None` | `BaseModel` | HTTP input for an empty logical Session and its workspace. |
+| [sessions.py](sessions.py#L43) | `DeleteSessionRequest` | `confirmation: str` | `BaseModel` | Explicit confirmation for an irreversible session-data deletion. |
+| [sessions.py](sessions.py#L49) | `RenameSessionRequest` | `name: str` | `BaseModel` | HTTP input for changing one Session's display name only. |
+| [sessions.py](sessions.py#L55) | `MoveSessionRequest` | `project_id: str` | `BaseModel` | HTTP input for atomically assigning one idle Session to a project. |
 | [settings.py](settings.py#L26) | `ConnectorPayload` | `name: str, provider: str, model: str, api_url: str, api_key: str` | `BaseModel` | Public connector metadata plus an optional write-only API key. |
 | [settings.py](settings.py#L44) | `ModelDiscoveryPayload` | `connector_id: str \| None, provider: str, api_url: str, api_key: str, models_url: str` | `BaseModel` | Unsaved connector fields used only for remote model discovery. |
 | [settings.py](settings.py#L53) | `ConnectorTestPayload` | `connector_id: str \| None, provider: str, model: str, api_url: str, api_key: str, name: str` | `BaseModel` | One explicit draft inference probe, independent of saved configuration. |

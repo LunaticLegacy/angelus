@@ -37,3 +37,8 @@ Defaults agent/session true, global false; pins are independent and Agent-local.
 Validation PASS: no cycles, each state has one owner, unknown Agent rejected.
 Plan: store/policy -> tools/context/API -> frontend -> isolation and browser tests.
 Scope: note_module, notes API, notes UI/app/settings, tests/docs/nearest indexes.
+
+## Projects / Pinned依赖（PP-01，2026-12-17）
+frontend -> api -> application_module -> workspace_module；application_module -> note_module仅通过
+既有 core/策略解析传递路径；能力模块复用 core注入的 ProjectAccess，无反向 import或循环。
+WorkspaceCatalog是目录文件唯一写者。详见 projects-pinned-schema-design.md §8。

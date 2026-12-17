@@ -37,3 +37,14 @@ Defaults agent/session true, global false; pins are independent and Agent-local.
 Validation PASS: no cycles, each state has one owner, unknown Agent rejected.
 Plan: store/policy -> tools/context/API -> frontend -> isolation and browser tests.
 Scope: note_module, notes API, notes UI/app/settings, tests/docs/nearest indexes.
+
+## Projects / Pinned schema（PP-01，2026-12-17）
+Project稳定 ID/名称/归档/Global笔记读写授权；Workspace唯 project_id（legacy未归属为 null）；
+NavigationPin指向 project/session并持久化排序；默认项目 personal不可归档/删除。
+删除非空项目或运行中跨项目移动被拒绝；悬空归属与悬空置顶不可提交。
+详见 projects-pinned-schema-design.md。
+
+## 四层笔记与 Global授权（PP-04，2026-12-17）
+scope=project在会话已归属时可用；同一项目的会话共享项目组笔记，其他项目与会话笔记仍不可见；未归属会话不可用。
+Global笔记对 Agent的读写由所属项目 global_notes_read/global_notes_write显式授权，默认拒绝；与索引开关、正文固定三者独立。
+索引 effective解析顺序：Global默认→Project覆盖→Agent覆盖（null继承）；关闭索引不阻止工具读取。

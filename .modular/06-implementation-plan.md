@@ -167,3 +167,12 @@ Defaults agent/session true, global false; pins are independent and Agent-local.
 Validation PASS: no cycles, each state has one owner, unknown Agent rejected.
 Plan: store/policy -> tools/context/API -> frontend -> isolation and browser tests.
 Scope: note_module, notes API, notes UI/app/settings, tests/docs/nearest indexes.
+
+## Projects / Pinned实施（PP-01～PP-07，2026-12-17）
+PP-01设计+架构检查 → PP-02目录/归属/置顶事务+API → PP-03 ProjectAccess隔离接入 →
+PP-04 Project笔记/Global授权/索引 → PP-05项目树/搜索/置顶排序 → PP-06收缩态栏与临时导航面板 →
+PP-07故障矩阵/浏览器验收/INDEX/教程。详见 projects-pinned-schema-design.md §9。
+
+## Projects / Pinned四层笔记实施（PP-04，2026-12-17）
+note_module store/policy/context_provider/tool_provider、api notes/projects、ProjectAccess.notes_root、
+note-index设置界面已按契约接入；PP-05项目树/搜索/置顶排序与 PP-06收缩态栏尚未开始，真实会话未迁移。
