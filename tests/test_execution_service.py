@@ -1,5 +1,6 @@
 """Regression coverage for Session-swarm execution outcome ownership."""
 from __future__ import annotations
+from trace_fixtures import write_facts
 
 import base64
 import hashlib
@@ -9,6 +10,7 @@ import threading
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from fastapi import FastAPI
@@ -20,6 +22,7 @@ from angelus.core import AngelusCore
 from angelus.modules.execution_module import ExecutionState
 from llmfetcher.multimodal import UserMessage
 from llmfetcher.swarm_module import AgentFailure
+from llmfetcher.swarm_module.execution_graph import ExecutionGraph
 from llmfetcher.swarm_module.snapshots import SwarmViewSnapshot
 
 
@@ -131,10 +134,7 @@ class ExecutionServiceTests(unittest.TestCase):
                     "recovery": {"schema_version": 1, "strategy": "new_attempt"},
                 },
             }), encoding="utf-8")
-            (source_root / "execution.events.ndjson").write_text(
-                json.dumps({"type": "execution_started", "data": {"message": "original request"}}) + "\n",
-                encoding="utf-8",
-            )
+            write_facts(source_root / 'execution.events.ndjson',[{'type':'execution_started','data':{'message':'original request'}}])
             swarm = _FailingSwarm()
             session.swarm = swarm  # type: ignore[assignment]
             session.agents = [object()]  # type: ignore[list-item]
@@ -362,6 +362,36 @@ class ExecutionImageWiringTests(unittest.TestCase):
             self.assertEqual(base64.b64decode(payload["data"]), _png())
 
 
+    def test_image_turn_persists_execution_trace(self) -> None:
+        """A UserMessage initial input cannot break trace message persistence."""
+        with TemporaryDirectory() as directory:
+            core, session = self._session(directory)
+            metadata = session.attachments.put(_png())
+            graph = ExecutionGraph()
+            agent = SimpleNamespace(_agent_name_in_graph="")
+            agent.add_hook = lambda hook: None
+            agent.run = lambda message, **kwargs: "ok"
+            graph.add_agent("coordinator", agent)
+            swarm = SimpleNamespace(
+                add_hook=graph.add_hook,
+                remove_hook=graph.remove_hook,
+                run=graph.run,
+                view_snapshot=graph.view_snapshot,
+            )
+            session.swarm = swarm  # type: ignore[assignment]
+            ref = {"attachment_id": metadata["attachment_id"], "media_type": "image/png"}
+            core.execution_service.start("demo", "describe this", images=[ref])
+            self.assertTrue(session.execution.wait(1.0))
+            snapshot = session.execution.snapshot()
+            self.assertEqual(snapshot.state, ExecutionState.COMPLETED, snapshot.error)
+            attempt = session.execution.attempt
+            assert attempt is not None
+            submitted = next(
+                event for event in attempt.journal.events() if event["type"] == "agent:submitted"
+            )
+            self.assertEqual(submitted["message"], "describe this")
+
+
 class ControlImageRejectionTests(unittest.TestCase):
     """Steering stays text-only; attached images fail loudly, never silently."""
 
@@ -556,6 +586,116 @@ class RuntimeAgentDirtyTests(unittest.TestCase):
                 self.assertEqual(factory.call_count, 2)
                 self.assertIs(session.coordinator, second)
                 self.assertFalse(session.runtime_agents_dirty)
+
+
+class SelectedAgentStopTests(unittest.TestCase):
+    """Selected root cancellation remains stopped instead of provider failure."""
+
+    def test_selected_agent_stop_has_stopped_attempt_and_isolated_scope(self) -> None:
+        from llmfetcher import AgentSwarm
+        from llmfetcher.agent import AgentRunStopped
+
+        class ControlledAgent:
+            def __init__(self, name):
+                self.name = name
+                self.system_prompt = "offline fixture"
+                self.hooks = []
+                self.entered = threading.Event()
+                self.release = threading.Event()
+
+            def add_hook(self, hook):
+                self.hooks.append(hook)
+
+            def run(self, message, *, control, **kwargs):
+                self.entered.set()
+                if not self.release.wait(3):
+                    raise RuntimeError("test did not release Agent")
+                if control.should_stop():
+                    raise AgentRunStopped("selected Agent stopped")
+                return "done"
+
+        for target in (None, "worker"):
+            for force in (False, True):
+                with self.subTest(target=target, force=force), TemporaryDirectory() as directory:
+                    root = Path(directory)
+                    core = AngelusCore(state_root=root / "state")
+                    core.session_service.create("demo", "Demo", root)
+                    session = core.sessions.get("demo")
+                    coordinator = ControlledAgent("coordinator")
+                    worker = ControlledAgent("worker")
+                    swarm = AgentSwarm()
+                    swarm.add_agent("coordinator", coordinator)
+                    swarm.add_agent("worker", worker)
+                    session.swarm = swarm
+                    session.agents = [coordinator, worker]
+                    core.session_service.ensure_coordinator = lambda *args, **kwargs: None
+                    selected = worker if target else coordinator
+                    core.execution_service.start("demo", "hello", target_agent=target)
+                    try:
+                        self.assertTrue(selected.entered.wait(2))
+                        control = session.run_control
+                        receipt = core.execution_service.control(
+                            "demo", target or "coordinator", "force_stop" if force else "stop", "", "user_requested"
+                        )
+                        self.assertEqual(receipt.target_agents, (target or "coordinator",))
+                        self.assertFalse(control.global_control.should_stop())
+                        other = "coordinator" if target else "worker"
+                        self.assertFalse(control.for_agent(other).should_stop())
+                    finally:
+                        selected.release.set()
+                        self.assertTrue(session.execution.wait(3))
+                    self.assertEqual(session.execution.snapshot().state, ExecutionState.STOPPED)
+                    attempt = session.execution.attempt
+                    manifest = json.loads(attempt.checkpoints.manifest_path.read_text())
+                    self.assertEqual(manifest["state"], "stopped")
+                    event_types = [event["type"] for event in attempt.journal.events()]
+                    self.assertEqual(event_types.count("execution_stopped"), 1)
+                    self.assertNotIn("execution_failed", event_types)
+
+
+class LiveAgentInvokeControlTests(unittest.TestCase):
+    """Live user invocation stays inside the single active attempt."""
+
+    def test_control_invoke_routes_through_bound_swarm(self) -> None:
+        """The service binds the live swarm callback and journals invoke."""
+
+        class InvokableSwarm(_BlockingSwarm):
+            def __init__(self) -> None:
+                super().__init__()
+                self.invoked: list[tuple[str, str]] = []
+
+            def invoke_agent(self, agent_name: str, message: object) -> bool:
+                self.invoked.append((agent_name, str(message)))
+                return True
+
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            core = AngelusCore(state_root=root / "state")
+            core.session_service.create("demo", "Demo", root)
+            session = core.sessions.get("demo")
+            swarm = InvokableSwarm()
+            session.swarm = swarm  # type: ignore[assignment]
+            session.agents = [object()]  # type: ignore[list-item]
+            core.session_service.ensure_coordinator = lambda *args, **kwargs: None
+
+            core.execution_service.start("demo", "hello")
+            try:
+                self.assertTrue(swarm.entered.wait(2))
+                receipt = core.execution_service.control(
+                    "demo", "coordinator", "invoke", "处理另一项工作", "user_invoke"
+                )
+                self.assertEqual(receipt.action, "invoke")
+                self.assertEqual(receipt.target_agents, ("coordinator",))
+                self.assertEqual(swarm.invoked, [("coordinator", "处理另一项工作")])
+            finally:
+                swarm.release.set()
+                self.assertTrue(session.execution.wait(3))
+
+            self.assertEqual(session.execution.snapshot().state, ExecutionState.COMPLETED)
+            attempt = session.execution.attempt
+            assert attempt is not None
+            controls = [event for event in attempt.journal.events() if event["type"] == "agent:control"]
+            self.assertEqual(controls[-1]["data"]["action"], "invoke")
 
 
 if __name__ == "__main__":

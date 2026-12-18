@@ -10,7 +10,13 @@ from typing import Any, Mapping
 from llmfetcher.swarm_module.snapshots import SwarmViewSnapshot
 
 from .models import RunGraph, RunState
-from .reducer import apply_journal_event, apply_live_snapshot, apply_run_graph_snapshot
+from .reducer import (
+    TASK_FACT_EVENT_TYPES,
+    apply_journal_event,
+    apply_live_snapshot,
+    apply_run_graph_snapshot,
+    apply_task_event,
+)
 
 
 class RunGraphProjector:
@@ -86,7 +92,59 @@ class RunGraphProjector:
             return 0, 0
         apply_run_graph_snapshot(graph, payload)
         resume_cursor = graph.event_cursor
+        if payload.get("tasks_omitted"):
+            execution_id = _string(graph.execution_id) or _string(payload.get("execution_id")) or attempt_root.name
+            hydrated = self._trace_tasks(attempt_root, execution_id, resume_cursor)
+            graph.tasks.clear()
+            graph.tasks.update(hydrated)
         return resume_cursor, resume_cursor
+
+    def _trace_tasks(self, attempt_root: Path, execution_id: str, through_seq: int) -> dict[str, dict]:
+        """Rebuild task records up to a snapshot cursor from Trace v2 facts.
+
+        ``tasks_omitted`` snapshots intentionally drop reports and task payloads;
+        the Trace store remains their single durable authority.  Failure to read
+        that evidence is a hard error rather than a silently empty task list.
+        """
+        from ..execution_module.journal import ExecutionJournal
+
+        if through_seq <= 0:
+            return {}
+        try:
+            journal = ExecutionJournal(attempt_root / "execution.events.ndjson", attempt_root.name, create=False)
+        except (OSError, ValueError) as exc:
+            raise ValueError("cannot reconstruct omitted run-graph tasks from Trace v2") from exc
+        store = journal.store
+        if not getattr(store, "available", False) or not store.has_execution(execution_id):
+            raise ValueError("cannot reconstruct omitted run-graph tasks from Trace v2")
+        try:
+            if store.last_seq(execution_id) < through_seq:
+                raise ValueError("cannot reconstruct omitted run-graph tasks from Trace v2")
+        except (OSError, ValueError) as exc:
+            raise ValueError("cannot reconstruct omitted run-graph tasks from Trace v2") from exc
+        tasks: dict[str, dict] = {}
+        after = 0
+        try:
+            while after < through_seq:
+                page = store.events(
+                    execution_id,
+                    after=after,
+                    before=through_seq + 1,
+                    limit=1000,
+                    hydrate=True,
+                    types=TASK_FACT_EVENT_TYPES,
+                )
+                if not page:
+                    break
+                for event in page:
+                    apply_task_event(tasks, event)
+                next_after = int(page[-1].get("seq", after))
+                if next_after <= after:
+                    break
+                after = next_after
+        except (OSError, ValueError) as exc:
+            raise ValueError("cannot reconstruct omitted run-graph tasks from Trace v2") from exc
+        return tasks
 
     def recovery_checkpoint(self, execution_root: Path, execution_id: str | None = None) -> dict[str, object]:
         """Read one verified recovery checkpoint without materializing a swarm.
@@ -116,12 +174,18 @@ class RunGraphProjector:
                 break
         if not message and not images:
             raise ValueError("Execution checkpoint has no recoverable initial message")
+        run_graph = dict(payload)
+        if run_graph.get("tasks_omitted"):
+            execution_id = _string(manifest.get("execution_id")) or _string(run_graph.get("execution_id")) or attempt_root.name
+            cursor = _int(run_graph.get("event_cursor"))
+            run_graph["tasks"] = list(self._trace_tasks(attempt_root, execution_id, cursor).values())
+            run_graph.pop("tasks_omitted", None)
         return {
             "source_execution_id": _string(manifest.get("execution_id")) or attempt_root.name,
             "source_attempt": _int(manifest.get("attempt")),
             "source_state": _string(manifest.get("state")) or "unknown",
             "checkpoint": dict(checkpoint),
-            "run_graph": dict(payload),
+            "run_graph": run_graph,
             "initial_message": message,
             "initial_images": images,
         }
@@ -178,9 +242,13 @@ class RunGraphProjector:
     def _attempt_root(self, root: Path, execution_id: str | None) -> Path | None:
         executions = root / "executions"
         if execution_id:
+            if execution_id in {'.','..'} or '/' in execution_id or '\\' in execution_id:
+                raise ValueError('invalid execution id')
             candidate = executions / execution_id
+            if candidate.is_symlink() or candidate.resolve().parent != executions.resolve():
+                raise ValueError('execution is outside this Session')
             return candidate if candidate.is_dir() else None
-        candidates = [path for path in executions.iterdir() if path.is_dir()] if executions.is_dir() else []
+        candidates = [path for path in executions.iterdir() if path.is_dir() and not path.is_symlink()] if executions.is_dir() else []
         if not candidates:
             return None
         return max(candidates, key=lambda path: (_number(self._json(path / "execution-manifest.json").get("started_at")) or 0, path.name))
@@ -205,35 +273,9 @@ class RunGraphProjector:
 
     @staticmethod
     def _events(path: Path, skip_lines: int = 0):
-        """Yield JSON object lines in commit order, skipping the checkpointed prefix.
-
-        ``skip_lines`` counts leading records already folded into a checkpoint.
-        Those lines are discarded by raw byte-line count without JSON parsing so
-        a bounded tail replay never pays for the checkpointed prefix (the
-        dominant cost on multi-megabyte journals).  The append-only journal only
-        ever leaves a partial line at the tail after a crash, so prefix records
-        are always complete; the tail is still parsed defensively and corrupt
-        lines are skipped.
-        """
-        try:
-            with path.open("rb") as handle:
-                remaining = skip_lines
-                if remaining > 0:
-                    for line in handle:
-                        if not line.strip():
-                            continue
-                        remaining -= 1
-                        if remaining <= 0:
-                            break
-                for line in handle:
-                    try:
-                        value = json.loads(line)
-                    except (json.JSONDecodeError, UnicodeDecodeError):
-                        continue
-                    if isinstance(value, Mapping):
-                        yield value
-        except OSError:
-            return
+        """Seek the durable sequence after a checkpoint; never scan its prefix."""
+        from ..execution_module.journal import ExecutionJournal
+        yield from ExecutionJournal(path,path.parent.name,create=False).events(after=skip_lines)
 
     @staticmethod
     def _json(path: Path) -> dict[str, Any]:

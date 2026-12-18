@@ -160,7 +160,13 @@ class AgentControlView:
 class SessionRunControl:
     """Route Session-wide and Agent-local controls to active swarm Agents."""
 
-    def __init__(self, global_control: ExecutionController) -> None:
+    def __init__(
+     self,
+     global_control: ExecutionController,
+     *,
+     approval_handler: Callable[..., dict[str, object]] | None = None,
+     connector_id: str | None = None,
+    ) -> None:
         """Create an empty Agent-control registry.
 
         Args:
@@ -169,6 +175,10 @@ class SessionRunControl:
         self.global_control = global_control
         self._lock = threading.RLock()
         self._agents: dict[str, AgentControlView] = {}
+        self.approval_handler = approval_handler
+        self.connector_id = connector_id
+        # Live scheduler callback registered for the current execution attempt.
+        self._invoker: Callable[[str, str], bool] | None = None
 
     def for_agent(self, agent_id: str) -> AgentControlView:
         """Return the persistent local control view for one Agent.
@@ -185,6 +195,50 @@ class SessionRunControl:
                 view = AgentControlView(self, agent_id)
                 self._agents[agent_id] = view
             return view
+
+    def bind_invoker(self, invoker: Callable[[str, str], bool] | None) -> None:
+        """Bind the live scheduler callback used to wake an idle Agent.
+
+        Args:
+            invoker: Callback taking ``(agent_id, message)`` and returning
+                whether the active scheduler accepted the new user turn.
+        """
+        with self._lock:
+            self._invoker = invoker
+
+    def unbind_invoker(self) -> None:
+        """Detach the live scheduler callback when the attempt finishes."""
+        with self._lock:
+            self._invoker = None
+
+    def invoke(self, agent_id: str, message: str) -> tuple[str, ...]:
+        """Schedule a fresh user turn for one idle or terminal live Agent.
+
+        Args:
+            agent_id: Concrete Agent identity known to the active attempt.
+            message: Non-empty user instruction for the new turn.
+
+        Returns:
+            The concrete recipient tuple.
+
+        Raises:
+            ValueError: If no message is supplied or scope is ``all``.
+            KeyError: If the Agent is unknown to the active attempt.
+            RuntimeError: If no live scheduler accepts the invocation.
+        """
+        if not message.strip():
+            raise ValueError("message is required")
+        if agent_id == "all":
+            raise ValueError("invoke requires a concrete agent_id")
+        with self._lock:
+            if agent_id not in self._agents:
+                raise KeyError(agent_id)
+            invoker = self._invoker
+        if invoker is None:
+            raise RuntimeError("Session has no active Agent invocation boundary")
+        if not invoker(agent_id, message):
+            raise RuntimeError("Agent invocation could not be scheduled; the run is finishing")
+        return (agent_id,)
 
     def forget_agent(self, agent_id: str) -> None:
         """Drop one Agent's control view after it leaves the live graph.

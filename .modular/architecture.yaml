@@ -9,8 +9,9 @@ modules:
   frontend: {owns: [configuration_interaction]}
   settings_module: {owns: [future_run_profile, request_timeout_validation]}
   llmfetcher: {owns: [provider_dispatch, timeout_enforcement, retry_classification]}
-  execution_service: {owns: [turn_scope, execution_lifecycle]}
-  lifecycle_projection: {owns: [ordered_durable_lifecycle_events, sse_following]}
+  execution_service: {owns: [turn_scope, execution_lifecycle_coordination]}
+  lifecycle_projection: {owns: [read_only_lifecycle_projection, sse_following]}
+  execution_module: {owns: [attempt_lifecycle, trace_database, immutable_trace_content, durable_stream_ranges]}
 allowed_edges:
   - tool_module -> capability_modules
   - api -> application_services
@@ -21,6 +22,10 @@ allowed_edges:
   - api -> lifecycle_projection
   - frontend -> lifecycle_projection
   - execution_service -> llmfetcher
+  - execution_service -> execution_module
+  - console_module -> execution_module
+  - lifecycle_projection -> execution_module
+  - execution_module -> llmfetcher
 forbidden_edges:
   - frontend -> mcp_sdk
   - api -> credential_files
@@ -29,4 +34,32 @@ forbidden_edges:
   - settings_module -> provider_sdk
   - frontend -> provider_sdk
   - frontend -> execution_service
+  - frontend -> execution_module
+  - llmfetcher -> execution_module
 validation: PASS
+
+# Model discovery uses frontend -> api -> application_services -> llmfetcher.
+# Discovery transport/normalization belongs to llmfetcher; credentials stay in connector store.
+
+# Cache accounting v2 design: .modular/cache-accounting-design.md (design PASS; not implemented).
+# Handler owns raw provider mapping; llmfetcher owns IR/aggregation; frontend consumes API only.
+
+# Agent workspace proposal: .modular/agent-workspace-design.md. Design PASS, runtime not implemented.
+# Editor draft/UI graph are presentation; durable workflow belongs to ConsoleState/SwarmGraphService.
+
+# Durable context storage implemented: context_handlers owns canonical SQLite head/summaries/compactions.
+# Existing handler -> storage / Agent -> fetcher / host -> llmfetcher directions remain unchanged.
+# DB commits are authoritative; JSON/journal are mirrors/notifications. No automatic legacy conversion.
+
+# Agent semantics AS-01 scoped architecture PASS (docs/agent-semantics-design.md).
+# Existing edges extended: kernel owns facts/tasks, console owns definition/history
+# mirror, application coordinates rebuild, projection is read-only, UI uses API.
+# No new runtime cross-layer direction; task-history store is inside console_module.
+
+# Notes scope contract PASS: note_module owns stores/policy; context reads per request.
+# Existing frontend -> api -> capabilities direction, no SDK or storage in UI.
+
+# Trace v1 implemented; scoped Architecture PASS: trace-storage-schema-design.md / trace-storage-schema.sql.
+# TraceStore inside execution_module owns session trace DB/content/streams.
+# Existing frontend -> API -> application/projection -> execution storage direction.
+# llmfetcher emits facts; context remains independent; no cross-DB private SQL or legacy migration.

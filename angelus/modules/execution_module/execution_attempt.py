@@ -11,11 +11,13 @@ from pathlib import Path
 from typing import Any, Generic, TypeVar
 
 from llmfetcher.execution import ExecutionController, StopMode
+from llmfetcher.agent import AgentRunStopped
 
 from .checkpoint_store import CheckpointStore, _write_json_atomically
 from .journal import ExecutionJournal
 from .state import ExecutionSnapshot, ExecutionState
 from .trace_buffer import TraceBuffer
+from .trace_store import TraceStore
 
 
 ResultT = TypeVar("ResultT")
@@ -81,7 +83,9 @@ class ExecutionAttempt(Generic[ResultT]):
         # Cancellation/resource authority consumed by Agent, LLM, and tools.
         self.controller = ExecutionController()
         # Append-only source of durable lifecycle facts for this attempt.
-        self.journal = ExecutionJournal(self.root / "execution.events.ndjson", self.execution_id)
+        self.trace = TraceStore(root, session_id, create=True)
+        self.trace.register_execution(self.execution_id, attempt)
+        self.journal = ExecutionJournal(self.trace.path, self.execution_id, store=self.trace)
         # Generation writer for graph/context snapshots associated with journal.
         self.checkpoints = CheckpointStore(self.root, self.journal)
         # Current lifecycle state, changed only while holding _lock.
@@ -101,12 +105,17 @@ class ExecutionAttempt(Generic[ResultT]):
         self._ephemeral_sequence = 0
         # Coalescing durable copy of the same deltas: a hard kill loses at most
         # one flush window instead of the whole in-flight round.
-        self._stream = TraceBuffer(self.root / "execution.stream.ndjson")
+        self._stream = TraceBuffer(self.trace, self.execution_id)
         # Serializes lifecycle fields, journal ordering, and manifest updates.
         self._lock = threading.RLock()
+        # In-memory MCP sampling/elicitation approvals scoped to this attempt.
+        self._mcp_approvals: dict[str, dict[str, Any]] = {}
+        self._mcp_remembered_approvals: set[tuple[str, str]] = set()
+        self._mcp_approval_condition = threading.Condition(self._lock)
+        self._sse_subscribers =0
 
-    def publish_ephemeral(self, event_type: str, data: dict[str, Any], *, agent: str = "", message: str = "", usage: dict[str, Any] | None = None) -> None:
-        """Publish one live transport event and its durable write-behind copy."""
+    def publish_ephemeral(self, event_type: str, data: dict[str, Any], *, agent: str = "", message: str = "", usage: dict[str, Any] | None = None, persist: bool = True) -> None:
+        """Publish one live transport event and optionally its trace copy."""
         with self._lock:
             self._ephemeral_sequence += 1
             record = {
@@ -114,11 +123,15 @@ class ExecutionAttempt(Generic[ResultT]):
                 "message": message, "usage": usage or {}, "data": data,
                 "ephemeral": True, "ephemeral_sequence": self._ephemeral_sequence,
             }
+            if persist:
+                self._stream.append(record)
             self._ephemeral_events.append(record)
             if len(self._ephemeral_events) > 4096:
                 del self._ephemeral_events[:-2048]
-        # Disk I/O stays outside the lifecycle lock; the buffer coalesces it.
-        self._stream.append(record)
+
+
+    def flush_trace(self) -> None:
+        self._stream.flush()
 
     def ephemeral_cursor(self) -> int:
         with self._lock:
@@ -153,6 +166,120 @@ class ExecutionAttempt(Generic[ResultT]):
             self._state = state
             self.journal.append("execution_state_changed", {"state": state, **(data or {})}, sync=False)
 
+    def request_mcp_approval(self, server: str, agent: str, capability: str, details: dict[str, Any]) -> dict[str, Any]:
+        """Block one MCP capability request until a browser or stop resolves it.
+
+        Args:
+            server: Configured MCP server name.
+            agent: Concrete Agent that initiated the request.
+            capability: ``sampling`` or ``elicitation``.
+            details: Credential-free request summary for display.
+
+        Returns:
+            Browser decision mapping, or an explicit rejection when the
+            execution is stopped/expired without a subscriber.
+        """
+        key = (server, capability)
+        with self._mcp_approval_condition:
+            if capability == "sampling" and key in self._mcp_remembered_approvals:
+                return {"decision": "allow", "remember": True}
+            if self._sse_subscribers <=0:
+                return {"decision": "reject", "reason": "no_browser_client"}
+            if self._done.is_set():
+                return {"decision": "reject", "reason": "execution_finished"}
+            approval_id = uuid.uuid4().hex
+            record = {
+                "id": approval_id, "server": server, "agent": agent,
+                "capability": capability, "details": dict(details or {}),
+                "created_at": time.time(), "response": None,
+            }
+            self._mcp_approvals[approval_id] = record
+        self.publish_ephemeral(
+            "mcp_approval_requested",
+            {key: value for key, value in record.items() if key != "response"},
+            agent=agent,
+            persist=False,
+        )
+        with self._mcp_approval_condition:
+            self._mcp_approval_condition.wait_for(
+                lambda: self._mcp_approvals.get(approval_id, {}).get("response") is not None or self._done.is_set(),
+                timeout=300,
+            )
+            response = self._mcp_approvals.pop(approval_id, {}).get("response")
+            return response if isinstance(response, dict) else {"decision": "reject", "reason": "timeout"}
+
+    def resolve_mcp_approval(self, approval_id: str, response: dict[str, Any]) -> dict[str, Any]:
+        """Resolve one pending MCP approval and optionally remember it.
+
+        Args:
+            approval_id: Opaque identifier emitted in the live approval event.
+            response: Browser decision mapping with ``decision``, optional
+            ``remember`` and elicitation ``content``.
+
+        Returns:
+            Credential-free audit summary for the HTTP response.
+
+        Raises:
+            KeyError: When the approval is unknown or was already resolved.
+            ValueError: When ``decision`` is not allow/reject.
+        """
+        with self._mcp_approval_condition:
+            record = self._mcp_approvals.get(approval_id)
+            if record is None or record.get("response") is not None:
+                raise KeyError(approval_id)
+            decision = str(response.get("decision", ""))
+            if decision not in {"allow", "reject"}:
+                raise ValueError("decision must be allow or reject")
+            remember = bool(response.get("remember", False))
+            content: dict[str, str] = {}
+            if decision == "allow" and record.get("capability") == "elicitation":
+                allowed = set((record.get("details") or {}).get("fields") or [])
+                raw = response.get("content") if isinstance(response.get("content"), dict) else {}
+                content = {
+                    str(key): str(value)
+                    for key, value in raw.items()
+                    if not allowed or str(key) in allowed
+                }
+            sanitized: dict[str, Any] = {"decision": decision, "remember": remember}
+            if content:
+                sanitized["content"] = content
+            record["response"] = sanitized
+            if remember and decision == "allow":
+                self._mcp_remembered_approvals.add((str(record.get("server", "")), str(record.get("capability", ""))))
+            self._mcp_approval_condition.notify_all()
+            return {
+                "server": record.get("server", ""),
+                "agent": record.get("agent", ""),
+                "capability": record.get("capability", ""),
+                "decision": decision,
+                "remember": remember,
+                "fields": sorted(content.keys()),
+            }
+
+    def attach_sse(self) -> None:
+        """Register one live browser SSE consumer for approval reachability."""
+        with self._mcp_approval_condition:
+            self._sse_subscribers +=1
+
+    def detach_sse(self) -> None:
+        """Drop one SSE consumer; reject pending approvals when nobody remains."""
+        with self._mcp_approval_condition:
+            self._sse_subscribers = max(0, self._sse_subscribers -1)
+            remaining = self._sse_subscribers
+        if remaining ==0:
+            self._reject_pending_approvals("browser_disconnected")
+
+    def _reject_pending_approvals(self, reason: str) -> None:
+        """Reject every unresolved MCP approval so blocked tool threads exit."""
+        with self._mcp_approval_condition:
+            changed = False
+            for record in self._mcp_approvals.values():
+                if record.get("response") is None:
+                    record["response"] = {"decision": "reject", "reason": reason}
+                    changed = True
+            if changed:
+                self._mcp_approval_condition.notify_all()
+
     def request_stop(self, *, force: bool, reason: str) -> ExecutionSnapshot:
         """Record one stop request and propagate it to every resource owner.
 
@@ -171,6 +298,7 @@ class ExecutionAttempt(Generic[ResultT]):
             self._state = ExecutionState.FORCE_STOPPING if request.mode is StopMode.FORCE else ExecutionState.STOPPING
             self.journal.append("stop_requested", {"mode": request.mode, "reason": request.reason, "requested_at": request.requested_at})
             self._write_manifest()
+            self._reject_pending_approvals("force_stop" if force else "stop_requested")
             return self.snapshot()
 
     def wait(self, timeout: float | None = None) -> bool:
@@ -218,7 +346,7 @@ class ExecutionAttempt(Generic[ResultT]):
             self._finished_at = time.time()
             try:
                 self._stream.flush()
-            except OSError as exc:
+            except Exception as exc:
                 # Record the failure; the interruption itself must still land.
                 self._error = f"{reason}; TraceFlushError: {exc}"
             self.journal.append("execution_interrupted", {"reason": reason})
@@ -231,35 +359,46 @@ class ExecutionAttempt(Generic[ResultT]):
         journal event.  A previously recorded interruption is intentionally
         not overwritten when a late worker finally returns.
         """
+        failure = None
         try:
             result = operation(self.controller)
+            self._stream.flush()
         except BaseException as exc:
-            with self._lock:
-                if self._state is not ExecutionState.INTERRUPTED:
-                    self._error = f"{type(exc).__name__}: {exc}"
-                    self._state = ExecutionState.STOPPED if self.controller.should_stop() else ExecutionState.FAILED
-                    self.journal.append("execution_stopped" if self._state is ExecutionState.STOPPED else "execution_failed", {"error": self._error})
-        else:
-            with self._lock:
-                self._result = result
-                if self._state is not ExecutionState.INTERRUPTED:
-                    self._state = ExecutionState.STOPPED if self.controller.should_stop() else ExecutionState.COMPLETED
-                    self.journal.append("execution_stopped" if self._state is ExecutionState.STOPPED else "execution_completed", {})
-        finally:
+            failure = exc
             try:
-                with self._lock:
+                self._stream.flush()
+            except Exception as flush_error:
+                failure = RuntimeError(f'{exc}; TraceFlushError: {flush_error}')
+        try:
+            with self._lock:
+                if self._state is not ExecutionState.INTERRUPTED:
+                    if failure is not None:
+                        self._error = f'{type(failure).__name__}: {failure}'
+                        stopped = self.controller.should_stop() or isinstance(failure, AgentRunStopped)
+                        self._state = ExecutionState.STOPPED if stopped else ExecutionState.FAILED
+                    else:
+                        self._result = result
+                        self._state = ExecutionState.STOPPED if self.controller.should_stop() else ExecutionState.COMPLETED
+                    event_type = {ExecutionState.COMPLETED:'execution_completed',
+                                  ExecutionState.STOPPED:'execution_stopped',
+                                  ExecutionState.FAILED:'execution_failed'}[self._state]
                     try:
-                        self._stream.close()
-                    except (OSError, RuntimeError) as exc:
-                        if self._error is None:
-                            self._error = f"TraceFlushError: {exc}"
+                        self.journal.append(event_type, {'error':self._error} if self._error else {})
+                    except Exception as commit_error:
+                        # A failed trace commit must never leave a successful
+                        # status in the independently readable manifest.
+                        self._state = ExecutionState.FAILED
+                        self._error = f'{self._error or ""}; TraceCommitError: {commit_error}'.lstrip('; ')
+                try:
+                    self._stream.close()
+                except Exception as close_error:
+                    self._error = f'{self._error or ""}; TraceFlushError: {close_error}'.lstrip('; ')
+                if self._finished_at is None:
                     self._finished_at = time.time()
-                    self._write_manifest()
-            finally:
-                # Always release waiters, even when persisting the manifest
-                # fails: otherwise a manifest write error would hang
-                # ``wait()`` until its timeout and mask the original failure.
-                self._done.set()
+                self._write_manifest()
+        finally:
+            self._reject_pending_approvals("execution_finished")
+            self._done.set()
 
     def _write_manifest(self) -> None:
         """Atomically project current lifecycle and latest checkpoint to manifest.

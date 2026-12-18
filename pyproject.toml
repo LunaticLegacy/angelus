@@ -10,7 +10,7 @@ license = "Apache-2.0"
 requires-python = ">=3.12"
 dependencies = [
     "fastapi",
-    "llmfetcher>=0.6.0,<0.7.0",
+    "llmfetcher>=0.7.1,<0.8.0",
     "markdown-it-py",
     "mcp>=2,<3",
     "pydantic",
@@ -31,6 +31,7 @@ angelus-web = "angelus.cli:main"
 include = ["angelus*", "frontend*"]
 
 [tool.setuptools.package-data]
+"angelus.modules.execution_module" = ["trace_schema.sql"]
 frontend = ["templates/*", "static/*", "static/**/*", "dist/*", "dist/**/*"]
 
 [tool.setuptools.dynamic]

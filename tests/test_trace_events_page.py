@@ -1,6 +1,8 @@
 """Trace paging reads durable journals, and restart reconciles live attempts."""
 
 from __future__ import annotations
+from trace_fixtures import write_facts
+from angelus.modules.execution_module.journal import ExecutionJournal
 
 import json
 from pathlib import Path
@@ -16,25 +18,7 @@ def _write_attempt(state_path: Path, execution_id: str, count: int) -> Path:
     """Create one durable attempt with ``count`` journal facts."""
     attempt = state_path / "executions" / execution_id
     attempt.mkdir(parents=True)
-    lines = [
-        json.dumps(
-            {
-                "event_id": f"e{index}",
-                "execution_id": execution_id,
-                "type": "agent:round",
-                "timestamp": 1000 + index,
-                "agent": "coordinator",
-                "message": f"round {index}",
-                "usage": {},
-                "duration_ms": 1,
-                "data": {"index": index},
-            }
-        )
-        for index in range(count)
-    ]
-    (attempt / "execution.events.ndjson").write_text(
-        "\n".join(lines) + "\n", encoding="utf-8"
-    )
+    write_facts(attempt/'execution.events.ndjson',[{'type':'agent:round','data':{'index':index}} for index in range(count)])
     (attempt / "execution-manifest.json").write_text(
         json.dumps(
             {
@@ -71,17 +55,18 @@ class JournalTailTests(unittest.TestCase):
             self.assertFalse(third.has_more)
             self.assertIsNone(third.next_before)
 
-    def test_ignores_a_torn_trailing_line(self) -> None:
-        """A crash-truncated last line is skipped, never invented."""
+    def test_uncommitted_transaction_is_not_observable(self):
         with TemporaryDirectory() as directory:
-            attempt = _write_attempt(Path(directory), "exec1", 2)
-            path = attempt / "execution.events.ndjson"
-            with path.open("a", encoding="utf-8") as handle:
-                handle.write('{"event_id": "torn"')
-
-            page = read_journal_before(path, None, 5)
-
-            self.assertEqual([1, 0], [item["data"]["index"] for item in page.events])
+            attempt=_write_attempt(Path(directory),'exec1',2)
+            journal=ExecutionJournal(attempt/'execution.events.ndjson','exec1',create=False)
+            try:
+                with journal.store.connection(write=True) as db:
+                    db.execute("UPDATE events SET message='uncommitted' WHERE execution_id='exec1'")
+                    page=read_journal_before(attempt/'execution.events.ndjson',None,5)
+                    self.assertTrue(all(item['message']!='uncommitted' for item in page.events))
+                    raise RuntimeError('simulated crash')
+            except RuntimeError:pass
+            self.assertEqual(2,len(read_journal_before(attempt/'execution.events.ndjson',None,5).events))
 
 
 class TraceEventsPageTests(unittest.TestCase):
@@ -143,12 +128,7 @@ class ReconcileTests(unittest.TestCase):
             updated = json.loads(manifest_path.read_text(encoding="utf-8"))
             self.assertEqual("interrupted", updated["state"])
             self.assertEqual("host_restart", updated["error"])
-            types = [
-                json.loads(line)["type"]
-                for line in (attempt / "execution.events.ndjson")
-                .read_text(encoding="utf-8")
-                .splitlines()
-            ]
+            types=[event['type'] for event in ExecutionJournal(attempt/'execution.events.ndjson','exec1',create=False).events()]
             self.assertEqual("execution_interrupted", types[-1])
             # Idempotent: a second pass changes nothing.
             self.assertEqual((), reconcile_interrupted_attempts(Path(directory)))

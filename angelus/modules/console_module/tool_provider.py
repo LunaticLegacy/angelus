@@ -37,12 +37,17 @@ class ConsoleToolProvider:
         """
         if role not in {"coordinator", "worker"}:
             return []
+        execution = getattr(session, "execution", None)
+        session_id = getattr(execution, "session_id", "")
+        def control_agent(agent_id: str, action: str, reason: str) -> object:
+            return self._core.execution_service.control(session_id, agent_id, action, "", reason)
         return SessionConsoleTools(
             session,
             ToolPermissionPolicy(policy.categories, policy.tools),
             self._core.session_service.create_runtime_worker,
             agent_name or ("coordinator" if role == "coordinator" else "worker"),
             swarm_graph=self._core.swarm_graph,
+            control_agent=control_agent,
         ).build()
 
 
@@ -72,6 +77,7 @@ def console_tool_registration(core: "AngelusCore") -> ToolProviderRegistration:
             ToolDefinition("swarm_set_router", "swarm", "设置路由", "配置固定后继目标。", "console", frozenset({"coordinator", "worker"})),
             ToolDefinition("swarm_add_worker", "swarm", "添加 Worker", "创建并持久化一个动态 Worker。", "console", frozenset({"coordinator", "worker"})),
             ToolDefinition("swarm_remove_worker", "swarm", "移除 Worker", "移除 Worker 及其图连接。", "console", frozenset({"coordinator", "worker"})),
+            ToolDefinition("swarm_stop_worker", "swarm", "停止 Worker", "软停止或硬停止一个运行中的 Worker。", "console", frozenset({"coordinator", "worker"})),
             ToolDefinition("swarm_info", "swarm", "读取 Swarm 信息", "查看当前执行图和调度信息。", "console", frozenset({"coordinator", "worker"})),
             ToolDefinition("dispatch_subagent", "swarm", "分发子任务", "创建 Worker 并立即分发一个结构化任务。", "console", frozenset({"coordinator", "worker"})),
             ToolDefinition("dispatch_subagents", "swarm", "批量分发子任务", "创建多个 Worker 并分发独立任务。", "console", frozenset({"coordinator", "worker"})),

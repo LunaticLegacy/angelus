@@ -1,11 +1,14 @@
 """Read and edit the Session-owned console without a second runtime state."""
 from __future__ import annotations
 
+from ...execution_module import is_active_state
+
 import hashlib
 import json
+import sqlite3
 import threading
 from collections import OrderedDict
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Sequence, cast
 
@@ -17,6 +20,7 @@ from llmfetcher.context_handlers import (
 from llmfetcher.context_handlers.linear import read_persisted_archive_page, read_persisted_context_page
 from llmfetcher.context_handlers.linear.codec import tool_result_from_dict
 from llmfetcher.context_handlers.storage import SQLiteContextStorage
+from llmfetcher.context_handlers.durable import DurableContextStore, is_durable_pointer, read_context_metadata
 from llmfetcher.graph_memory.models import GraphMemoryState
 from llmfetcher.graph_memory.projection import ContextGraphProjection
 from llmfetcher.llm_types import (
@@ -29,8 +33,9 @@ from llmfetcher.llm_types import (
 )
 
 from ..console_state import ConsoleDomainError
-from ...execution_module import ExecutionState
+from ...execution_module import ExecutionJournal, ExecutionState
 from ...execution_module.journal_tail import read_journal_before
+from ...execution_module.trace_store import TraceStore
 from ...run_graph_module import RunGraphProjector
 from .types import (
     CONTEXT_BLOCK_LABELS,
@@ -58,6 +63,13 @@ from .types import (
 if TYPE_CHECKING:
     from ....core import AngelusCore
 
+
+
+@dataclass(frozen=True)
+class _CallJournalSource:
+    """Read-only identity adapter; never restores a live execution attempt."""
+    execution_id: str
+    journal: ExecutionJournal
 
 
 class ConsoleProjectionService:
@@ -91,7 +103,7 @@ class ConsoleProjectionService:
     def _idle(self, session_id: str) -> None:
         """Reject static graph edits while an attempt is live."""
         session = self._session(session_id); snapshot = session.execution.snapshot() if session.execution else None
-        if snapshot and snapshot.state in {ExecutionState.RUNNING, ExecutionState.STOPPING, ExecutionState.FORCE_STOPPING}:
+        if snapshot and is_active_state(snapshot.state):
             raise ConsoleDomainError("graph editing is unavailable while the session is running")
 
     def workflow(self, session_id: str) -> dict[str, object]:
@@ -105,7 +117,7 @@ class ConsoleProjectionService:
         """
         return self._core.swarm_graph.topology(session_id)
 
-    def graph(self, session_id: str, execution_id: str | None = None) -> dict[str, object]:
+    def graph(self, session_id: str, execution_id: str | None = None, *, execution_only: bool = False) -> dict[str, object]:
         """Project one selected/latest execution as the Session execution graph.
 
         Args:
@@ -116,7 +128,7 @@ class ConsoleProjectionService:
         Returns:
             The canonical graph snapshot from the topology gateway.
         """
-        return self._core.swarm_graph.snapshot(session_id, execution_id)
+        return self._core.swarm_graph.snapshot(session_id, execution_id, execution_only=execution_only)
 
     def graph_events(self, session_id: str, cursor: int = 0, execution_id: str | None = None) -> dict[str, object]:
         """Return only normalized RunGraph events for one attempt."""
@@ -138,7 +150,7 @@ class ConsoleProjectionService:
         graph = self.graph(session_id); return {"node_count": len(graph["nodes"]), "edge_count": len(graph["edges"]), "running": not self._is_idle(session_id), "state": graph["state"]}
     def _is_idle(self, session_id: str) -> bool:
         """Return whether static graph changes are currently permitted."""
-        session=self._session(session_id); return not session.execution or session.execution.snapshot().state not in {ExecutionState.RUNNING, ExecutionState.STOPPING, ExecutionState.FORCE_STOPPING}
+        session=self._session(session_id); return not session.execution or not is_active_state(session.execution.snapshot().state)
 
     def agents(self, session_id: str) -> dict[str, object]:
         """Return safe Agent metadata and real context statistics.
@@ -177,6 +189,12 @@ class ConsoleProjectionService:
                 "state": node.get("state"),
                 "parent": parent_id,
                 "parent_id": parent_id,
+                "reply_to": node.get("reply_to"),
+                "created_by": node.get("created_by"),
+                "dispatched_by": node.get("dispatched_by"),
+                "participation": node.get("participation", "unknown"),
+                "task_id": node.get("task_id"),
+                "plan_task_id": node.get("plan_task_id"),
                 "context": context,
             })
         return {"agents": agents}
@@ -274,26 +292,22 @@ class ConsoleProjectionService:
         scopes: dict[str, UsageScope] = {}
         journal_mtimes: dict[str, float] = {}
         found = False
+        seen_usage_attempts=set()
         executions = root / "executions"
-        for journal_path in executions.glob("*/execution.events.ndjson"):
-            try:
-                lines = journal_path.read_text(encoding="utf-8").splitlines()
-                modified = journal_path.stat().st_mtime
-            except OSError:
-                continue
-            execution = journal_path.parent.name
-            scope = scopes.setdefault(
-                execution, UsageScope(all=CallUsage(), primary=CallUsage())
-            )
-            journal_mtimes[execution] = modified
-            for line in lines:
-                try:
-                    event = json.loads(line)
-                except (TypeError, ValueError):
-                    continue
+        store = TraceStore(root)
+        for directory in executions.glob('*'):
+            if not directory.is_dir(): continue
+            execution = directory.name
+            scope = scopes.setdefault(execution, UsageScope(all=CallUsage(), primary=CallUsage()))
+            journal_mtimes[execution] = self._execution_manifest(directory / 'execution-manifest.json').get('started_at') or 0
+            journal = ExecutionJournal(directory / 'execution.events.ndjson', execution, store=store)
+            for event in journal.events(hydrate=False):
                 if not isinstance(event, dict) or event.get("type") not in {"agent:usage", "agent:internal_usage"}:
                     continue
                 data = event.get("data") if isinstance(event.get("data"), dict) else {}
+                trace_attempt=data.get('attempt_id')
+                if trace_attempt and trace_attempt in seen_usage_attempts:continue
+                if trace_attempt:seen_usage_attempts.add(trace_attempt)
                 value = data.get("usage") if isinstance(data, dict) else None
                 value = value if value is not None else event.get("usage")
                 if not self._add_call_usage(lifetime.all, value):
@@ -344,14 +358,12 @@ class ConsoleProjectionService:
         timeline; the aggregate ``usage`` projection keeps its own fallback.
         """
         root = self._core.workspaces.get(session_id).state_path
-        points: dict[tuple[str, str, int, str], dict[str, object]] = {}
+        points: dict[tuple, dict[str, object]] = {}
+        seen_usage_attempts=set()
         attempts: list[dict[str, object]] = []
         compactions: dict[tuple[str, int], dict[str, object]] = {}
 
         for execution_dir in sorted((root / "executions").glob("*")):
-            journal_path = execution_dir / "execution.events.ndjson"
-            if not journal_path.is_file():
-                continue
             manifest = self._execution_manifest(execution_dir / "execution-manifest.json")
             execution_id = str(manifest.get("execution_id") or execution_dir.name)
             attempt = manifest.get("attempt")
@@ -362,20 +374,16 @@ class ConsoleProjectionService:
                 "finished_at": manifest.get("finished_at"),
                 "state": manifest.get("state"),
             })
-            try:
-                lines = journal_path.read_text(encoding="utf-8").splitlines()
-            except OSError:
-                continue
-            for line in lines:
-                try:
-                    event = json.loads(line)
-                except (TypeError, ValueError):
-                    continue
+            journal = ExecutionJournal(execution_dir / 'execution.events.ndjson', execution_id,create=False)
+            for event in journal.events(hydrate=False):
                 if not isinstance(event, dict):
                     continue
                 etype = event.get("type")
                 data = event.get("data") if isinstance(event.get("data"), dict) else {}
                 if etype in {"agent:usage", "agent:internal_usage"}:
+                    trace_attempt=data.get('attempt_id')
+                    if trace_attempt and trace_attempt in seen_usage_attempts:continue
+                    if trace_attempt:seen_usage_attempts.add(trace_attempt)
                     usage = self._usage_values(data.get("usage") if isinstance(data.get("usage"), dict) else event.get("usage"))
                     if usage is None or not any(usage.values()):
                         continue
@@ -384,7 +392,7 @@ class ConsoleProjectionService:
                         continue
                     agent = str(event.get("agent") or data.get("agent") or "unknown")
                     kind = "internal" if etype == "agent:internal_usage" else str(data.get("kind") or "primary")
-                    key = (execution_id, agent, round_idx, kind)
+                    key = (execution_id, agent, round_idx, kind, data.get("call_id") or data.get("invocation_id"))
                     point = points.get(key)
                     if point is None:
                         point = self._series_point(execution_id, attempt, round_idx, agent, kind,
@@ -405,7 +413,7 @@ class ConsoleProjectionService:
                     if not isinstance(round_idx, int):
                         continue
                     agent = str(event.get("agent") or "unknown")
-                    key = (execution_id, agent, round_idx, "primary")
+                    key = (execution_id, agent, round_idx, "primary", data.get("call_id") or data.get("invocation_id"))
                     point = points.get(key)
                     if point is None:
                         point = self._series_point(execution_id, attempt, round_idx, agent, "primary",
@@ -580,22 +588,15 @@ class ConsoleProjectionService:
         Returns:
             Events plus pagination cursor and durable offset.
         """
-        session=self._session(session_id); attempt=session.execution.attempt if session.execution else None
-        start=max(0, cursor); maximum=max(1,min(limit,500))
-        if attempt is None:
-            return {"events": [], "next_cursor": None, "has_more": False, "durable_offset": 0}
-        # Stream the append-only file and stop once the page is full plus one
-        # look-ahead fact, so a page never materializes the whole journal.
-        page=[]; has_more=False
-        for index, item in enumerate(attempt.journal.events()):
-            if index < start:
-                continue
-            if len(page) >= maximum:
-                has_more=True
-                break
-            page.append(self._event_payload(item))
-        next_cursor=start+len(page)
-        return {"events": page, "next_cursor": next_cursor if has_more else None, "has_more": has_more, "durable_offset": page[-1].get("offset", 0) if page else 0}
+        source = self._call_journal_source(session_id, None)
+        if source is None:
+            return {'events': [], 'next_cursor': None, 'has_more': False, 'durable_offset': 0}
+        maximum=max(1,min(limit,500))
+        page=source.journal.store.events(source.execution_id,after=max(0,cursor),limit=maximum+1,hydrate=True)
+        more=len(page)>maximum;page=page[:maximum]
+        next_cursor=page[-1]['seq'] if page else cursor
+        return {'events':[self._event_payload(e) for e in page], 'next_cursor':next_cursor if more else None,
+                'has_more':more,'durable_offset':next_cursor}
 
     def event_page(self, session_id: str, execution_id: str | None = None,
                    before: int | None = None, limit: int = 200) -> dict[str, object]:
@@ -609,7 +610,7 @@ class ConsoleProjectionService:
         Args:
             session_id: Stable Session identity to inspect.
             execution_id: Attempt to read; ``None`` selects the newest one.
-            before: Byte offset returned as ``next_before`` by a prior page.
+            before: Exclusive durable sequence returned as ``next_before``.
             limit: Maximum events, bounded to 1-500.
 
         Returns:
@@ -625,6 +626,7 @@ class ConsoleProjectionService:
             "next_before": page.next_before,
             "has_more": page.has_more,
             "execution_id": attempt_root.name,
+            "durable_offset": TraceStore(self._execution_root(session_id)).last_seq(attempt_root.name),
         }
 
     def event_attempts(self, session_id: str) -> list[dict[str, object]]:
@@ -690,11 +692,15 @@ class ConsoleProjectionService:
         """Resolve one attempt directory, or the newest one when unspecified."""
         executions = root / "executions"
         if execution_id:
+            if execution_id in {'.','..'} or '/' in execution_id or '\\' in execution_id:
+                raise ConsoleDomainError('invalid execution id')
             candidate = executions / execution_id
+            if candidate.is_symlink() or candidate.resolve().parent != executions.resolve():
+                raise ConsoleDomainError('execution is outside this Session')
             return candidate if candidate.is_dir() else None
         if not executions.is_dir():
             return None
-        candidates = [path for path in executions.iterdir() if path.is_dir()]
+        candidates = [path for path in executions.iterdir() if path.is_dir() and not path.is_symlink()]
         if not candidates:
             return None
         return max(
@@ -718,54 +724,38 @@ class ConsoleProjectionService:
         return attempt.ephemeral_cursor() if attempt is not None else 0
 
     def ephemeral_events(self, session_id: str, cursor: int = 0) -> dict[str, object]:
-        """Page live deltas, falling back to the write-behind file after restart.
+        """Page the active attempt's live transport events.
 
-        The in-memory attempt disappears with its process, but the buffer
-        fsynced the last window to ``execution.stream.ndjson``; the fallback
-        keeps those deltas readable instead of reporting an empty stream.
+        Restart recovery uses trace_streams/trace_stream byte ranges; persisted
+        text is never expanded back into individual token delta envelopes.
         """
         session = self._session(session_id)
         attempt = session.execution.attempt if session.execution else None
         events = (
             attempt.ephemeral_events(cursor)
             if attempt is not None
-            else self._persisted_stream_events(session_id, cursor)
+            else []
         )
         next_cursor = max([cursor, *(int(item.get("ephemeral_sequence", cursor)) for item in events)])
         return {"events": events, "next_cursor": next_cursor}
 
-    def _persisted_stream_events(self, session_id: str, cursor: int) -> list[dict[str, object]]:
-        """Read the newest attempt's write-behind stream without a live attempt."""
-        attempt_root = self._attempt_root(self._execution_root(session_id), None)
-        if attempt_root is None:
-            return []
-        path = attempt_root / "execution.stream.ndjson"
-        if not path.is_file():
-            return []
-        events: list[dict[str, object]] = []
-        for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
-            try:
-                value = json.loads(line)
-            except json.JSONDecodeError:
-                continue
-            if not isinstance(value, dict):
-                continue
-            sequence = value.get("stream_sequence")
-            if not isinstance(sequence, int) or isinstance(sequence, bool) or sequence <= cursor:
-                continue
-            events.append({
-                "event": "lifecycle",
-                "type": value.get("type", "agent:stream_delta"),
-                "agent": value.get("agent", ""),
-                "message": value.get("message", ""),
-                "usage": value.get("usage", {}),
-                "data": value.get("data", {}),
-                "ephemeral": True,
-                "ephemeral_sequence": sequence,
-            })
-            if len(events) >= 500:
-                break
-        return events
+    def trace_streams(self, session_id, execution_id=None):
+        source=self._call_journal_source(session_id,execution_id)
+        return {'execution_id':source.execution_id if source else None,
+                'streams':source.journal.store.stream_headers(source.execution_id) if source else []}
+
+    def trace_stream(self, session_id, stream_id, after_byte=0, max_bytes=65536):
+        self._session(session_id)
+        return TraceStore(self._execution_root(session_id)).stream(stream_id,after_byte=after_byte,max_bytes=max_bytes)
+
+    def trace_call(self, session_id, call_id):
+        self._session(session_id)
+        from .trace_calls import call_detail
+        return call_detail(self, TraceStore(self._execution_root(session_id)), call_id)
+
+    def trace_request(self, session_id, attempt_id):
+        self._session(session_id)
+        return TraceStore(self._execution_root(session_id)).request(attempt_id)
 
     def add_worker(self, session_id: str, name: str, system_prompt: str) -> dict[str, object]:
         """Add one worker to an idle Session graph.
@@ -1069,9 +1059,8 @@ class ConsoleProjectionService:
 
         Args:
             session_id: Stable identity of the owning Session.
-            name: Optional requested Agent identity; ``None`` and ``all`` use
-                the coordinator because cross-Agent timeline merge is not a
-                durable ordering contract.
+            name: Concrete Agent, or all for the newest 20 entries per Agent.
+                Omitted identity retains the coordinator default.
             before: Exclusive older-than timeline cursor from a prior page.
             limit: Requested number of entries, bounded by context storage.
 
@@ -1079,6 +1068,8 @@ class ConsoleProjectionService:
             Chronological chat messages, pagination information, and the
             concrete Agent identity that supplied the page.
         """
+        if name=='all':
+            return self._all_agent_messages(session_id)
         resolved_name = "coordinator" if name in {None, "", "all"} else name
         agent = self._agent(session_id, resolved_name)
         # ``available_tools`` is a names-only projection of the live Agent's
@@ -1106,10 +1097,41 @@ class ConsoleProjectionService:
             # what the Agent sent and got back, so arguments/results/images are
             # restored here.  The privacy scoping (index-only) applies to the
             # raw journal ``events()`` and the calls ledger, not to this view.
-            messages.append(self._entry_card(session_id, entry, results))
+            messages.append({**self._entry_card(session_id, entry, results),"agent":resolved_name})
         return {"agent": resolved_name, "messages": messages, "steering": steering,
                 "available_tools": available_tools,
                 "next_cursor": next_cursor, "has_more": next_cursor is not None}
+
+    def _all_agent_messages(self, session_id):
+        """Bounded overview: newest 20 entries per persisted Agent, no shared cursor."""
+        self._session(session_id)
+        root=self._execution_root(session_id)/'agents'
+        messages=[]
+        paths=sorted(root.glob('*/context.json')) if root.is_dir() else []
+        for path in paths:
+            if path.is_symlink() or path.parent.is_symlink():continue
+            agent=path.parent.name
+            try:
+                entries,_,_=read_persisted_context_page(path,limit=20,include_archive=True)
+                results=self._page_tool_results(path,entries)
+            except (OSError,sqlite3.Error,ValueError) as error:
+                raise ConsoleDomainError(f'cannot read persisted context for {agent}: {error}') from error
+            cards=[{**self._entry_card(session_id,entry,results),'agent':agent} for entry in entries]
+            # User rows have no stored wall time. Position them next to their
+            # own next timed entry; never compare independent Agent timelines.
+            previous=0.0
+            for index,card in enumerate(cards):
+                value=card.get('created_at') or card.get('timestamp')
+                if not isinstance(value,(int,float)) or value<=0:
+                    value=next((item.get('created_at') or item.get('timestamp') for item in cards[index+1:] if isinstance(item.get('created_at') or item.get('timestamp'),(int,float)) and (item.get('created_at') or item.get('timestamp'))>0),previous)
+                    card['order_inferred']=True
+                previous=float(value);card['_order']=previous
+            messages.extend(cards)
+        messages.sort(key=lambda card:(card['_order'],card['agent'],card.get('timeline',0)))
+        for card in messages:card.pop('_order',None)
+        return {'agent':'all','messages':messages,'steering':self.steering(session_id,'all'),
+                'available_tools':[],'next_cursor':None,'has_more':False,'per_agent_limit':20,
+                'ordering':'recorded_time_with_per_agent_fallback'}
 
     def _image_previews(self, session_id: str, references: list[dict[str, Any]]) -> list[dict[str, Any]]:
         """Return only Session-local image URLs, keeping missing refs visible."""
@@ -1145,14 +1167,9 @@ class ConsoleProjectionService:
 
     def _journal_signature(self, attempt: object) -> tuple[str, int, str] | None:
         """Return the (path, committed byte size, execution id) cache key."""
-        path = getattr(getattr(attempt, "journal", None), "path", None)
-        if path is None:
-            return None
-        try:
-            size = Path(path).stat().st_size
-        except OSError:
-            return None
-        return (str(path), size, str(getattr(attempt, "execution_id", "")))
+        journal = getattr(attempt, 'journal', None)
+        if journal is None or not hasattr(journal, 'cursor'): return None
+        return (str(journal.path), journal.cursor, str(getattr(attempt,'execution_id','')))
 
     def _cached_steering(self, attempt: object) -> list[dict[str, object]]:
         """Reduce steering records once per journal state, appending only new lines.
@@ -1186,18 +1203,8 @@ class ConsoleProjectionService:
                 # the durable bytes; discard it and re-read from the start.
                 state = {"records": {}, "cursor": 0}
             if size > state["cursor"]:
-                with open(path, "rb") as handle:
-                    handle.seek(state["cursor"])
-                    chunk = handle.read(size - state["cursor"])
-                for line in chunk.split(b"\n"):
-                    if not line:
-                        continue
-                    try:
-                        event = json.loads(line)
-                    except (json.JSONDecodeError, UnicodeDecodeError):
-                        continue
-                    if isinstance(event, dict):
-                        self._reduce_steering_event(state["records"], event)
+                for event in attempt.journal.events(after=state['cursor']):
+                    self._reduce_steering_event(state['records'], event)
                 state["cursor"] = size
             records = self._steering_records(state["records"])
             self._steering_state = (path, execution, state)
@@ -1258,44 +1265,58 @@ class ConsoleProjectionService:
 
     # -- LLM call ledger ------------------------------------------------
 
-    def calls(self, session_id: str, name: str, limit: int = 200) -> CallsPayload:
+    def calls(self, session_id: str, name: str, limit: int = 200,
+              execution_id: str | None = None) -> CallsPayload:
         """Project every real LLM call made by one Agent from the journal.
 
         Args:
             session_id: Stable identity of the Session to inspect.
             name: Valid coordinator or worker identity.
             limit: Maximum newest calls to return, bounded to a safe window.
+            execution_id: Explicit durable attempt, or live/latest when omitted.
 
         Returns:
             Sequence-ordered primary and internal call records, their aggregate
             statistics, and whether older calls were dropped by the window.
         """
         agent = self._agent(session_id, name)
-        session = self._session(session_id)
-        attempt = session.execution.attempt if session.execution else None
+        attempt = self._call_journal_source(session_id, execution_id)
         # ``available_tools`` is the same names-only registry projection used by
         # the chat tab: an unmaterialized role honestly reports no tools.
         available_tools = sorted(
             tool.name for tool in agent.tool_handler.get_all_tools()
         ) if agent is not None else []
         empty = CallsPayload(agent=name, calls=[], available_tools=available_tools,
-                             request_config=None, stats=CallsStats(), has_more=False)
+                             request_config=None, stats=CallsStats(), has_more=False,
+                             execution_id=getattr(getattr(attempt, "journal", None), "execution_id", None))
         if attempt is None:
             return empty
-        state = self._cached_calls(attempt)
-        records = [record for record in self._calls_records(state)
-                   if record.agent == name]
-        if not records:
-            return empty
-        maximum = max(1, min(int(limit), self._CALLS_WINDOW_LIMIT))
-        bucket = state.agents.get(name)
-        return CallsPayload(
-            agent=name,
-            calls=records[-maximum:],
-            available_tools=available_tools,
-            request_config=bucket.request if bucket is not None else None,
-            stats=self._calls_stats(records),
-            has_more=len(records) > maximum,
+        from .trace_calls import calls_payload
+        return calls_payload(self, attempt.journal.store, attempt.execution_id, name, limit, available_tools)
+
+    def _call_journal_source(self, session_id: str, execution_id: str | None):
+        """Resolve live or persisted journal data without mutating the executor."""
+        session = self._session(session_id)
+        if execution_id is None:
+            attempt = session.execution.attempt if session.execution else None
+            if attempt is not None:
+                return attempt
+        elif (not execution_id or execution_id in {".", ".."}
+              or "/" in execution_id or "\\" in execution_id):
+            raise ConsoleDomainError("invalid execution id")
+        root = self._execution_root(session_id)
+        attempt_root = self._attempt_root(root, execution_id)
+        if attempt_root is None:
+            if execution_id is not None:
+                raise KeyError("unknown execution")
+            return None
+        if attempt_root.resolve().parent != (root / "executions").resolve():
+            raise ConsoleDomainError("execution is outside this session")
+        journal_path = attempt_root / "execution.events.ndjson"
+        if journal_path.is_symlink():
+            raise ConsoleDomainError("execution journal must not be a symbolic link")
+        return _CallJournalSource(
+            attempt_root.name, ExecutionJournal(journal_path, attempt_root.name,create=False),
         )
 
     @staticmethod
@@ -1351,18 +1372,8 @@ class ConsoleProjectionService:
                 # so the cached prefix no longer matches the durable bytes.
                 state = CallsState()
             if size > state.cursor:
-                with open(path, "rb") as handle:
-                    handle.seek(state.cursor)
-                    chunk = handle.read(size - state.cursor)
-                for line in chunk.split(b"\n"):
-                    if not line:
-                        continue
-                    try:
-                        event = json.loads(line)
-                    except (json.JSONDecodeError, UnicodeDecodeError):
-                        continue
-                    if isinstance(event, dict):
-                        self._reduce_calls_event(state, event)
+                for event in attempt.journal.events(after=state.cursor):
+                    self._reduce_calls_event(state, event)
                 state.cursor = size
             self._calls_state = (path, execution, state)
             self._calls_cache[signature] = state
@@ -1784,7 +1795,7 @@ class ConsoleProjectionService:
         stale = False
         try:
             if context_path.is_file():
-                pointer = json.loads(context_path.read_text(encoding="utf-8"))
+                pointer = read_context_metadata(context_path)
                 if isinstance(pointer, dict):
                     graph_name = pointer.get("graph_checkpoint")
                     if isinstance(graph_name, str) and graph_name:
@@ -1794,9 +1805,28 @@ class ConsoleProjectionService:
             if not graph_path.is_file():
                 return ContextGraphProjection.empty()
             state = GraphMemoryState.from_dict(json.loads(graph_path.read_text(encoding="utf-8")))
-        except (OSError, ValueError, KeyError, TypeError) as exc:
+        except (OSError, sqlite3.Error, ValueError, KeyError, TypeError) as exc:
             raise ConsoleDomainError(f"cannot read persisted entity graph: {exc}") from exc
         return ContextGraphProjection.from_state(state, stale=stale)
+
+    def compaction_history(self, session_id, name, *, before=None, limit=50):
+        self._agent(session_id,name)
+        path=self._context_path(session_id,name)
+        if not path.is_file():return {'available':False,'compactions':[],'next_before':None,'has_more':False}
+        try:
+            pointer=json.loads(path.read_text(encoding='utf-8'))
+            if not is_durable_pointer(pointer):return {'available':False,'compactions':[],'next_before':None,'has_more':False}
+            store=DurableContextStore.from_pointer(path,pointer)
+            return {'available':True,**store.list_compactions(before=before,limit=limit)}
+        except (OSError,sqlite3.Error,ValueError) as error:raise ConsoleDomainError(f'cannot read compaction history: {error}') from error
+
+    def compaction_record(self, session_id, name, compaction_id):
+        self._agent(session_id,name)
+        path=self._context_path(session_id,name)
+        if not path.is_file():raise KeyError('unknown compaction')
+        try:
+            return DurableContextStore.from_pointer(path).get_compaction(compaction_id)
+        except (OSError,sqlite3.Error,ValueError) as error:raise ConsoleDomainError(f'cannot read compaction record: {error}') from error
 
     def compaction_input(self, session_id: str, name: str) -> dict[str, object]:
         """Reconstruct the next compaction request without provider I/O.

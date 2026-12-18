@@ -9,7 +9,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Angelus · Agent Workbench</title>
     <link rel="icon" type="image/svg+xml" href="/static/angelus-icon.svg?v=2" />
-    <link rel="stylesheet" href="/static/app.css?v=desktop-agent-21" />
+    <link rel="stylesheet" href="/static/app.css?v=sidebar-width-1" />
   </head>
   <body>
     <dialog id="notes-edit-dialog" class="session-dialog notes-edit-dialog" aria-labelledby="notes-edit-title">
@@ -25,17 +25,34 @@
     <dialog id="mcp-approval-dialog" class="session-dialog" aria-labelledby="mcp-approval-title">
       <form id="mcp-approval-form" class="session-dialog-form"><input id="mcp-approval-id" type="hidden" /><h2 id="mcp-approval-title">MCP 请求授权</h2><p id="mcp-approval-summary"></p><div id="mcp-approval-fields" class="mcp-approval-fields"></div><label class="toggle-line"><span>允许并在当前会话记住</span><input id="mcp-approval-remember" type="checkbox" /><i></i></label><div class="session-dialog-actions"><button id="reject-mcp-approval" type="button">拒绝</button><button type="submit">仅本次允许</button></div></form>
     </dialog>
-    <dialog id="new-session-dialog" class="session-dialog" aria-labelledby="new-session-title">
-      <form id="new-session-form" class="session-dialog-form">
-        <h2 id="new-session-title">新建会话</h2>
-        <label for="new-session-name">会话名称</label>
-        <input id="new-session-name" name="name" maxlength="80" required autocomplete="off" placeholder="例如：资料检索" />
-        <label for="new-session-path">已有项目目录（可选）</label>
-        <div class="session-path-picker"><input id="new-session-path" name="project_path" placeholder="留空则使用会话专属工作目录" /><button id="choose-session-directory" type="button" title="选择已有项目目录">选择目录</button></div>
-        <p id="new-session-feedback" class="session-dialog-feedback" aria-live="polite"></p>
-        <div class="session-dialog-actions"><button id="cancel-new-session" type="button">取消</button><button type="submit">创建并进入</button></div>
-      </form>
-    </dialog>
+
+
+ <dialog id="import-session-dialog" class="session-dialog import-session-dialog" aria-labelledby="import-session-title">
+ <form id="import-session-form" class="session-dialog-form">
+ <h2 id="import-session-title" data-i18n="session.importTitle">导入会话</h2>
+ <p class="session-dialog-note" data-i18n="session.importHint">选择 .angelus-session 归档文件，导入前可先查看内容预览。</p>
+ <label for="import-session-file" data-i18n="session.importFile">会话归档文件</label>
+ <input id="import-session-file" type="file" accept=".angelus-session,application/zip,application/octet-stream" />
+ <section id="import-session-preview" class="import-session-preview" hidden>
+ <label for="import-session-name" data-i18n="dialog.sessionName">会话名称</label>
+ <input id="import-session-name" maxlength="200" autocomplete="off" />
+ <dl id="import-session-summary" class="import-session-summary"></dl>
+ <p id="import-session-warnings" class="session-dialog-note import-session-warnings" hidden></p>
+ </section>
+ <p id="import-session-feedback" class="session-dialog-feedback" aria-live="polite"></p>
+ <div class="session-dialog-actions"><button id="cancel-import-session" type="button" data-i18n="dialog.cancel">取消</button><button id="import-session-submit" type="submit" data-i18n="session.importSubmit" disabled>导入会话</button></div>
+ </form>
+ </dialog>
+ <dialog id="rename-session-dialog" class="session-dialog" aria-labelledby="rename-session-title">
+ <form id="rename-session-form" class="session-dialog-form">
+ <h2 id="rename-session-title" data-i18n="session.renameTitle">重命名会话</h2>
+ <label for="rename-session-name" data-i18n="dialog.sessionName">会话名称</label>
+ <input id="rename-session-name" name="name" maxlength="80" required autocomplete="off" />
+ <p id="rename-session-feedback" class="session-dialog-feedback" aria-live="polite"></p>
+ <div class="session-dialog-actions"><button id="cancel-rename-session" type="button" data-i18n="dialog.cancel">取消</button><button id="rename-session-submit" type="submit" data-i18n="session.renameSave">保存</button></div>
+ </form>
+ </dialog>
+
     <dialog id="new-connector-dialog" class="session-dialog" aria-labelledby="new-connector-title">
       <form id="new-connector-form" class="session-dialog-form">
         <h2 id="new-connector-title">保存连接器</h2>
@@ -46,7 +63,7 @@
     </dialog>
     <dialog id="settings-dialog" class="session-dialog settings-dialog" aria-labelledby="settings-title">
       <div class="settings-dialog-form">
-        <header class="settings-dialog-head"><div><p class="eyebrow">WORKBENCH</p><h2 id="settings-title">设置</h2></div><button id="close-settings" class="dialog-close" type="button" data-icon="close" aria-label="关闭设置" onclick="document.getElementById('settings-dialog').close()"></button></header>
+        <header class="settings-dialog-head"><div><p class="eyebrow">WORKBENCH</p><h2 id="settings-title">设置</h2></div><button id="close-settings" class="dialog-close" type="button" data-icon="close" aria-label="关闭设置"></button></header>
         <div class="settings-dialog-body">
           <nav class="settings-navigation" aria-label="设置类别" role="tablist">
             <button class="settings-nav-item active" type="button" data-settings-section="connection" role="tab" aria-selected="true">连接器</button>
@@ -59,11 +76,29 @@
           </nav>
           <div class="settings-pages">
         <section data-settings-panel="connection" class="settings-page active" role="tabpanel">
-          <div class="settings-page-heading"><div><h3>连接器</h3><p><b>全局共享</b> · 连接配置保存在本机受限文件中。</p></div><div><button id="new-connector" class="mini-button" type="button" data-icon="plus" title="保存为新连接"></button><button id="delete-connector" class="mini-button danger" type="button" data-icon="close" title="删除连接"></button></div></div>
-          <div class="connection-field"><i></i><select id="connector" aria-label="选择已保存连接"><option value="">未保存的临时连接</option></select><button id="save-connector" type="button" title="保存当前连接">保存</button></div>
-          <div class="model-chip"><span class="model-symbol" data-icon="model"></span><div><strong id="model-label">模型配置</strong><small id="provider-label">OpenAI compatible</small></div><i></i></div>
-          <div class="settings-fields"><label>Provider<select id="provider"><option value="openai">OpenAI compatible</option><option value="kimi-code">Kimi Code</option><option value="anthropic">Anthropic</option><option value="litellm">LiteLLM</option><option value="openvino">OpenVINO</option><option value="onnxruntime">ONNX Runtime</option></select></label><label>模型<input id="model" placeholder="gpt-4.1-mini" /></label><label>API URL<input id="api-url" placeholder="https://api.openai.com/v1" /></label><label>API Key<input id="api-key" type="password" autocomplete="off" placeholder="仅保留在当前浏览器" /></label></div>
-          <p id="provider-hint" class="provider-hint" hidden></p>
+          <div class="settings-page-heading"><div><h3>连接器</h3><p data-i18n="connectors.shared">全局保存，供所有会话选择</p></div><button id="new-connector" class="connector-primary" type="button" data-i18n="connectors.new">＋ 新建连接器</button></div>
+          <select id="connector" hidden aria-hidden="true" tabindex="-1"></select>
+          <div class="connector-workspace">
+            <aside class="connector-sidebar"><input id="connector-search" type="search" data-i18n-placeholder="connectors.search" placeholder="搜索连接器" /><div id="connector-list" class="connector-list" aria-label="连接器"></div></aside>
+            <div id="connector-editor" class="connector-editor">
+              <header class="connector-detail-heading"><div><h4 id="connector-editor-title"></h4><p id="connector-editor-subtitle"></p></div><span id="connector-draft-status" role="status"></span></header>
+              <div class="connector-editor-fields">
+              <label><span data-i18n="connectors.name">名称</span><input id="connector-name" maxlength="80" autocomplete="off" /></label>
+              <div class="settings-fields"><label><span data-i18n="connectors.protocol">接口协议</span><select id="provider"><option value="openai">OpenAI compatible</option><option value="kimi-code">Kimi Code</option><option value="anthropic">Anthropic</option><option value="litellm">LiteLLM</option><option value="openvino">OpenVINO</option><option value="onnxruntime">ONNX Runtime</option></select></label><label><span data-i18n="connectors.apiUrl">API 地址</span><input id="api-url" placeholder="https://api.openai.com/v1" /></label></div>
+              <label><span data-i18n="models.label">模型</span><div class="connector-model-input"><input id="model" data-i18n-placeholder="connectors.modelPlaceholder" placeholder="搜索或直接输入模型 ID" autocomplete="off" /><button id="fetch-models" type="button" data-i18n="models.fetch">获取模型</button></div></label>
+              <div class="model-discovery"><p id="model-discovery-feedback" role="status" aria-live="polite"></p><div id="remote-models" class="remote-models" aria-label="模型候选" hidden></div><p data-i18n="connectors.modelHelp">从服务获取候选后点击选择，或直接输入自定义模型 ID。</p><details><summary data-i18n="models.endpoint">模型列表地址（高级）</summary><input id="models-url" type="url" data-i18n-placeholder="models.endpointHint" data-i18n-aria-label="models.endpoint" /></details></div>
+              <label><span>API Key</span><input id="api-key" type="password" autocomplete="off" /></label><p id="connector-key-status" class="connector-note"></p>
+              <p id="provider-hint" class="provider-hint" hidden></p>
+              <p id="connector-shared-warning" class="connector-note" data-i18n="connectors.sharedWarning">保存修改将影响所有使用此连接器的会话。</p>
+              </div>
+              <footer class="connector-activation">
+              <div class="connector-editor-actions"><button id="test-connector" type="button" data-i18n="connectors.test">测试连接</button><button id="save-connector" class="connector-primary" type="button" data-i18n="connectors.save">保存修改</button></div>
+              <p class="connector-note" data-i18n="connectors.testHint">测试会发送一条简短的模型请求，可能产生少量费用。</p>
+              <p id="connector-editor-feedback" role="status" aria-live="polite"></p>
+<div class="connector-binding-actions"><div><button id="use-connector" class="connector-primary" type="button" data-i18n="connectors.use">用于当前会话</button><p id="connector-binding-status"></p></div><button id="delete-connector" class="connector-delete" type="button" data-i18n="connectors.delete">删除连接器</button></div></footer>
+              <span id="model-label" hidden></span><span id="provider-label" hidden></span>
+            </div>
+          </div>
         </section>
         <section data-settings-panel="agent" class="settings-page" role="tabpanel">
           <div class="settings-page-heading"><div><h3>Agent 执行</h3><p id="profile-status"><b>会话 Coordinator</b> · 正在加载持久化运行档案。</p></div><label>编辑<select id="profile-scope" aria-label="运行档案编辑范围"><option value="agent">当前会话 Coordinator</option><option value="global">全局默认</option></select></label><button id="restore-profile-inheritance" class="mini-button" type="button" data-icon="refresh" title="恢复继承全局默认"></button></div>
@@ -91,10 +126,11 @@
           <p id="plugin-settings-feedback" class="plugin-settings-feedback" aria-live="polite"></p>
           <div class="plugin-settings-layout"><div id="plugin-status-list" class="plugin-status-list" aria-label="插件状态"></div><div id="plugin-settings-detail" class="plugin-settings-detail"><p class="empty">选择一个声明设置能力的插件以查看配置。</p></div></div>
         </section>
-         <section data-settings-panel="language" class="settings-page" role="tabpanel">
-           <div class="settings-page-heading"><div><h3>语言</h3><p>选择工作台界面语言，切换会立即生效并保存在本机。</p></div></div>
-           <label class="language-setting" for="settings-language">界面语言<select id="settings-language"><option value="zh-CN">简体中文</option><option value="en">English</option></select></label>
-         </section>
+ <section data-settings-panel="language" class="settings-page" role="tabpanel">
+ <div class="settings-page-heading"><div><h3>语言</h3><p data-i18n="settings.language.hint">选择工作台界面语言，切换会立即生效并保存在本机。</p></div></div>
+ <label class="language-setting" for="settings-language"><span data-i18n="settings.language.label">界面语言</span><select id="settings-language"><option value="zh-CN">简体中文</option><option value="en">English</option></select></label>
+ <section id="language-coverage" class="language-coverage" aria-live="polite"></section>
+ </section>
          <section data-settings-panel="future" class="settings-page settings-placeholder" role="tabpanel"><span>⌘</span><h3>更多设置</h3><p>这里会容纳未来的工作台偏好、检索策略与高级运行选项。</p></section>
           </div>
         </div>
@@ -103,11 +139,11 @@
     <dialog id="context-graph-dialog" class="session-dialog context-graph-dialog" aria-labelledby="context-dialog-title">
       <div class="context-graph-dialog-body">
         <header class="context-graph-dialog-head"><div><p class="eyebrow">AGENT CONTEXT</p><h2 id="context-dialog-title">Agent 上下文</h2><p id="context-dialog-subtitle">选择一种检查方式。</p></div><button id="close-context-graph" class="dialog-close" type="button" data-icon="close" aria-label="关闭 Agent 上下文检查器"></button></header>
-        <div class="context-dialog-tabs" role="tablist" aria-label="Agent 上下文查看方式"><button type="button" role="tab" id="context-tab-graph" data-context-dialog-tab="graph" aria-controls="context-panel-graph" aria-selected="true">实体图</button><button type="button" role="tab" id="context-tab-prompt" data-context-dialog-tab="prompt" aria-controls="context-panel-prompt" aria-selected="false">上下文</button><button type="button" role="tab" id="context-tab-compaction" data-context-dialog-tab="compaction" aria-controls="context-panel-compaction" aria-selected="false">压缩输入</button><button type="button" role="tab" id="context-tab-calls" data-context-dialog-tab="calls" aria-controls="context-panel-calls" aria-selected="false">调用</button></div>
+        <div class="context-dialog-tabs" role="tablist" aria-label="Agent 上下文查看方式"><button type="button" role="tab" id="context-tab-prompt" data-context-dialog-tab="prompt" aria-controls="context-panel-prompt" aria-selected="true">上下文</button><button type="button" role="tab" id="context-tab-calls" data-context-dialog-tab="calls" aria-controls="context-panel-calls" aria-selected="false">调用</button><button type="button" role="tab" id="context-tab-compaction" data-context-dialog-tab="compaction" aria-controls="context-panel-compaction" aria-selected="false">压缩输入</button><button type="button" role="tab" id="context-tab-graph" data-context-dialog-tab="graph" aria-controls="context-panel-graph" aria-selected="false">实体图</button></div>
         <section id="context-panel-graph" class="context-dialog-panel" role="tabpanel" aria-labelledby="context-tab-graph"><div id="context-graph-summary" class="context-graph-summary"></div><div id="context-graph-canvas" class="context-graph-canvas" aria-label="上下文实体关系图"></div><div class="context-graph-details"><section><h3>实体</h3><div id="context-graph-nodes" class="context-graph-nodes"></div></section><section><h3>详情</h3><div id="context-graph-detail" class="context-graph-detail"><p class="empty">点击图中的实体查看其摘要、出现时间和关联。</p></div></section></div></section>
-        <section id="context-panel-prompt" class="context-dialog-panel context-transcript" role="tabpanel" aria-labelledby="context-tab-prompt" hidden><header><div><p class="eyebrow">NEXT REQUEST PREVIEW</p><h3 id="context-transcript-title">下一次模型请求预览</h3><p id="context-request-note">临时拼接，不发送、不写入 checkpoint 或 journal；不保存 API key 或 endpoint。</p></div><span id="context-prompt-status" class="context-prompt-status">—</span></header><div id="context-request-stats" class="context-request-stats" aria-label="实时请求长度统计"></div><div class="context-metadata" aria-labelledby="context-metadata-title"><h4 id="context-metadata-title">上下文记录元数据</h4><div class="context-metadata-scroll"><table><thead><tr><th>索引</th><th>来源</th><th>类型</th><th>长度</th><th>时间线</th></tr></thead><tbody id="context-metadata-list"><tr><td colspan="5">正在读取…</td></tr></tbody></table></div></div><pre id="context-prompt-preview" class="context-prompt-preview"><span class="empty">选择 Agent 后读取当前上下文。</span></pre></section>
+        <section id="context-panel-prompt" class="context-dialog-panel context-transcript context-reader" role="tabpanel" aria-labelledby="context-tab-prompt" hidden></section>
         <section id="context-panel-compaction" class="context-dialog-panel context-transcript" role="tabpanel" aria-labelledby="context-tab-compaction" hidden><header><div><p class="eyebrow">COMPACTION REQUEST</p><h3 id="context-compaction-title">完整压缩模型请求预览</h3><p id="context-compaction-note">压缩触发时会发送给压缩模型的完整请求；实时从当前 checkpoint 重建，只拼接、不发送。</p></div><span id="context-compaction-status" class="context-prompt-status">—</span></header><div id="context-compaction-stats" class="context-request-stats" aria-label="压缩输入长度统计"></div><pre id="context-compaction-preview" class="context-prompt-preview"><span class="empty">选择 Agent 后拼接完整压缩请求。</span></pre></section>
-<section id="context-panel-calls" class="context-dialog-panel context-transcript" role="tabpanel" aria-labelledby="context-tab-calls" hidden><header><div><p class="eyebrow">LLM CALL LEDGER</p><h3 id="context-calls-title">真实模型调用账本</h3><p id="context-calls-note">只读投影自 append-only journal：每轮输入/输出（首条消息、助手回复、推理、工具参数与结果）仅来自 agent:llm_request、agent:round、agent:tools_completed 等新格式事件，单条内容最多 2000 字符；运行不变的 system prompt 与工具 schema 每个 Agent 只存一次；legacy remote_request 只提供索引，绝不展示其请求体。</p></div><span id="context-calls-status" class="context-prompt-status">—</span></header><div id="context-calls-stats" class="context-request-stats" aria-label="真实调用聚合统计"></div><div id="context-calls-request" class="call-request-config-wrap" hidden></div><div id="context-calls-available" class="available-tools" aria-label="agent 可见哪些 tool"></div><div class="context-graph-details context-calls-details"><section><h3>主调用（primary）</h3><div class="context-calls-scroll"><table class="context-calls-table"><thead><tr><th>轮次</th><th>模型</th><th>尝试</th><th>重试</th><th>消息</th><th>输入</th><th>usage</th><th>耗时</th><th>来源</th><th>请求 ID</th><th>本轮用了哪些 tool</th><th>本轮输入/输出</th></tr></thead><tbody id="context-calls-primary"><tr><td colspan="12">选择 Agent 后读取调用账本。</td></tr></tbody></table></div></section><section><h3>内部调用（internal）</h3><div class="context-calls-scroll"><table class="context-calls-table"><thead><tr><th>类型</th><th>说明</th><th>usage</th><th>时间线</th><th>ID</th></tr></thead><tbody id="context-calls-internal"><tr><td colspan="5">尚无内部调用。</td></tr></tbody></table></div></section></div></section>
+        <section id="context-panel-calls" class="context-dialog-panel context-transcript call-reader" role="tabpanel" aria-labelledby="context-tab-calls" hidden></section>
       </div>
     </dialog>
     <dialog id="external-agent-hub-dialog" class="external-hub-dialog" aria-label="External Agent Hub">
@@ -118,36 +154,109 @@
       <button id="toggle-sidebar" class="shell-toggle sidebar-toggle" type="button" aria-controls="sidebar" aria-expanded="true" title="收起侧栏" aria-label="收起侧栏"><span aria-hidden="true" data-icon="collapse"></span></button>
       <a class="brand" href="/" aria-label="Angelus 工作台首页"><span class="brand-mark"><img src="/static/angelus-icon.svg?v=2" alt="" /></span><span class="brand-copy"><strong>Angelus</strong><small>AGENT WORKBENCH</small></span></a>
 
-       <section class="side-block workspace-section">
-         <span class="side-block-icon" data-icon="sidebar" aria-hidden="true"></span>
-         <div class="side-heading"><span>Workspaces</span><div class="session-actions"><button id="new-workspace" class="plus-button" type="button" data-icon="plus" title="New task" aria-label="New task"></button></div></div>
-         <label class="session-filter"><span aria-hidden="true" data-icon="search"></span><input id="session-filter" type="search" placeholder="Filter sessions" autocomplete="off" /></label>
-         <div class="workspace-picker"><div class="select-field"><select id="workspace" aria-label="Select session"></select><span data-icon="chevron"></span></div></div>
-         <div class="session-list-heading"><span data-i18n="session.recent">Recent sessions</span></div>
-         <div id="recent-sessions" class="recent-sessions"></div>
-       </section>
+        <section class="side-block workspace-section">
+ <span class="side-block-icon" data-icon="sidebar" aria-hidden="true"></span>
+ <button id="new-workspace" class="new-session-button" type="button" title="新建会话" aria-label="新建会话"><span aria-hidden="true">＋</span><span data-i18n="session.new">新建会话</span></button>
+ <button id="import-session" class="new-session-button import-session-button" type="button" title="导入会话" aria-label="导入会话" data-i18n-title="session.importAction" data-i18n-aria-label="session.importAction"><span aria-hidden="true" data-icon="upload"></span><span data-i18n="session.importAction">导入会话</span></button>
 
-       <div class="side-footer"><button id="open-external-agent-hub" type="button" data-icon="external" title="打开 External Agent Hub" aria-label="打开 External Agent Hub"></button><button id="open-settings" type="button" data-icon="settings" title="打开设置" onclick="document.getElementById('settings-dialog').showModal()"></button><button id="theme-toggle" type="button" data-icon="moon" title="切换浅色/深色主题"></button></div>
-    </aside>
-     <main class="main-panel">
+<section id="new-session-editor" class="sidebar-editor" hidden role="region" aria-labelledby="new-session-title">
+ <form id="new-session-form" class="sidebar-editor-form">
+ <h2 id="new-session-title" data-i18n="session.new">新建会话</h2><fieldset>
+ <label for="new-session-project" data-i18n="dialog.projectGroup">项目组</label>
+ <select id="new-session-project" name="project_id" aria-label="项目组" data-i18n-aria-label="dialog.projectGroup"></select>
+ <label for="new-session-name" data-i18n="dialog.sessionName">会话名称</label>
+ <input id="new-session-name" name="name" maxlength="80" required autocomplete="off" placeholder="例如：资料检索" data-i18n-placeholder="sidebarEditor.sessionNameHint" />
+ <label for="new-session-path" data-i18n="sidebarEditor.directory">已有项目目录（可选）</label>
+ <div class="session-path-picker"><input id="new-session-path" name="project_path" placeholder="留空则使用会话专属工作目录" data-i18n-placeholder="sidebarEditor.directoryHint" /><button id="choose-session-directory" type="button" title="选择已有项目目录" data-i18n="sidebarEditor.chooseDirectory">选择目录</button></div>
+ <p id="new-session-feedback" class="session-dialog-feedback" aria-live="polite"></p>
+ <div class="session-dialog-actions"><button id="cancel-new-session" type="button" data-i18n="dialog.cancel">取消</button><button id="new-session-submit" type="submit" data-i18n="sidebarEditor.createSession">创建并进入</button></div>
+ </fieldset></form>
+ </section>
+<section id="new-project-editor" class="sidebar-editor" hidden role="region" aria-labelledby="new-project-title">
+ <form id="new-project-form" class="sidebar-editor-form">
+ <h2 id="new-project-title" data-i18n="dialog.newProject">新建项目组</h2><fieldset>
+ <label for="new-project-name" data-i18n="dialog.projectName">项目组名称</label>
+ <input id="new-project-name" name="name" maxlength="200" required autocomplete="off" placeholder="例如：日常研究" data-i18n-placeholder="dialog.projectNamePlaceholder" />
+ <details><summary data-i18n="sidebarEditor.advanced">高级选项</summary><label for="new-project-id" data-i18n="dialog.projectId">项目组 ID（可选）</label>
+ <input id="new-project-id" name="project_id" maxlength="64" autocomplete="off" pattern="[A-Za-z0-9][A-Za-z0-9_\-]{0,63}" placeholder="留空自动生成" data-i18n-placeholder="dialog.projectIdPlaceholder" />
+ </details><p id="new-project-feedback" class="session-dialog-feedback" aria-live="polite"></p>
+ <div class="session-dialog-actions"><button id="cancel-new-project" type="button" data-i18n="dialog.cancel">取消</button><button id="new-project-submit" type="submit" data-i18n="dialog.createProject">创建项目组</button></div>
+ </fieldset></form>
+ </section>
+<section id="move-session-editor" class="sidebar-editor" hidden role="region" aria-labelledby="move-session-title">
+ <form id="move-session-form" class="sidebar-editor-form">
+ <h2 id="move-session-title" data-i18n="dialog.moveSessionTitle">移动会话</h2><fieldset>
+ <p id="move-session-summary" class="session-dialog-summary"></p>
+ <label for="move-session-target" data-i18n="dialog.moveSessionTarget">目标项目组</label>
+ <select id="move-session-target" name="project_id" aria-label="目标项目组" data-i18n-aria-label="dialog.moveSessionTarget"></select>
+ <p class="session-dialog-note" data-i18n="dialog.moveSessionHint">运行中的会话需先停止才能移动。</p>
+ <p id="move-session-feedback" class="session-dialog-feedback" aria-live="polite"></p>
+ <div class="session-dialog-actions"><button id="cancel-move-session" type="button" data-i18n="dialog.cancel">取消</button><button id="move-session-submit" type="submit" data-i18n="dialog.moveSessionSubmit">移动会话</button></div>
+ </fieldset></form>
+ </section>
+ <label class="session-filter"><span aria-hidden="true" data-icon="search"></span><input id="session-filter" type="search" placeholder="搜索会话或项目组…" autocomplete="off" data-i18n-placeholder="session.filter" /></label>
+ <div id="pinned-section" class="pinned-section" hidden><div class="side-heading"><span data-i18n="nav.pinned">置顶</span></div><div id="pinned-items" class="pinned-items"></div></div>
+ <div class="side-heading project-heading"><span data-i18n="nav.projects">项目组</span><div class="session-actions"><button id="new-project" class="plus-button" type="button" data-icon="plus" title="新建项目组" aria-label="新建项目组" data-i18n-title="dialog.newProject" data-i18n-aria-label="dialog.newProject"></button></div></div>
+ <div class="workspace-picker"><div class="select-field"><select id="workspace" aria-label="Select session"></select><span data-icon="chevron"></span></div></div>
+ <div id="recent-sessions" class="recent-sessions project-tree" aria-label="项目组与会话"></div>
+ </section>
+
+       <div class="side-footer"><button id="open-external-agent-hub" type="button" data-icon="external" title="打开 External Agent Hub" aria-label="打开 External Agent Hub"></button><button id="open-settings" type="button" data-icon="settings" title="打开设置" onclick="document.getElementById('settings-dialog').showModal()"></button><button id="theme-toggle" type="button" data-icon="moon" data-theme-toggle title="切换浅色/深色主题"></button></div>
+
+ <nav id="sidebar-rail" class="sidebar-rail" aria-label="收缩导航" data-i18n-aria-label="navRail.label">
+ <div class="sidebar-rail-primary">
+ <button class="rail-button" type="button" data-rail-action="new-session" data-icon="plus" aria-controls="navigation-panel" title="新建会话" aria-label="新建会话" data-i18n-title="session.new" data-i18n-aria-label="session.new"></button>
+ <button class="rail-button" type="button" data-rail-view="pinned" data-icon="star" aria-controls="navigation-panel" aria-expanded="false" title="置顶" aria-label="置顶" data-i18n-title="nav.pinned" data-i18n-aria-label="nav.pinned"></button>
+ <button class="rail-button" type="button" data-rail-view="projects" data-icon="folder" aria-controls="navigation-panel" aria-expanded="false" title="项目组" aria-label="项目组" data-i18n-title="nav.projects" data-i18n-aria-label="nav.projects"></button>
+ <button class="rail-button" type="button" data-rail-view="sessions" data-icon="sessions" aria-controls="navigation-panel" aria-expanded="false" title="会话" aria-label="会话" data-i18n-title="navRail.sessions" data-i18n-aria-label="navRail.sessions"></button>
+ <button class="rail-button" type="button" data-rail-view="agent" data-icon="agents" aria-controls="navigation-panel" aria-expanded="false" title="请先选择会话后查看 Agent" aria-label="请先选择会话后查看 Agent"></button>
+ </div>
+ <div class="sidebar-rail-secondary">
+ <button class="rail-button" type="button" data-rail-action="hub" data-icon="external" title="打开 External Agent Hub" aria-label="打开 External Agent Hub" data-i18n-title="footer.external" data-i18n-aria-label="footer.external"></button>
+ <button class="rail-button" type="button" data-rail-action="settings" data-icon="settings" title="打开设置" aria-label="打开设置" data-i18n-title="footer.settings" data-i18n-aria-label="footer.settings"></button>
+ <button class="rail-button" type="button" data-rail-action="theme" data-icon="moon" data-theme-toggle title="切换浅色/深色主题" aria-label="切换浅色/深色主题"></button>
+ </div>
+ </nav>
+ </aside>
+ <div id="navigation-panel-backdrop" class="navigation-panel-backdrop" hidden></div>
+ <aside id="navigation-panel" class="navigation-panel" role="dialog" aria-modal="false" aria-labelledby="navigation-panel-title" aria-label="导航面板" hidden></aside>
+     <div id="workspace-stage" class="workspace-stage" data-pane-count="1">
+ <main class="main-panel session-pane" id="session-pane-primary" data-pane="primary">
       <header class="topbar">
         <div class="title"><p>ACTIVE WORKSPACE</p><h1>与你的 Agent 一起工作</h1></div>
-        <div class="run-overview"><span class="status-dot"></span><strong id="status" class="status idle">准备就绪</strong><span class="overview-divider"></span><div><small>Tokens</small><b id="header-tokens">—</b></div><div><small>时长</small><b id="header-duration">—</b></div><button id="stop" class="stop-button" type="button" disabled><span>■</span> 停止</button><button id="force-stop" class="force-button" type="button" disabled>强行停止</button></div>
+        <div class="run-overview"><span class="status-dot"></span><strong id="status" class="status idle" data-pane-field="status">准备就绪</strong><span class="overview-divider"></span><div><small data-i18n="run.tokens">Tokens</small><b id="header-tokens" data-pane-field="header-tokens">—</b></div><div><small data-i18n="run.duration">时长</small><b id="header-duration" data-pane-field="header-duration">—</b></div><button id="split-pane" class="split-pane-button" type="button" data-pane-field="split-pane" aria-pressed="false" title="在右侧打开分屏">分屏</button><button id="stop" class="stop-button" type="button" data-pane-field="stop" disabled><span>■</span> 停止</button><button id="force-stop" class="force-button" type="button" data-pane-field="force-stop" disabled>强行停止</button></div>
       </header>
 
-      <div id="agent-row" class="agent-row"></div>
+      <p id="agent-location" class="agent-location" data-pane-field="agent-location" hidden></p>
 
-      <section id="chat" class="chat"><button id="load-more-messages" class="load-more-messages" type="button" hidden>加载更早消息</button><div class="welcome"><div class="welcome-symbol">✦</div><h2>开始一个新对话</h2><p>配置模型后，把任务交给你的 Agent。<br />执行过程、任务计划和协作关系会实时显示。</p></div></section>
+      <section id="chat" class="chat" data-pane-field="chat"><button id="load-more-messages" class="load-more-messages" type="button" data-pane-field="load-more-messages" hidden>加载更早消息</button><div class="welcome"><div class="welcome-symbol">✦</div><h2>开始一个新对话</h2><p>配置模型后，把任务交给你的 Agent。<br />执行过程、任务计划和协作关系会实时显示。</p></div></section>
 
-      <button id="scroll-to-bottom" class="scroll-to-bottom" type="button" hidden aria-label="滚动到底部" title="滚动到底部"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v13m0 0 6-6m-6 6-6-6" /></svg></button>
+      <button id="scroll-to-bottom" class="scroll-to-bottom" type="button" data-pane-field="scroll-to-bottom" hidden aria-label="滚动到底部" title="滚动到底部"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v13m0 0 6-6m-6 6-6-6" /></svg></button>
 
-      <form id="composer" class="composer"><div class="composer-box"><div class="slash-palette" id="slash-palette" role="listbox" aria-label="斜杠指令" hidden></div><div class="composer-popover" id="composer-connector-panel" role="dialog" aria-label="当前会话连接器" hidden></div><div class="composer-popover" id="composer-tool-panel" role="dialog" aria-label="当前会话的设置" hidden></div><div class="steer-hint" id="steer-hint" hidden><i></i><span id="steer-status">运行中 — 指令会在安全的轮次边界生效</span></div><div id="image-previews" class="image-previews" hidden></div><textarea id="message" placeholder="给 Agent 一个任务… （/ 开头为指令，/help 查看）" rows="1"></textarea><p id="image-feedback" class="image-feedback" role="status" aria-live="polite" hidden></p><div class="composer-meta"><div class="composer-meta-left"><button id="attach-image" class="attach-button" type="button" title="添加图片，也可粘贴或拖入">＋ 图片</button><input id="image-picker" type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden /><button id="attach-file" class="attach-button" type="button" title="添加文件附件">＋ 附件</button><input id="file-picker" type="file" multiple hidden /><div class="composer-scope"><button id="composer-connector" class="composer-chip" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="composer-connector-panel" title="当前会话使用的连接器"><span>临时连接</span></button><button id="composer-tools" class="composer-chip" type="button" data-icon="tool" aria-haspopup="true" aria-expanded="false" aria-controls="composer-tool-panel" title="当前会话的设置：连接器、工具集与上下文块顺序">设置<b id="composer-tools-summary"></b></button></div></div><div class="composer-meta-right"><span id="composer-hint-enter">⌘ Enter 发送</span><span id="composer-hint-newline">Shift / Alt + Enter 换行</span></div></div></div><button id="send" class="send-button" type="submit" data-icon="send" aria-label="发送"></button></form>
+      <form id="composer" class="composer" data-pane-field="composer"><div class="composer-box"><div class="slash-palette" id="slash-palette" data-pane-field="slash-palette" role="listbox" aria-label="斜杠指令" hidden></div><div class="composer-popover" id="composer-connector-panel" data-pane-field="composer-connector-panel" role="dialog" aria-label="当前会话连接器" hidden></div><div class="composer-popover" id="composer-tool-panel" data-pane-field="composer-tool-panel" role="dialog" aria-label="当前会话的设置" hidden></div><div class="steer-hint" id="steer-hint" data-pane-field="steer-hint" hidden><i></i><span id="steer-status" data-pane-field="steer-status">运行中 — 指令会在安全的轮次边界生效</span></div><div id="image-previews" class="image-previews" data-pane-field="image-previews" hidden></div><textarea id="message" data-pane-field="message" data-i18n-placeholder="composer.placeholder" placeholder="给 Agent 一个任务… （/ 开头为指令，/help 查看）" rows="1"></textarea><p id="image-feedback" class="image-feedback" data-pane-field="image-feedback" role="status" aria-live="polite" hidden></p><div class="composer-meta"><div class="composer-meta-left"><div class="composer-add"><button id="composer-add" class="composer-chip" data-pane-field="composer-add" type="button" aria-expanded="false" aria-controls="composer-add-panel" aria-haspopup="menu"><span data-i18n="composer.add">＋ 添加</span></button><div id="composer-add-panel" class="composer-add-panel" data-pane-field="composer-add-panel" role="menu" hidden><button id="attach-image" class="attach-button" data-pane-field="attach-image" type="button" title="添加图片，也可粘贴或拖入">＋ 图片</button><input id="image-picker" type="file" data-pane-field="image-picker" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden /><button id="attach-file" class="attach-button" data-pane-field="attach-file" type="button" title="添加文件附件">＋ 附件</button><input id="file-picker" type="file" data-pane-field="file-picker" multiple hidden /></div></div><div class="composer-scope"><button id="composer-connector" class="composer-chip" data-pane-field="composer-connector" type="button" disabled aria-haspopup="true" aria-expanded="false" aria-controls="composer-connector-panel" title="当前会话使用的连接器"><span>正在读取连接器…</span></button><button id="composer-tools" class="composer-chip" data-pane-field="composer-tools" type="button" data-icon="tool" aria-haspopup="true" aria-expanded="false" aria-controls="composer-tool-panel" title="当前会话的设置：连接器、工具集与上下文块顺序"><span id="composer-tools-label" data-i18n="composer.settings">设置</span><b id="composer-tools-summary" data-pane-field="composer-tools-summary" hidden></b></button></div></div><div class="composer-meta-right"><span id="composer-hint-enter">⌘ Enter 发送</span><span id="composer-hint-newline">Shift / Alt + Enter 换行</span><button id="send" class="send-button" data-pane-field="send" type="submit" data-icon="send" aria-label="发送"></button></div></div></div></form></main>
+ <div id="pane-resizer" class="pane-resizer" role="separator" aria-orientation="vertical" aria-label="调整分屏比例" tabindex="0" hidden></div>
+ </div>
+ <template id="session-pane-template">
+ <main class="main-panel session-pane" data-pane="secondary">
+      <header class="topbar">
+        <div class="title"><p>ACTIVE WORKSPACE</p><h1>与你的 Agent 一起工作</h1></div>
+        <div class="run-overview"><span class="status-dot"></span><strong class="status idle" data-pane-field="status">准备就绪</strong><span class="overview-divider"></span><div><small data-i18n="run.tokens">Tokens</small><b data-pane-field="header-tokens">—</b></div><div><small data-i18n="run.duration">时长</small><b data-pane-field="header-duration">—</b></div><button class="split-pane-button" type="button" data-pane-field="split-pane" aria-pressed="false" title="在右侧打开分屏">分屏</button><button class="stop-button" type="button" data-pane-field="stop" disabled><span>■</span> 停止</button><button class="force-button" type="button" data-pane-field="force-stop" disabled>强行停止</button><button class="pane-close-button" type="button" data-pane-field="close-pane" aria-label="关闭右侧窗格" title="关闭右侧窗格">×</button></div>
+      </header>
+
+      <p class="agent-location" data-pane-field="agent-location" hidden></p>
+
+      <section class="chat" data-pane-field="chat"><button class="load-more-messages" type="button" data-pane-field="load-more-messages" hidden>加载更早消息</button><div class="welcome"><div class="welcome-symbol">✦</div><h2>开始一个新对话</h2><p>配置模型后，把任务交给你的 Agent。<br />执行过程、任务计划和协作关系会实时显示。</p></div></section>
+
+      <button class="scroll-to-bottom" type="button" data-pane-field="scroll-to-bottom" hidden aria-label="滚动到底部" title="滚动到底部"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v13m0 0 6-6m-6 6-6-6" /></svg></button>
+
+      <form class="composer" data-pane-field="composer"><div class="composer-box"><div class="slash-palette" data-pane-field="slash-palette" role="listbox" aria-label="斜杠指令" hidden></div><div class="composer-popover" data-pane-field="composer-connector-panel" role="dialog" aria-label="当前会话连接器" hidden></div><div class="composer-popover" data-pane-field="composer-tool-panel" role="dialog" aria-label="当前会话的设置" hidden></div><div class="steer-hint" data-pane-field="steer-hint" hidden><i></i><span data-pane-field="steer-status">运行中 — 指令会在安全的轮次边界生效</span></div><div class="image-previews" data-pane-field="image-previews" hidden></div><textarea data-pane-field="message" data-i18n-placeholder="composer.placeholder" placeholder="给 Agent 一个任务… （/ 开头为指令，/help 查看）" rows="1"></textarea><p class="image-feedback" data-pane-field="image-feedback" role="status" aria-live="polite" hidden></p><div class="composer-meta"><div class="composer-meta-left"><div class="composer-add"><button class="composer-chip" data-pane-field="composer-add" type="button" aria-expanded="false" aria-controls="composer-add-panel" aria-haspopup="menu"><span data-i18n="composer.add">＋ 添加</span></button><div class="composer-add-panel" data-pane-field="composer-add-panel" role="menu" hidden><button class="attach-button" data-pane-field="attach-image" type="button" title="添加图片，也可粘贴或拖入">＋ 图片</button><input type="file" data-pane-field="image-picker" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden /><button class="attach-button" data-pane-field="attach-file" type="button" title="添加文件附件">＋ 附件</button><input type="file" data-pane-field="file-picker" multiple hidden /></div></div><div class="composer-scope"><button class="composer-chip" data-pane-field="composer-connector" type="button" disabled aria-haspopup="true" aria-expanded="false" aria-controls="composer-connector-panel" title="当前会话使用的连接器"><span>正在读取连接器…</span></button><button class="composer-chip" data-pane-field="composer-tools" type="button" data-icon="tool" aria-haspopup="true" aria-expanded="false" aria-controls="composer-tool-panel" title="当前会话的设置：连接器、工具集与上下文块顺序"><span data-i18n="composer.settings">设置</span><b data-pane-field="composer-tools-summary" hidden></b></button></div></div><div class="composer-meta-right"><span>⌘ Enter 发送</span><span>Shift / Alt + Enter 换行</span><button class="send-button" data-pane-field="send" type="submit" data-icon="send" aria-label="发送"></button></div></div></div></form>
     </main>
-     <aside class="activity" aria-label="会话执行信息" data-inspector-open="false">
+ </template>
+ <aside class="activity" aria-label="会话执行信息" data-inspector-open="false">
        <div class="inspector-business">
          <div class="inspector-panels">
            <section id="inspector-plan" class="inspector-panel active"><div class="section-title"><div><p class="eyebrow">TASK PLAN</p><h3>任务计划</h3></div><button id="refresh-plan" class="refresh-button" type="button" data-icon="refresh"></button></div><label class="plan-agent-picker" for="plan-agent"><span>计划所属 Agent</span><select id="plan-agent" aria-label="选择 Agent 的任务计划"><option value="coordinator">协调者（总计划）</option></select></label><p id="plan-summary" class="plan-summary">Agent 生成的任务计划会显示在这里。</p><div id="task-plan" class="task-plan"><p class="empty">尚未建立任务计划。</p></div></section>
-           <section id="inspector-agents" class="inspector-panel"><div class="section-title"><div><p class="eyebrow">AGENT SWARM</p><h3>协作拓扑</h3></div><button id="refresh-graph" class="refresh-button" type="button" data-icon="refresh"></button></div><p class="agents-legend"><i></i>缩进表示调度关系；任务标签表示当前指派。点击下方 Agent 卡片可查看该 Agent 的上下文。</p><div class="graph-edit-toolbar" id="graph-edit-toolbar" aria-label="图编辑工具栏"><button type="button" id="graph-add-agent" class="graph-edit-button" data-icon="plus" title="添加动态子 Agent">Agent</button><button type="button" id="graph-add-connection" class="graph-edit-button" data-icon="plus" title="添加调度连接">连接</button><button type="button" id="graph-remove-agent" class="graph-edit-button" data-icon="minus" title="删除 Agent">Agent</button><button type="button" id="graph-remove-connection" class="graph-edit-button" data-icon="minus" title="删除连接">连接</button><button type="button" id="graph-set-mapper" class="graph-edit-button" title="设置输入聚合器">Mapper</button><button type="button" id="graph-set-router" class="graph-edit-button" title="设置后继路由">Router</button><span id="graph-edit-status" class="graph-edit-status" title="图编辑状态"></span></div><div id="inspector-agents-list" class="inspector-agents-list"><p class="empty">当前 session 尚未创建 Agent。</p></div></section>
+           <section id="inspector-agents" class="inspector-panel"><div class="section-title"><div><p class="eyebrow">AGENT SWARM</p><h3>协作拓扑</h3></div><button id="refresh-graph" class="refresh-button" type="button" data-icon="refresh"></button></div><p class="agents-legend" data-i18n="agentIdentity.legend">缩进只表示明确的汇报关系；依赖关系请在执行图查看。点击卡片查看上下文。</p><div class="agent-workspace-entry"><div><strong data-i18n="agentEditor.entryTitle">执行图</strong><p id="agent-workspace-entry-summary" data-i18n="agentEditor.entryHint">查看并编辑完整工作流</p></div><button type="button" id="open-agent-workspace" data-i18n="agentEditor.entryOpen">打开面板 ↗</button></div><div id="inspector-agents-list" class="inspector-agents-list"><p class="empty">当前 session 尚未创建 Agent。</p></div></section>
            <section id="inspector-trace" class="inspector-panel"><div class="section-title"><div><p class="eyebrow">EVENT STREAM</p><h3>Trace</h3></div><button id="refresh-trace" class="refresh-button" type="button" data-icon="refresh"></button></div><div id="trace" class="trace"><p class="empty">当前 session 尚无事件。</p></div><button id="load-more-trace" class="load-more-trace" type="button" hidden>加载更早事件</button></section>
            <section id="inspector-usage" class="inspector-panel"><div class="section-title"><div><p class="eyebrow">TOKEN USAGE</p><h3>当前会话用量</h3></div><button id="refresh-usage" class="refresh-button" type="button" data-icon="refresh"></button></div><div id="usage-total" class="usage-total"><p class="empty">尚无已完成的模型调用。</p></div><div id="usage-agents" class="usage-agents"></div></section>
            <section id="inspector-notes" class="inspector-panel notes-panel"></section>
@@ -162,7 +271,10 @@
        </nav>
       </aside>
     <script src="/static/slash.js?v=slash-1"></script>
-    <script type="module" src="/static/app-loader.js?v=loader-2"></script>
+    <dialog id="connector-unsaved-dialog" class="connector-unsaved-dialog"><h3 data-i18n="connectors.unsavedTitle">有未保存的修改</h3><p data-i18n="connectors.unsavedBody">保存后继续，或放弃本次修改。</p><div><button id="connector-keep-editing" type="button" data-i18n="connectors.keepEditing">继续编辑</button><button id="connector-discard" type="button" data-i18n="connectors.discard">放弃修改</button><button id="connector-save-continue" type="button" data-i18n="connectors.saveContinue">保存并继续</button></div></dialog>
+    <dialog id="agent-workspace-dialog" class="agent-workspace-dialog" aria-label="Agent 执行图"></dialog>
+    <dialog id="agent-workspace-unsaved" class="connector-unsaved-dialog"></dialog>
+    <script type="module" src="/static/app-loader.js?v=loader-40"></script>
   </body>
 </html>
 

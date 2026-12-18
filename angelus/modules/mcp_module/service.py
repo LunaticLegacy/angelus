@@ -266,6 +266,21 @@ class MCPService:
                 self._bridges[key] = (fingerprint, bridge)
             else:
                 bridge = cached[1]
+        def approve_mcp(_server, _agent, _capability, _details):
+            control = session.run_control
+            handler = getattr(control, "approval_handler", None) if control is not None else None
+            if handler is None:
+                return {"decision": "reject", "reason": "no_active_approval_handler"}
+            return handler(_server, _agent, _capability, _details)
+
+        def sample_mcp(params):
+            control = session.run_control
+            connector_id = getattr(control, "connector_id", None) if control is not None else None
+            return self._core.session_service.sample_mcp(session_id, params, connector_id=connector_id)
+
+        bridge.set_approval_handler(approve_mcp)
+        bridge.set_sampling_handler(sample_mcp)
+
         result: list[Tool] = []
         for tool in bridge.tools_for(agent_name):
             server = next(

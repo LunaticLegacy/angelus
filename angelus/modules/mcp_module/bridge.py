@@ -177,6 +177,14 @@ class MCPToolBridge:
         self._current_agent: contextvars.ContextVar[str] = contextvars.ContextVar("mcp_agent", default="coordinator")
         self._active_server_agents: dict[str, set[str]] = {}
 
+    def set_approval_handler(self, handler: Any | None) -> None:
+        """Install or replace the blocking browser approval callback."""
+        self._approval_handler = handler
+
+    def set_sampling_handler(self, handler: Any | None) -> None:
+        """Install or replace the approved stateless sampling callback."""
+        self._sampling_handler = handler
+
     def _approval_agent(self, server: str) -> str:
         """Return the sole active caller for a server, or coordinator fallback."""
         with self._calls_lock:

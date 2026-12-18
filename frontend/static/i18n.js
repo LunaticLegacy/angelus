@@ -18,7 +18,7 @@ function normalizeLocale(value) {
 
 async function loadMessages(name) {
   const file = LOCALE_FILES[name] || LOCALE_FILES[DEFAULT_LOCALE];
-  const response = await request(`/static/locales/${encodeURIComponent(file)}.json`);
+  const response = await request(`/static/locales/${encodeURIComponent(file)}.json?v=creation-tree-2`, { cache: "no-cache" });
   if (!response.ok) throw new Error(`Unable to load locale ${name}`);
   return response.json();
 }
@@ -104,11 +104,11 @@ export function applyTranslations() {
   document.querySelectorAll("[data-i18n-aria-label]").forEach((element) => { element.setAttribute("aria-label", t(element.dataset.i18nAriaLabel)); });
   const textBindings = {
     ".brand-copy small": "brand.workbench",
-    ".side-heading > span": "session.workspaces",
     ".workspace-current strong": "session.current",
     ".title p": "workspace.active",
     ".title h1": "workspace.heading",
     "#status": "status.ready",
+    "#composer-tools-label": "composer.settings",
     "#chat .welcome h2": "chat.welcome.title",
     "#inspector-plan .section-title h3": "inspector.plan",
     "#inspector-agents .section-title h3": "inspector.agents",
@@ -116,6 +116,7 @@ export function applyTranslations() {
     "#inspector-notes .section-title h3": "inspector.notes",
     "#settings-title": "settings.title",
     "#new-session-title": "dialog.newSession",
+ "#new-project-title": "dialog.newProject",
     "#new-connector-title": "dialog.newConnector",
     "#mcp-approval-title": "mcp.approval",
     "#context-dialog-title": "context.title",
@@ -136,16 +137,19 @@ export function applyTranslations() {
   tabs.forEach(([selector, key]) => setText(selector, key));
   setTexts("[data-settings-section]", ["settings.connection", "settings.agent", "settings.permissions", "settings.mcp", "settings.plugins", "settings.language", "settings.future"]);
   setTexts("#settings-dialog .settings-page-heading h3", ["settings.connection", "settings.agent", "settings.permissions", "settings.mcpServers", "settings.plugins", "settings.language", "settings.future"]);
-  setTexts("[data-context-dialog-tab]", ["context.graph", "context.prompt", "context.compaction", "context.calls"]);
+  for (const tab of ["prompt", "calls", "compaction", "graph"]) setText(`[data-context-dialog-tab="${tab}"]`, `context.${tab}`);
   setText("#cancel-new-session", "dialog.cancel");
   setText("#choose-session-directory", "dialog.chooseDirectory");
   setText("#new-session-form button[type=submit]", "dialog.create");
   setText("#new-session-form label[for=new-session-name]", "dialog.sessionName");
-  setText("#new-session-form label[for=new-session-path]", "dialog.projectDirectory");
+  setText("#new-session-form label[for=new-session-project]", "dialog.projectGroup");
+ setText("#new-session-form label[for=new-session-path]", "dialog.projectDirectory");
+ setText("#new-project-form label[for=new-project-name]", "dialog.projectName");
+ setText("#new-project-form label[for=new-project-id]", "dialog.projectId");
   setText("#cancel-new-connector", "dialog.cancel");
   setText("#new-connector-form button[type=submit]", "dialog.save");
   setText("#new-connector-form label[for=new-connector-name]", "dialog.connectorName");
-  setText("#save-connector", "dialog.save");
+
   setText("#reject-mcp-approval", "mcp.reject");
   setText("#mcp-approval-form button[type=submit]", "mcp.allowOnce");
   setText("#mcp-approval-form .toggle-line span", "mcp.remember");
@@ -157,14 +161,28 @@ export function applyTranslations() {
   setAttribute("#new-connector-name", "placeholder", "dialog.connectorName");
   setAttribute("#new-workspace", "title", "session.new");
   setAttribute("#new-workspace", "aria-label", "session.new");
+ setAttribute("#new-project", "title", "dialog.newProject");
+ setAttribute("#new-project", "aria-label", "dialog.newProject");
+ setAttribute("#new-session-project", "aria-label", "dialog.projectGroup");
+ setAttribute("#new-project-name", "placeholder", "dialog.projectNamePlaceholder");
+ setAttribute("#new-project-id", "placeholder", "dialog.projectIdPlaceholder");
   setAttribute("#delete-workspace", "title", "session.delete");
   setAttribute("#delete-workspace", "aria-label", "session.delete");
   setAttribute("#open-settings", "title", "footer.settings");
   setAttribute("#open-settings", "aria-label", "footer.settings");
   setAttribute("#open-external-agent-hub", "title", "footer.external");
   setAttribute("#open-external-agent-hub", "aria-label", "footer.external");
-  setAttribute("#theme-toggle", "title", document.documentElement.dataset.theme === "light" ? "footer.theme.dark" : "footer.theme.light");
+  document.querySelectorAll("[data-theme-toggle]").forEach((button) => {
+ const key = document.documentElement.dataset.theme === "light" ? "footer.theme.dark" : "footer.theme.light";
+ button.title = t(key);
+ button.setAttribute("aria-label", t(key));
+ });
   setAttribute("#attach-image", "title", "composer.addImageTitle");
+  setText("#attach-file", "composer.addFile");
+  setAttribute("#attach-file", "title", "composer.addFileTitle");
+  setAttribute("#composer-connector", "title", "composer.connectionTitle");
+  setAttribute("#composer-connector-panel", "aria-label", "composer.connectionTitle");
+  setAttribute("#composer-tool-panel", "aria-label", "composer.messageSettings");
   setAttribute("#send", "aria-label", "composer.send");
   setAttribute("#scroll-to-bottom", "title", "chat.scrollBottom");
   const imageButton = document.querySelector("#attach-image");

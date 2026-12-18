@@ -6,6 +6,12 @@
 | `tool_provider.py` | Three tools scoped to the concrete calling Agent. |
 | `__init__.py` | Public registration export. |
 
+New-format context metadata is read from the canonical SQLite head. Activation
+uses the linear handler's single transaction for messages/results/summary/head,
+with immutable edited-summary identities and revision conflict protection. The
+existing explicit current-format row path remains separate; format conversion is
+not implicit. Storage failures retain the ContextVersionError boundary.
+
 <!-- BEGIN GENERATED SYMBOL MAP -->
 
 ## Function Map
@@ -26,22 +32,24 @@
 | [messages.py](messages.py#L310) | `ContextCompactedMessage.to_context` | `None` | `LLMContextCompacted` | Encode the record back to ``LLMContextCompacted``. |
 | [messages.py](messages.py#L320) | `ContextCompactedMessage.from_summary` | `value: ContextSummaryItem` | `'ContextCompactedMessage'` | Decode one v2 summary item into the revision projection. |
 | [messages.py](messages.py#L328) | `ContextCompactedMessage.to_summary` | `None` | `ContextSummaryItem` | Encode the revision summary back to a v2 context item. |
-| [store.py](store.py#L100) | `_normalize_revision` | `value: JsonValue` | `JsonValue` | Migrate legacy revision fields before the strict decoder runs. |
-| [store.py](store.py#L135) | `_normalize_images` | `value: JsonValue` | `None` | Fill the optional image detail default omitted by older revisions. |
-| [store.py](store.py#L155) | `ContextVersionStore.inspect` | `None` | `dict[str, object]` | Implement `ContextVersionStore.inspect`. |
-| [store.py](store.py#L186) | `ContextVersionStore.search_archive` | `query: str, limit: int` | `ArchiveSearchResult` | Search this Agent's compacted-out raw records without mutation. |
-| [store.py](store.py#L225) | `ContextVersionStore.read_archive` | `timeline: int` | `ArchiveRecordResult` | Return one compacted-out raw record by its timeline identity. |
-| [store.py](store.py#L250) | `ContextVersionStore.apply` | `expected_revision_id: str \| None, operations: list[ContextEditOperation], reason: str` | `dict[str, object]` | Implement `ContextVersionStore.apply`. |
-| [store.py](store.py#L274) | `ContextVersionStore.restore` | `expected_revision_id: str \| None, revision_id: str, reason: str` | `dict[str, object]` | Implement `ContextVersionStore.restore`. |
-| [store.py](store.py#L291) | `ContextVersionStore._persist` | `None` | `None` | Implement `ContextVersionStore._persist`. |
-| [store.py](store.py#L295) | `ContextVersionStore._linear` | `None` | `Any` | Implement `ContextVersionStore._linear`. |
-| [store.py](store.py#L298) | `ContextVersionStore._pointer` | `None` | `dict[str, object]` | Implement `ContextVersionStore._pointer`. |
-| [store.py](store.py#L304) | `ContextVersionStore._metadata` | `None` | `dict[str, object]` | Implement `ContextVersionStore._metadata`. |
-| [store.py](store.py#L310) | `ContextVersionStore._current_revision_id` | `None` | `str \| None` | Implement `ContextVersionStore._current_revision_id`. |
-| [store.py](store.py#L314) | `ContextVersionStore._messages` | `None` | `list[ContextEntry]` | Implement `ContextVersionStore._messages`. |
-| [store.py](store.py#L325) | `ContextVersionStore._record` | `item: ContextMessage, ordinal: int` | `JsonObject` | Implement `ContextVersionStore._record`. |
-| [store.py](store.py#L339) | `ContextVersionStore._snapshot` | `messages: list[ContextEntry], parent: str \| None, actor: str, reason: str, operations: Sequence[ContextEditOperation], restored_from: str \| None` | `str` | Implement `ContextVersionStore._snapshot`. |
-| [store.py](store.py#L363) | `ContextVersionStore._activate` | `messages: list[ContextEntry], revision_id: str` | `None` | Implement `ContextVersionStore._activate`. |
+| [store.py](store.py#L51) | `_ArchiveToolResultStore.resolve_tool_result` | `result_id: Any` | `ToolResultRecord` | Implement `_ArchiveToolResultStore.resolve_tool_result`. |
+| [store.py](store.py#L117) | `_normalize_revision` | `value: JsonValue` | `JsonValue` | Migrate legacy revision fields before the strict decoder runs. |
+| [store.py](store.py#L152) | `_normalize_images` | `value: JsonValue` | `None` | Fill the optional image detail default omitted by older revisions. |
+| [store.py](store.py#L172) | `ContextVersionStore.inspect` | `None` | `dict[str, object]` | Implement `ContextVersionStore.inspect`. |
+| [store.py](store.py#L203) | `ContextVersionStore.search_archive` | `query: str, limit: int` | `ArchiveSearchResult` | Search this Agent's compacted-out raw records without mutation. |
+| [store.py](store.py#L241) | `ContextVersionStore.read_archive` | `timeline: int` | `ArchiveRecordResult` | Return one compacted-out raw record by its timeline identity. |
+| [store.py](store.py#L266) | `ContextVersionStore.apply` | `expected_revision_id: str \| None, operations: list[ContextEditOperation], reason: str` | `dict[str, object]` | Implement `ContextVersionStore.apply`. |
+| [store.py](store.py#L290) | `ContextVersionStore.restore` | `expected_revision_id: str \| None, revision_id: str, reason: str` | `dict[str, object]` | Implement `ContextVersionStore.restore`. |
+| [store.py](store.py#L307) | `ContextVersionStore._persist` | `None` | `None` | Implement `ContextVersionStore._persist`. |
+| [store.py](store.py#L311) | `ContextVersionStore._linear` | `None` | `Any` | Implement `ContextVersionStore._linear`. |
+| [store.py](store.py#L314) | `ContextVersionStore._archive_projection` | `None` | `tuple[list[ContextItem], dict[str, ToolResultRecord]]` | Read the archive and its tool results from the durable checkpoint. |
+| [store.py](store.py#L376) | `ContextVersionStore._pointer` | `None` | `dict[str, object]` | Implement `ContextVersionStore._pointer`. |
+| [store.py](store.py#L383) | `ContextVersionStore._metadata` | `None` | `dict[str, object]` | Implement `ContextVersionStore._metadata`. |
+| [store.py](store.py#L389) | `ContextVersionStore._current_revision_id` | `None` | `str \| None` | Implement `ContextVersionStore._current_revision_id`. |
+| [store.py](store.py#L393) | `ContextVersionStore._messages` | `None` | `list[ContextEntry]` | Implement `ContextVersionStore._messages`. |
+| [store.py](store.py#L404) | `ContextVersionStore._record` | `item: ContextMessage, ordinal: int` | `JsonObject` | Implement `ContextVersionStore._record`. |
+| [store.py](store.py#L418) | `ContextVersionStore._snapshot` | `messages: list[ContextEntry], parent: str \| None, actor: str, reason: str, operations: Sequence[ContextEditOperation], restored_from: str \| None` | `str` | Implement `ContextVersionStore._snapshot`. |
+| [store.py](store.py#L442) | `ContextVersionStore._activate` | `messages: list[ContextEntry], revision_id: str` | `None` | Implement `ContextVersionStore._activate`. |
 | [tool_provider.py](tool_provider.py#L20) | `ContextVersionToolProvider.materialize` | `session: Any, policy: ToolPolicy, role: str, agent_name: str \| None` | `list[Tool]` | Implement `ContextVersionToolProvider.materialize`. |
 | [tool_provider.py](tool_provider.py#L51) | `context_version_tool_registration` | `core: 'AngelusCore'` | `ToolProviderRegistration` | Implement `context_version_tool_registration`. |
 
@@ -54,13 +62,14 @@
 | [messages.py](messages.py#L99) | `ContextToolInfo` | `call: ContextToolCall, result: str \| None, images: tuple[ContextImage, ...]` | `object` | A tool call paired with its execution result and image outputs. |
 | [messages.py](messages.py#L125) | `ContextMessage` | `role: str, timeline: int, content: str, content_reasoning: str, tool_calls: tuple[ContextToolInfo, ...], tags: tuple[str, ...], usage: dict[str, int], model_duration_ms: int \| None, round_duration_ms: int \| None, created_at: float \| None, images: tuple[ContextImage, ...]` | `object` | One active transcript message, mirroring ``LLMContext``. |
 | [messages.py](messages.py#L292) | `ContextCompactedMessage` | `abstract_msg: str, source_timeline: tuple[int, ...], source_uuid: tuple[str, ...], tags: tuple[str, ...]` | `object` | One compacted summary, mirroring ``LLMContextCompacted``. |
-| [store.py](store.py#L39) | `ContextVersionError` | `None` | `ValueError` | Safe context revision or edit rejection. |
-| [store.py](store.py#L44) | `ContextEditOperation` | `kind: str, target_record_id: str, content: str, role: str` | `object` | Provide `ContextEditOperation` behavior. |
-| [store.py](store.py#L52) | `ContextRevision` | `revision_id: str, parent_revision_id: str \| None, agent: str, created_at: float, actor: str, reason: str, operations: tuple[ContextEditOperation, ...], restored_from: str \| None, snapshot_sha256: str` | `object` | Immutable metadata describing one context snapshot. |
-| [store.py](store.py#L67) | `ContextRevisionDocument` | `revision: ContextRevision, messages: tuple[ContextEntry, ...]` | `object` | The complete ``context-revisions/<revision_id>.json`` document. |
-| [store.py](store.py#L82) | `ArchiveSearchResult` | `agent: str, query: str, archive_records: int, scanned_records: int, evidence: tuple[ArchiveEvidence, ...]` | `object` | Ranked lexical evidence from one Agent's compacted-out archive. |
-| [store.py](store.py#L93) | `ArchiveRecordResult` | `agent: str, record: LLMContext` | `object` | One full archived context record resolved by timeline identity. |
-| [store.py](store.py#L144) | `ContextVersionStore` | `agent: Any, agent_name: str` | `object` | Version and rewrite only one live Agent's active linear context. |
+| [store.py](store.py#L41) | `ContextVersionError` | `None` | `ValueError` | Safe context revision or edit rejection. |
+| [store.py](store.py#L45) | `_ArchiveToolResultStore` | `tool_results: dict[str, ToolResultRecord]` | `object` | Resolve tool references from a read-only archive projection. |
+| [store.py](store.py#L61) | `ContextEditOperation` | `kind: str, target_record_id: str, content: str, role: str` | `object` | Provide `ContextEditOperation` behavior. |
+| [store.py](store.py#L69) | `ContextRevision` | `revision_id: str, parent_revision_id: str \| None, agent: str, created_at: float, actor: str, reason: str, operations: tuple[ContextEditOperation, ...], restored_from: str \| None, snapshot_sha256: str` | `object` | Immutable metadata describing one context snapshot. |
+| [store.py](store.py#L84) | `ContextRevisionDocument` | `revision: ContextRevision, messages: tuple[ContextEntry, ...]` | `object` | The complete ``context-revisions/<revision_id>.json`` document. |
+| [store.py](store.py#L99) | `ArchiveSearchResult` | `agent: str, query: str, archive_records: int, scanned_records: int, evidence: tuple[ArchiveEvidence, ...]` | `object` | Ranked lexical evidence from one Agent's compacted-out archive. |
+| [store.py](store.py#L110) | `ArchiveRecordResult` | `agent: str, record: LLMContext` | `object` | One full archived context record resolved by timeline identity. |
+| [store.py](store.py#L161) | `ContextVersionStore` | `agent: Any, agent_name: str` | `object` | Version and rewrite only one live Agent's active linear context. |
 | [tool_provider.py](tool_provider.py#L17) | `ContextVersionToolProvider` | `core: 'AngelusCore'` | `object` | Provide `ContextVersionToolProvider` behavior. |
 
 <!-- END GENERATED SYMBOL MAP -->

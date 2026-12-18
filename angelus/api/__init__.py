@@ -11,6 +11,7 @@ import mimetypes
 from ..core import AngelusCore
 from .runs import router as runs_router
 from .sessions import router as sessions_router
+from .session_archive import router as session_archive_router
 from .providers import router as providers_router
 from .workspace_directory import router as workspace_directory_router
 from .settings import router as settings_router
@@ -22,6 +23,7 @@ from .attachments import router as attachments_router
 from .memory import router as memory_router
 from .compact import router as compact_router
 from .notes import router as notes_router
+from .projects import router as projects_router
 
 
 def include_api_routes(app: FastAPI, core: AngelusCore) -> None:
@@ -87,6 +89,7 @@ def include_api_routes(app: FastAPI, core: AngelusCore) -> None:
 
     app.include_router(runs_router)
     app.include_router(sessions_router)
+    app.include_router(session_archive_router)
     app.include_router(providers_router)
     app.include_router(workspace_directory_router)
     app.include_router(settings_router)
@@ -98,6 +101,7 @@ def include_api_routes(app: FastAPI, core: AngelusCore) -> None:
     app.include_router(memory_router)
     app.include_router(compact_router)
     app.include_router(notes_router)
+    app.include_router(projects_router)
     assets = frontend_dist / "assets"
     if assets.is_dir():
         app.mount("/assets", StaticFiles(directory=assets), name="frontend-assets")

@@ -18,7 +18,7 @@ class PagedContextStorageTests(unittest.TestCase):
     """Verify the durable reader returns bounded newest-first windows."""
 
     def test_save_load_and_page_without_full_context(self) -> None:
-        """Store 205 entries then restore and page the newest 200 entries.
+        """Restore all active entries for model continuity, but page at most 200.
 
         Returns:
             ``None`` after asserting chronological pages and a SQLite pointer.
@@ -33,7 +33,7 @@ class PagedContextStorageTests(unittest.TestCase):
             self.assertTrue(is_sqlite_context_pointer(pointer))
             reader = ContextHandlerLinear(_NoopCompactor())
             self.assertTrue(reader.load(path))
-            self.assertEqual(200, len(reader.messages))
+            self.assertEqual(205, len(reader.messages))
             newest, cursor, total = read_persisted_context_page(path)
             self.assertEqual(205, total)
             self.assertEqual(200, len(newest))

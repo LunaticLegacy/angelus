@@ -31,6 +31,57 @@ class SettingsService:
         # Cross-store dependency retained only at the service boundary.
         self._core = core
 
+    def _connector_key(self, provider: str, api_url: str, api_key: str,
+                       connector_id: str | None, models_url: str = "") -> str:
+        """Resolve a draft key without sending stored credentials to edited origins."""
+        from urllib.parse import urlsplit
+        from llmfetcher.model_discovery import ModelDiscoveryError, model_list_url
+        if not connector_id:
+            return api_key
+        saved = self._core.connectors.config(connector_id)
+        if api_key:
+            return api_key
+        if provider != saved.provider or api_url.rstrip("/") != saved.api_url.rstrip("/"):
+            raise ModelDiscoveryError("Enter an API key for a changed provider or API URL")
+        if models_url:
+            endpoint = urlsplit(model_list_url(provider, api_url, models_url))
+            original = urlsplit(model_list_url(provider, saved.api_url))
+            if (endpoint.scheme, endpoint.netloc) != (original.scheme, original.netloc):
+                raise ModelDiscoveryError("Enter an API key to use a different model discovery origin")
+        try:
+            return self._core.connectors.api_key(connector_id)
+        except KeyError:
+            return ""
+
+    def discover_models(self, *, provider: str, api_url: str = "", api_key: str = "",
+                        connector_id: str | None = None, models_url: str = ""):
+        """Discover models for a draft without persisting it or exposing secrets."""
+        from llmfetcher import LLMFetcher
+        api_key = self._connector_key(provider, api_url, api_key, connector_id, models_url)
+        return LLMFetcher.list_models(provider, api_key=api_key, api_url=api_url,
+                                     models_url=models_url)
+
+    def test_connector(self, *, provider: str, model: str, api_url: str = "",
+                       api_key: str = "", connector_id: str | None = None) -> dict[str, bool]:
+        """Probe one selected model with a small, explicit inference request."""
+        from llmfetcher import LLMFetcher, LLMBackendConfig
+        from llmfetcher.model_discovery import ModelDiscoveryError
+        if not model.strip():
+            raise ModelDiscoveryError("A model ID is required")
+        api_key = self._connector_key(provider, api_url, api_key, connector_id)
+        try:
+            fetcher = LLMFetcher([LLMBackendConfig(name="connection-test",provider=provider,
+                model=model,api_key=api_key,api_url=api_url or None,timeout=10,max_retries=0)])
+            output = fetcher.fetch("Reply with OK.",max_tokens=32,thinking_mode="off")
+            if not (output.content or output.reasoning_content):
+                raise ModelDiscoveryError("The model returned no test output",502)
+        except ModelDiscoveryError:
+            raise
+        except Exception:
+            # Provider SDK errors can contain response bodies or credentials.
+            raise ModelDiscoveryError("Connection test failed; check protocol, model, API URL and credentials",502) from None
+        return {"ok":True}
+
     def global_profile(self) -> dict[str, Any]:
         """Read future-attempt defaults shared by all Sessions.
 

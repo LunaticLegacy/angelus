@@ -40,12 +40,14 @@ class ExecutionAttemptTests(unittest.TestCase):
         """Terminal manifest updates preserve the last journal-committed generation."""
         with TemporaryDirectory() as directory:
             executor = SessionExecutor("demo", Path(directory))
-            attempt = executor.start(lambda _controller: "done")
+            gate = threading.Event()
+            attempt = executor.start(lambda _controller: gate.wait(2))
             manifest = attempt.commit_checkpoint(
                 "ckpt_1",
                 reason="completed_boundary",
                 run_graph={"schema_version": 1, "nodes": [], "edges": []},
             )
+            gate.set()
             self.assertTrue(executor.wait(1))
 
             persisted = json.loads(attempt.checkpoints.manifest_path.read_text(encoding="utf-8"))
@@ -57,10 +59,12 @@ class ExecutionAttemptTests(unittest.TestCase):
         """A checkpoint with no payload must not create any generation directory."""
         with TemporaryDirectory() as directory:
             executor = SessionExecutor("demo", Path(directory))
-            attempt = executor.start(lambda _controller: "done")
+            gate = threading.Event()
+            attempt = executor.start(lambda _controller: gate.wait(2))
             attempt.commit_checkpoint(
                 "ckpt_1", reason="context_boundary",
             )
+            gate.set()
             self.assertTrue(executor.wait(1))
             manifest = json.loads(attempt.checkpoints.manifest_path.read_text(encoding="utf-8"))
             self.assertNotIn("graph", manifest["checkpoint"])

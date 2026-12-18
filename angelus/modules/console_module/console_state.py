@@ -50,6 +50,9 @@ class WorkerBlueprint:
     name: str
     system_prompt: str = ""
     role: str = "worker"
+    origin: str = "unknown"
+    created_by: str | None = None
+    participation: str = "workflow"
 
 
 @dataclass(frozen=True)
@@ -249,7 +252,66 @@ class ConsoleState:
             self._blueprint = deepcopy(blueprint)
             self.save()
 
-    def add_worker(self, name: str, system_prompt: str = "") -> None:
+    def workflow_candidate(self, nodes: list[dict], edges: list[dict],
+                           mappers: dict[str, str], routers: dict[str, list[str]]) -> ConsoleBlueprint:
+        """Validate a complete replacement without writing intermediate state."""
+        candidate = self.blueprint()
+        workers = {}
+        names = set()
+        for node in nodes:
+            name = node["id"]
+            if not self.NAME.fullmatch(name) or name in names:
+                raise ConsoleDomainError(f"nodes: invalid or duplicate Agent ID: {name}")
+            names.add(name)
+            prompt = node.get("system_prompt", "")
+            if name == "coordinator":
+                if prompt:
+                    raise ConsoleDomainError("nodes.coordinator: instructions belong to Agent settings")
+                continue
+            if not prompt.strip():
+                raise ConsoleDomainError(f"nodes.{name}.system_prompt: instructions are required")
+            role = candidate.workers[name].role if name in candidate.workers else "worker"
+            previous = candidate.workers.get(name)
+            workers[name] = replace(previous, system_prompt=prompt) if previous else WorkerBlueprint(name, prompt, role, "blueprint", "user")
+        if "coordinator" not in names:
+            raise ConsoleDomainError("nodes: coordinator cannot be removed")
+        adjacency = {name: set() for name in names}
+        incoming = {name: 0 for name in names}
+        connections = []
+        for edge in edges:
+            source, target = edge["source"], edge["target"]
+            if source not in names or target not in names or source == target:
+                raise ConsoleDomainError("edges: dependency has an unknown endpoint or self-link")
+            if target in adjacency[source]:
+                raise ConsoleDomainError("edges: duplicate dependency")
+            adjacency[source].add(target)
+            incoming[target] += 1
+            connections.append(ConnectionBlueprint(source, target))
+        queue = [name for name, count in incoming.items() if count == 0]
+        visited = 0
+        while queue:
+            name = queue.pop(); visited += 1
+            for target in adjacency[name]:
+                incoming[target] -= 1
+                if incoming[target] == 0:
+                    queue.append(target)
+        if visited != len(names):
+            raise ConsoleDomainError("edges: dependencies must be acyclic")
+        for name, mode in mappers.items():
+            if name not in names or mode not in {"concat", "json", "labelled"}:
+                raise ConsoleDomainError(f"mappers.{name}: unsupported Agent or mode")
+        for name, targets in routers.items():
+            if name not in names or len(targets) != len(set(targets)) or not set(targets) <= adjacency[name]:
+                raise ConsoleDomainError(f"routers.{name}: targets must be unique direct successors")
+        candidate.workers = workers
+        candidate.connections = connections
+        candidate.mappers = dict(mappers)
+        candidate.routers = {name: list(targets) for name, targets in routers.items()}
+        removed = set(self.blueprint().workers) - set(workers)
+        candidate.plans = {owner: plan for owner, plan in candidate.plans.items() if owner not in removed}
+        return candidate
+
+    def add_worker(self, name: str, system_prompt: str = "", *, origin="blueprint", created_by="user", participation="workflow") -> None:
         """Add a worker after validating its stable identity.
 
         Args:
@@ -262,7 +324,7 @@ class ConsoleState:
         if not self.NAME.fullmatch(name) or name == "coordinator": raise ConsoleDomainError("agent name must be a unique alphanumeric identifier")
         with self._lock:
             if name in self._blueprint.workers: raise ConsoleDomainError(f"agent already exists: {name}")
-            self._blueprint.workers[name] = WorkerBlueprint(name, system_prompt); self.save()
+            self._blueprint.workers[name] = WorkerBlueprint(name, system_prompt, "worker", origin, created_by, participation); self.save()
 
     def remove_worker(self, name: str) -> None:
         """Remove a worker and every persisted setting that references it.
@@ -481,7 +543,7 @@ _BLUEPRINT_FIELDS_V1 = {
 _BLUEPRINT_FIELDS_V2 = {
     "schema_version", "workers", "connections", "mappers", "routers", "plans",
 }
-_WORKER_FIELDS = {"name", "system_prompt", "role"}
+_WORKER_FIELDS = {"name", "system_prompt", "role", "origin", "created_by", "participation"}
 _CONNECTION_FIELDS = {"source", "target"}
 _PLAN_FIELDS = {"goal", "summary", "tasks", "updated_at"}
 _ITEM_FIELDS = {
@@ -517,10 +579,18 @@ def _decode_workers(value: object) -> dict[str, WorkerBlueprint]:
         declared = optional_string(worker, "name", name, where)
         if declared != name:
             raise JsonSchemaError(f"{where}.name does not match its key")
+        from llmfetcher.swarm_module.identity import AgentIdentity
+        try:
+            AgentIdentity(worker.get("origin", "unknown"), worker.get("created_by"), worker.get("participation", "workflow"))
+        except (TypeError, ValueError) as exc:
+            raise JsonSchemaError(f"{where}: {exc}") from exc
         workers[name] = WorkerBlueprint(
             name=name,
             system_prompt=optional_string(worker, "system_prompt", "", where),
             role=optional_string(worker, "role", "worker", where),
+            origin=optional_string(worker, "origin", "unknown", where),
+            created_by=worker.get("created_by"),
+            participation=optional_string(worker, "participation", "workflow", where),
         )
     return workers
 

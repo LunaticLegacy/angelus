@@ -9,7 +9,7 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field, ConfigDict, model_validator
 
 from ..modules.application_module import UnknownSession
-from ..modules.execution_module import ExecutionState
+from ..modules.execution_module import ExecutionState, is_active_state
 from .dependencies import get_core
 
 if TYPE_CHECKING:
@@ -26,7 +26,7 @@ def _status_wire(snapshot: Any) -> dict[str, Any]:
         "run_id": snapshot.execution_id or snapshot.session_id,
         "session_id": snapshot.session_id,
         "status": state,
-        "active": state in {"queued", "preparing", "materializing_tools", "connecting_mcp", "materializing_swarm", "loading_context", "running", "stopping", "force_stopping"},
+        "active": is_active_state(state),
         "started_at": snapshot.started_at,
         "finished_at": snapshot.finished_at,
         "error": snapshot.error,
@@ -64,14 +64,24 @@ class StopRequest(BaseModel):
     reason: str = Field(default="user_requested", min_length=1, max_length=512)
 
 
+class McpApprovalRequest(BaseModel):
+    """HTTP input resolving one pending MCP sampling/elicitation approval."""
+
+    model_config = ConfigDict(extra="forbid")
+    approval_id: str | None = Field(default=None, min_length=1, max_length=120)
+    decision: Literal["allow", "reject"]
+    remember: bool = False
+    content: dict[str, str] | None = None
+
+
 @dataclass
 class AgentControlRequest:
     """Typed input for an all-Agent or targeted runtime command.
 
     Args:
         agent_id: ``all`` for broadcast or one concrete live Agent identity.
-        action: ``steer``, ``stop``, or ``force_stop``.
-        message: Required non-empty instruction for ``steer``.
+        action: ``steer``, ``invoke``, ``stop``, or ``force_stop``.
+        message: Required non-empty instruction for ``steer`` or ``invoke``.
         reason: Journal-safe reason for stop actions.
         images: Image references a client mistakenly attached to a steering
             command. Steering stays text-only this iteration, so a non-empty
@@ -143,6 +153,52 @@ def stop_run(session_id: str, payload: StopRequest, request: Request) -> dict[st
 def force_stop_run(session_id: str, payload: StopRequest, request: Request) -> dict[str, Any]:
     """Escalate the same request and close every registered live resource."""
     return _stop(session_id, payload, request, force=True)
+
+
+def _resolve_mcp_approval(
+    request: Request,
+    session_id: str,
+    approval_id: str,
+    payload: McpApprovalRequest,
+    ) -> dict[str, Any]:
+    """Validate and route one MCP approval decision to the live attempt."""
+    response: dict[str, Any] = {
+        "decision": payload.decision,
+        "remember": payload.remember,
+    }
+    if payload.content is not None:
+        response["content"] = payload.content
+    try:
+        return _core(request).execution_service.resolve_mcp_approval(
+            session_id, approval_id, response,
+        )
+    except UnknownSession as exc:
+        raise HTTPException(status_code=404, detail="Unknown session") from exc
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="Unknown or expired MCP approval") from exc
+    except LookupError as exc:
+        raise HTTPException(status_code=409, detail="Session has no execution attempt") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+@router.post("/api/runs/{session_id}/mcp-approval")
+@router.post("/api/runs/{session_id}/approval", include_in_schema=False)
+def resolve_mcp_approval(session_id: str, payload: McpApprovalRequest, request: Request) -> dict[str, Any]:
+    """Resolve one pending MCP approval for this Session's live attempt."""
+    if not payload.approval_id:
+        raise HTTPException(status_code=422, detail="approval_id is required")
+    return _resolve_mcp_approval(request, session_id, payload.approval_id, payload)
+
+@router.post("/api/runs/{session_id}/mcp-approvals/{approval_id}")
+@router.post("/api/runs/{session_id}/approval/{approval_id}", include_in_schema=False)
+def resolve_mcp_approval_by_path(
+    session_id: str,
+    approval_id: str,
+    payload: McpApprovalRequest,
+    request: Request,
+    ) -> dict[str, Any]:
+    """Resolve one pending MCP approval addressed by path identifier."""
+    return _resolve_mcp_approval(request, session_id, approval_id, payload)
 
 
 @router.post("/api/runs/{session_id}/control")

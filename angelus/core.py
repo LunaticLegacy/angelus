@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import json
+import sqlite3
+
 import os
 from pathlib import Path
 import sys
@@ -13,7 +16,8 @@ from .modules.execution_module import SigintSupervisor
 from .modules.execution_module.reconcile import reconcile_interrupted_attempts
 from .modules.workspace_module import WorkspaceCatalog
 from .modules.conversation_module import ConversationStore
-from .modules.application_module import ExecutionService, SessionService, SettingsService, SwarmGraphService
+from .modules.application_module import ExecutionService, SessionArchiveService, SessionService, SettingsService, SwarmGraphService
+from .modules.application_module.project_service import ProjectAccess, ProjectService
 from .modules.application_module.context_provider import workspace_context_registration
 from .modules.context_module import ContextProviderRegistry
 from .modules.console_module import ConsoleProjectionService, plan_context_registration
@@ -103,6 +107,7 @@ class AngelusCore:
         self.sessions = sessions or SessionHandler()
         # Durable list of selectable Sessions and their user project bindings.
         self.workspaces = WorkspaceCatalog(self.state_root / "workspaces.json")
+        self.project_access = ProjectAccess(self.workspaces, self.state_root)
         # Read/delete bridge for pre-refactor session archives; it is not a
         # write target for new state.
         self.legacy_workspace_index = Path.cwd() / "workspace" / "sessions.json"
@@ -115,7 +120,17 @@ class AngelusCore:
         # A hard kill never runs the SIGINT supervisor, so an attempt can stay
         # "running" on disk after its process died. Reconcile those manifests
         # before any new run can start.
-        reconcile_interrupted_attempts(self.state_root)
+        interrupted_ids=reconcile_interrupted_attempts(self.state_root)
+        if interrupted_ids:
+            from llmfetcher.context_handlers.durable import DurableContextStore, is_durable_pointer
+            for checkpoint in (self.state_root / 'sessions').glob('*/agents/*/context.json'):
+                try:
+                    pointer=json.loads(checkpoint.read_text(encoding='utf-8'))
+                    if is_durable_pointer(pointer):DurableContextStore.from_pointer(checkpoint,pointer).reconcile(interrupted_ids)
+                except (OSError,sqlite3.Error,ValueError):
+                    # Corrupt contexts remain visible to their normal read/load
+                    # errors; startup must not replace them with empty state.
+                    continue
         # Runtime discovery only; this catalog neither stores secrets nor
         # configures an Agent.
         self.providers = ProviderCatalog()
@@ -153,7 +168,7 @@ class AngelusCore:
         # instances, gated by its role and effective Tool grants.
         self.context_registry = ContextProviderRegistry()
         self.context_registry.register(workspace_context_registration())
-        self.context_registry.register(note_context_registration(self.state_root))
+        self.context_registry.register(note_context_registration(self.state_root, self.project_access))
         self.context_registry.register(plan_context_registration())
         self.context_registry.register(knowledge_context_registration(self.knowledge_injection))
         # Plugins can only extend the application through this same ToolRegistry.
@@ -185,6 +200,8 @@ class AngelusCore:
         # Application use cases: adapters call these rather than mutating a
         # store or Session aggregate directly.
         self.session_service = SessionService(self)
+        self.session_archive = SessionArchiveService(self)
+        self.project_service = ProjectService(self, access=self.project_access)
         self.swarm_graph = SwarmGraphService(self)
         self.execution_service = ExecutionService(self)
         self.settings_service = SettingsService(self)

@@ -8,12 +8,15 @@ and the only place allowed to apply a topology mutation to either.
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, is_dataclass
+from contextlib import nullcontext
+import hashlib
+import json
 from typing import TYPE_CHECKING, Callable
 
 from ..console_module import ConsoleDomainError, ConsoleState
 from ..console_module.console_state import ConsoleBlueprint
 from ..console_module.projection_service import RunGraphProjector
-from ..execution_module import ExecutionState
+from ..execution_module import ExecutionState, is_active_state
 from llmfetcher.swarm_module.snapshots import SwarmViewSnapshot
 from llmfetcher.swarm_module.task_bus import append_subagent_report_instruction
 
@@ -62,6 +65,14 @@ class SwarmGraphResult:
     payload: object | None = None
 
 
+class WorkflowError(ConsoleDomainError):
+    """A structured workflow commit failure safe for HTTP presentation."""
+    def __init__(self, code: str, message: str, revision: str | None = None):
+        super().__init__(message)
+        self.code = code
+        self.revision = revision
+
+
 class SwarmGraphService:
     """Read and mutate one Session's swarm execution graph through one path.
 
@@ -80,7 +91,7 @@ class SwarmGraphService:
         self._core = core
         self._projector = RunGraphProjector()
 
-    def snapshot(self, session_id: str, execution_id: str | None = None) -> dict[str, object]:
+    def snapshot(self, session_id: str, execution_id: str | None = None, *, execution_only: bool = False) -> dict[str, object]:
         """Return the one canonical swarm execution graph snapshot.
 
         Args:
@@ -125,7 +136,12 @@ class SwarmGraphService:
         if live_snapshot is not None and not graph.get("nodes"):
             graph["nodes"] = [node.to_json() for node in live_snapshot.nodes]
             graph["edges"] = [edge.to_json() for edge in live_snapshot.edges]
-        self._decorate(graph, blueprint, live)
+        if execution_only:
+            # Historical inspection must not fill missing edges/nodes from the
+            # current, possibly edited configuration.
+            graph["source"] = "live" if live else "durable"
+        else:
+            self._decorate(graph, blueprint, live)
         return graph
 
     def live_view(
@@ -179,20 +195,73 @@ class SwarmGraphService:
         Raises:
             KeyError: If the Session does not exist.
         """
-        graph = self.snapshot(session_id)
-        nodes = graph.get("nodes") if isinstance(graph.get("nodes"), list) else []
-        edges = graph.get("edges") if isinstance(graph.get("edges"), list) else []
-        return {
-            "schema_version": 1,
-            "kind": "angelus.workflow",
-            "nodes": [node for node in nodes if isinstance(node, dict) and node.get("kind") == "agent"],
-            "edges": [edge for edge in edges if isinstance(edge, dict) and edge.get("kind") == "dependency"],
-            "mappers": graph.get("mappers", {}),
-            "routers": graph.get("routers", {}),
-            "revision": graph.get("revision", 0),
-        }
+        session = self._session(session_id)
+        console = self._require_console(session)
+        with console.transaction():
+            blueprint = console.blueprint()
+            document = self._workflow_document(blueprint)
+            status = session.execution.snapshot() if session.execution else None
+            active = status is not None and is_active_state(status.state)
+            document.update(editable=not active, lock_reason="workflow_locked" if active else None,
+                            execution_id=status.execution_id if status else None)
+            return document
 
-    def materialize(self, session_id: str) -> None:
+    @staticmethod
+    def _workflow_document(blueprint: ConsoleBlueprint) -> dict[str, object]:
+        """Project only durable configuration and hash its canonical content."""
+        nodes = [{"id": "coordinator", "kind": "agent", "role": "coordinator", "system_prompt": ""}]
+        nodes.extend({"id": worker.name, "kind": "agent", "role": worker.role,
+                      "system_prompt": worker.system_prompt, "origin": worker.origin,
+                      "created_by": worker.created_by, "participation": worker.participation}
+                     for worker in sorted(blueprint.workers.values(), key=lambda item: item.name))
+        content = {
+            "nodes": nodes,
+            "edges": [{"source": edge.source, "target": edge.target, "kind": "dependency"}
+                      for edge in sorted(blueprint.connections, key=lambda edge: (edge.source, edge.target))],
+            "mappers": dict(blueprint.mappers),
+            "routers": {name: sorted(targets) for name, targets in blueprint.routers.items()},
+        }
+        canonical = json.dumps(content, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+        return {"kind": "angelus.workflow", "schema_version": 1,
+                "revision": hashlib.sha256(canonical.encode()).hexdigest(), **content}
+
+    def replace_workflow(self, session_id: str, expected_revision: str, *, nodes: list[dict],
+                         edges: list[dict], mappers: dict[str, str], routers: dict[str, list[str]]) -> dict[str, object]:
+        """Commit a validated workflow atomically against execution start and other editors."""
+        session = self._session(session_id)
+        console = self._require_console(session)
+        # Match the existing console -> executor lock order used by graph reads.
+        with console.transaction():
+            guard = session.execution.idle_edit() if session.execution else nullcontext()
+            try:
+                with guard:
+                    previous = console.blueprint()
+                    revision = self._workflow_document(previous)["revision"]
+                    if expected_revision != revision:
+                        raise WorkflowError("revision_conflict", "Workflow changed; reload before saving", str(revision))
+                    try:
+                        candidate = console.workflow_candidate(nodes, edges, mappers, routers)
+                    except ConsoleDomainError as exc:
+                        raise WorkflowError("invalid_workflow", str(exc)) from exc
+                    previous_swarm, previous_agents = session.swarm, session.agents
+                    try:
+                        console.replace(candidate)
+                        self.materialize(session_id)
+                    except BaseException as exc:
+                        session.swarm, session.agents = previous_swarm, previous_agents
+                        failures = _rollback_failures(console, previous)
+                        if failures:
+                            raise WorkflowError("rollback_failed", "Workflow restore failed; reload and inspect server logs") from None
+                        if not isinstance(exc, Exception):
+                            raise
+                        raise WorkflowError("materialization_failed", "Workflow could not be applied; previous configuration restored") from None
+                    return self.topology(session_id)
+            except RuntimeError as exc:
+                if str(exc) == "workflow_locked":
+                    raise WorkflowError("workflow_locked", "Workflow editing is locked while an execution is active") from None
+                raise
+
+    def materialize(self, session_id: str, *, connector_id: str | None = None) -> None:
         """Rebuild the live swarm from the durable blueprint.
 
         This is the write path's only materializer; callers must reach it
@@ -201,6 +270,8 @@ class SwarmGraphService:
 
         Args:
             session_id: Stable Session identity whose live swarm is rebuilt.
+            connector_id: Optional explicit connector for this materialization;
+                passed through without modifying Session preferences.
 
         Returns:
             None. The Session's live ``AgentSwarm`` is replaced in place.
@@ -208,7 +279,10 @@ class SwarmGraphService:
         Raises:
             KeyError: If the Session does not exist.
         """
-        self._core.session_service.rebuild_swarm(session_id)
+        if connector_id is None:
+            self._core.session_service.rebuild_swarm(session_id)
+        else:
+            self._core.session_service.rebuild_swarm(session_id, connector_id=connector_id)
 
     def control_nodes(self, session_id: str) -> list[dict[str, object]]:
         """Return agent nodes used to pre-register control views.
@@ -230,10 +304,21 @@ class SwarmGraphService:
                 candidate = view()
             except Exception:
                 candidate = None
-            if isinstance(candidate, dict):
+            if isinstance(candidate, SwarmViewSnapshot):
+                agents = [
+                    node.to_json()
+                    for node in candidate.nodes
+                    if node.kind == "agent"
+                ]
+                if agents:
+                    return agents
+            elif isinstance(candidate, dict):
                 nodes = candidate.get("nodes")
                 if isinstance(nodes, list):
-                    agents = [node for node in nodes if isinstance(node, dict) and node.get("kind") == "agent"]
+                    agents = [
+                        node for node in nodes
+                        if isinstance(node, dict) and node.get("kind") == "agent"
+                    ]
                     if agents:
                         return agents
         blueprint = session.console.blueprint() if session.console is not None else None
@@ -247,7 +332,7 @@ class SwarmGraphService:
             ],
         ]
 
-    def add_agent(self, session_id: str, name: str, system_prompt: str) -> SwarmGraphResult:
+    def add_agent(self, session_id: str, name: str, system_prompt: str, *, created_by="user") -> SwarmGraphResult:
         """Add one worker to the durable and live graph through one path.
 
         Args:
@@ -267,13 +352,13 @@ class SwarmGraphService:
         console = self._require_console(session)
         with console.transaction():
             previous = console.blueprint()
-            console.add_worker(name, system_prompt)
+            console.add_worker(name, system_prompt, origin="runtime" if self._is_live(session) else "blueprint", created_by=created_by)
             worker = None
             try:
                 if self._is_live(session):
                     swarm = self._require_live_swarm(session)
                     worker = self._core.session_service.create_runtime_worker(session_id, name, system_prompt)
-                    result = swarm.dynamic_add_agent(name, worker)
+                    result = swarm.dynamic_add_agent(name, worker, created_by=created_by)
                     if str(result).startswith("Error:"):
                         raise ConsoleDomainError(str(result))
                     session.agents.append(worker)
@@ -350,6 +435,7 @@ class SwarmGraphService:
         name: str,
         system_prompt: str,
         dispatch: Callable[[object], object],
+        *, created_by: str | None = None,
     ) -> SwarmGraphResult:
         """Create one Worker and dispatch its first task through one path.
 
@@ -373,7 +459,7 @@ class SwarmGraphService:
         with console.transaction():
             previous = console.blueprint()
             worker_prompt = append_subagent_report_instruction(system_prompt)
-            console.add_worker(name, worker_prompt)
+            console.add_worker(name, worker_prompt, origin="runtime", created_by=created_by, participation="task")
             worker = None
             payload = None
             try:
@@ -384,13 +470,35 @@ class SwarmGraphService:
                 session.agents.append(worker)
                 if session.run_control is not None:
                     session.run_control.for_agent(name)
+                from .task_history_service import persist_task_history
+                persist_task_history(session)
             except BaseException as exc:
-                cleanup = (
-                    (lambda: session.swarm.dynamic_remove_agent(name))
-                    if worker is not None and session.swarm is not None
-                    else None
+                def cleanup():
+                    from .task_history_service import persist_task_history
+                    errors: list[BaseException] = []
+                    rollback = getattr(session.swarm, "rollback_task", None)
+                    if callable(rollback):
+                        try:
+                            rollback(name)
+                        except BaseException as error:
+                            errors.append(error)
+                    try:
+                        session.swarm.dynamic_remove_agent(name)
+                    except BaseException as error:
+                        errors.append(error)
+                    try:
+                        persist_task_history(session)
+                    except BaseException as error:
+                        errors.append(error)
+                    if errors:
+                        raise errors[0] if len(errors) == 1 else BaseExceptionGroup(
+                            "dispatch rollback failed", errors
+                        )
+
+                failures = _rollback_failures(
+                    console, previous,
+                    cleanup if worker is not None and session.swarm is not None else None,
                 )
-                failures = _rollback_failures(console, previous, cleanup)
                 if failures:
                     raise BaseExceptionGroup(
                         "swarm graph mutation and rollback both failed",
@@ -578,7 +686,7 @@ class SwarmGraphService:
         # snapshot and the next topology event).  The persisted workflow
         # blueprint remains the source of truth for static dependency edges;
         # restore those edges independently of whether nodes were checkpointed.
-        if not live and isinstance(workers, dict):
+        if not live and not graph.get("execution_id") and isinstance(workers, dict):
             if not graph.get("nodes"):
                 graph["nodes"] = [
                     {"id": "coordinator", "kind": "agent", "role": "coordinator"},
@@ -588,7 +696,9 @@ class SwarmGraphService:
                             "kind": "agent",
                             "role": worker.role,
                             "dynamic": False,
-                            "origin": "blueprint",
+                            "origin": worker.origin,
+                            "created_by": worker.created_by,
+                            "participation": worker.participation,
                             "parent": None,
                             "parent_id": None,
                         }

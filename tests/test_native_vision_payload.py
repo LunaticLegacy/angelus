@@ -18,6 +18,7 @@ from unittest.mock import MagicMock
 from PIL import Image
 
 from angelus.core import AngelusCore
+from llmfetcher.context_handlers import ContextComposer
 from llmfetcher.context_handlers.linear import ContextHandlerLinear
 from llmfetcher.llm_fetcher import LLMFetcher
 from llmfetcher.llm_types import LLMBackendConfig
@@ -145,6 +146,28 @@ class NativeVisionPayloadTests(unittest.TestCase):
             serialized = json.dumps(snapshot.to_dict())
             self.assertNotIn(base64.b64encode(body).decode("ascii"), serialized)
             self.assertEqual(snapshot.messages[0]["images"][0]["attachment_id"], ref["attachment_id"])
+
+    def test_composed_image_only_turn_reaches_openai_wire(self) -> None:
+        """An image-only UserMessage survives composer filtering into the wire."""
+        with TemporaryDirectory() as directory:
+            _core, session = self._session(directory)
+            body = _png()
+            metadata = session.attachments.put(body)
+            ref = {"attachment_id": metadata["attachment_id"], "media_type": "image/png", "detail": "auto"}
+            context = ContextHandlerLinear(MagicMock())
+            context.add_user_message(UserMessage("", [ref]))
+            composer = ContextComposer((context,))
+            fetcher, handler, _backend = self._handler("openai", session.attachments.resolve)
+            messages = fetcher._build_messages("", None, context, composer)
+            handler.create_completion(messages=messages, temperature=0.2, max_tokens=50, stream=False)
+            wire = handler.client.chat.completions.create.call_args.kwargs["messages"]
+            content = wire[0]["content"]
+            self.assertIsInstance(content, list)
+            image_block = next(block for block in content if block["type"] == "image_url")
+            self.assertEqual(
+                image_block["image_url"]["url"],
+                "data:image/png;base64," + base64.b64encode(body).decode("ascii"),
+            )
 
     def test_text_only_turn_never_resolves_bytes(self) -> None:
         """A text-only turn keeps a plain string content and calls no resolver."""

@@ -166,11 +166,13 @@ class SessionService:
             ),
         )
 
-    def create(self, session_id: str, name: str, project_path: Path | None = None) -> Workspace:
+    def create(self, session_id: str, name: str, project_path: Path | None = None, project_id: str | None = None) -> Workspace:
         """Register an empty Session and its durable workspace metadata.
 
-        Agent configuration is deliberately a separate use case: a workspace
-        may exist before the user selects backends, tools, or a swarm graph.
+        Omitted ``project_id`` leaves the Session in the virtual unassigned
+        group. Agent configuration is deliberately a separate use case: a
+        workspace may exist before the user selects backends, tools, or a
+        swarm graph.
         """
         validate_session_id(session_id)
         if not name.strip():
@@ -192,14 +194,15 @@ class SessionService:
             created_at=time.time(),
             updated_at=time.time(),
             last_activity_at=time.time(),
+            project_id=project_id,
         )
         self._core.sessions.create(session_id, execution_root=workspace.state_path)
         try:
-            self._core.workspaces.add(workspace)
+            stored_workspace = self._core.workspaces.add_session(workspace)
         except BaseException:
             self._core.sessions.remove(session_id)
             raise
-        return workspace
+        return stored_workspace
 
     def list(self) -> tuple[Workspace, ...]:
         """List durable workspace records, including sessions configured later.
@@ -260,6 +263,13 @@ class SessionService:
         # run would reuse a closed provider client.  Durable context preserves
         # conversation continuity across the rebuild.
         if session.coordinator_matches(fingerprint) and not session.runtime_agents_dirty:
+            # A cached role is usable only when the executable graph binds the
+            # same instance. Earlier materialization failures can leave an empty
+            # graph even though the configuration fingerprint matches.
+            if isinstance(session.coordinator, Agent) and session.swarm.get_agent(session.coordinator_name) is not session.coordinator:
+                session.runtime_agents_dirty = True
+                self._core.swarm_graph.materialize(session_id, connector_id=connector_id)
+                session.runtime_agents_dirty = False
             return
         workspace = self._core.workspaces.get(session_id)
         if session.artifacts is None:
@@ -298,12 +308,15 @@ class SessionService:
             tool_result_transformer=session.artifacts.transform_tool_result,
             image_resolver=session.attachments.resolve if session.attachments else None,
         )
+        # A partially prepared role must not be reused after graph assembly
+        # fails. Mark clean only once the matching executable graph exists.
+        session.runtime_agents_dirty = True
         session.set_coordinator(coordinator, fingerprint)
-        session.runtime_agents_dirty = False
         # Unit-test and alternate-host factories may supply a sentinel role;
         # only a concrete llmfetcher Agent is valid for graph registration.
         if isinstance(coordinator, Agent):
-            self._core.swarm_graph.materialize(session_id)
+            self._core.swarm_graph.materialize(session_id, connector_id=connector_id)
+        session.runtime_agents_dirty = False
 
     def compact(
         self,
@@ -375,11 +388,17 @@ class SessionService:
             raise RuntimeError(linear.last_compaction_error or "Context compaction failed")
         return agent
 
-    def rebuild_swarm(self, session_id: str) -> None:
+    def rebuild_swarm(self, session_id: str, *, connector_id: str | None = None) -> None:
         """Materialize the safe console blueprint into the Session's one swarm.
 
         Workers inherit the effective profile; their persisted blueprint has
         only a name and instructions, never a connector secret.
+
+        Args:
+            session_id: Session whose configured graph is materialized.
+            connector_id: Optional current-run selection. When absent, resolve
+                the Session default. The resolved choice is shared by all nodes
+                without changing the saved default connector.
         """
         from llmfetcher import AgentSwarm
         session = self._core.sessions.get(session_id)
@@ -387,21 +406,29 @@ class SessionService:
             return
         profile = self._core.run_profiles.effective(session_id)
         permissions = session.active_tool_policy or ToolPolicy.from_profile(profile.get("tool_permissions"))
-        connector_id = self._resolve_connector_id(session_id, None, profile)
+        connector_id = self._resolve_connector_id(session_id, connector_id, profile)
         api_key = self._core.connectors.api_key(connector_id)
         connector = self._core.connectors.config(connector_id)
         workspace = self._core.workspaces.get(session_id)
         swarm = AgentSwarm(max_concurrency_agents=profile["max_swarm_agents"])
         swarm.add_agent(session.coordinator_name, session.coordinator)
+        swarm.set_agent_identity(session.coordinator_name, origin="blueprint", created_by="user", participation="workflow")
         blueprint = session.console.blueprint()
         workers = []
         for name, worker in blueprint.workers.items():
             agent = self.create_runtime_worker(session_id, name, worker.system_prompt, connector_id=connector_id)
-            swarm.add_agent(name, agent); workers.append(agent)
+            swarm.add_agent(name, agent)
+            swarm.set_agent_identity(name, origin=worker.origin, created_by=worker.created_by, participation=worker.participation)
+            if worker.participation == "task":
+                from ..console_module.console_tools import SessionConsoleTools
+                agent.add_tools([SessionConsoleTools(session, permissions, agent_name=name)._report_tool(name, agent)])
+            workers.append(agent)
         for connection in blueprint.connections:
             swarm.add_connection(connection.source, connection.target)
         for agent, mode in blueprint.mappers.items(): swarm.dynamic_set_mapper(agent, mode)
         for agent, targets in blueprint.routers.items(): swarm.dynamic_set_router(agent, targets)
+        from .task_history_service import restore_task_history
+        restore_task_history(session, swarm)
         session.agents = [session.coordinator, *workers]
         session.swarm = swarm
 
@@ -543,6 +570,82 @@ class SessionService:
             enable_stop_turn=permissions.allows("turn_control", "stop_turn"),
             tool_result_transformer=session.artifacts.transform_tool_result,
             image_resolver=session.attachments.resolve if session.attachments else None,
+        )
+
+    def sample_mcp(self, session_id: str, params: Any, *, connector_id: str | None = None) -> Any:
+        """Execute one approved stateless MCP sampling request with no tools.
+
+        Args:
+            session_id: Session whose connector/profile should authorize sampling.
+            params: ``CreateMessageRequestParams`` supplied by the MCP server.
+            connector_id: Optional per-run connector override.
+
+        Returns:
+            An MCP ``CreateMessageResult`` with assistant text content.
+        """
+        from llmfetcher import LLMBackendConfig, LLMFetcher
+        from mcp_types import CreateMessageResult, TextContent
+        profile = self._core.run_profiles.effective(session_id)
+        resolved_connector = self._resolve_connector_id(session_id, connector_id, profile)
+        api_key = self._core.connectors.api_key(resolved_connector)
+        connector = self._core.connectors.config(resolved_connector)
+
+        def content_text(content: Any) -> str:
+            if isinstance(content, str):
+                return content
+            if isinstance(content, list):
+                parts: list[str] = []
+                for item in content:
+                    text = item.get("text") if isinstance(item, dict) else getattr(item, "text", None)
+                    if isinstance(text, str):
+                        parts.append(text)
+                return "\n".join(parts)
+            text = content.get("text") if isinstance(content, dict) else getattr(content, "text", None)
+            return text if isinstance(text, str) else ""
+
+        messages = list(getattr(params, "messages", None) or [])
+        lines: list[str] = []
+        for message in messages:
+            role = getattr(message, "role", "user")
+            text = content_text(getattr(message, "content", ""))
+            lines.append(f"{role}: {text}")
+        if len(messages) ==1 and getattr(messages[0], "role", "user") == "user":
+            prompt = content_text(getattr(messages[0], "content", ""))
+        else:
+            prompt = "Conversation:\n" + "\n\n".join(lines) + "\n\nAnswer the latest user message as the assistant."
+
+        requested = int(getattr(params, "max_tokens",0) or 0)
+        session_cap = int(profile.get("max_tokens",4096) or 4096)
+        max_tokens = max(1, min(requested or 4096, session_cap,4096))
+        temperature = getattr(params, "temperature", None)
+        if temperature is None:
+            temperature = float(profile.get("temperature",0.4))
+        fetcher = LLMFetcher([
+            LLMBackendConfig(
+                name="mcp-sampling",
+                provider=connector.provider,
+                model=connector.model,
+                api_key=api_key,
+                api_url=connector.api_url or None,
+                timeout=profile["request_timeout_seconds"],
+                max_retries=profile["max_retries"],
+            )
+        ])
+        output = fetcher.fetch(
+            prompt,
+            system_prompt=getattr(params, "system_prompt", None),
+            temperature=float(temperature),
+            max_tokens=max_tokens,
+            thinking_mode=profile.get("thinking_mode", "auto"),
+            reasoning_effort=profile.get("reasoning_effort", "auto"),
+        )
+        raw_stop = getattr(output, "stop_reason", None)
+        stop_reason = "maxTokens" if raw_stop in {"max_tokens", "length", "maxTokens"} else "endTurn"
+        return CreateMessageResult(
+            role="assistant",
+            content=TextContent(type="text", text=getattr(output, "content", "") or ""),
+            model=connector.model,
+            stopReason=stop_reason,
         )
 
     def _resolved_api_url(self, profile: dict[str, object], connector_id: str) -> str:

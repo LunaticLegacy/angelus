@@ -1,0 +1,56 @@
+<?xml version='1.0' encoding='utf8'?>
+<nuitka-compilation-report nuitka_version="2.8.10" nuitka_commercial_version="not installed" mode="module" completion="error exit message (1)" exit_message="Failed unexpectedly in Scons C backend compilation.">
+  <module name="streaming_chunk_builder_utils" kind="CompiledPythonModule" usage="root_module" reason="Root module" source_path="/tmp/litellm-src-1.90.7/litellm/litellm_core_utils/streaming_chunk_builder_utils.py">
+    <optimization-time pass="1" time="0.14" micro_passes="9" max_branch_merge="245" merged_total="10860" />
+    <optimization-time pass="2" time="0.01" micro_passes="1" max_branch_merge="127" merged_total="1126" />
+    <module_usages>
+      <module_usage name="base64" finding="excluded" line="1" exclusion_reason="Not following into stdlib unless standalone or requested to follow into stdlib." />
+      <module_usage name="time" finding="absolute" line="2" />
+      <module_usage name="typing" finding="excluded" line="3" exclusion_reason="Not following into stdlib unless standalone or requested to follow into stdlib." />
+      <module_usage name="litellm.types.llms.openai" finding="absolute" line="5" />
+      <module_usage name="litellm.types.utils" finding="absolute" line="9" />
+      <module_usage name="litellm._logging" finding="absolute" line="23" />
+      <module_usage name="litellm.utils" finding="absolute" line="24" />
+      <module_usage name="litellm.litellm_core_utils.get_llm_provider_logic" finding="absolute" line="103" />
+      <module_usage name="litellm.types.utils" finding="absolute" line="106" />
+      <module_usage name="litellm.utils" finding="absolute" line="107" />
+      <module_usage name="litellm.types.llms.openai" finding="absolute" line="422" />
+      <module_usage name="litellm.types.litellm_core_utils.streaming_chunk_builder_utils" finding="absolute" line="581" />
+    </module_usages>
+  </module>
+  <performance>
+    <memory_usage name="after_launch" value="50450432" />
+    <memory_usage name="before_c_code_generation" value="56598528" />
+    <memory_usage name="before_running_scons" value="59981824" />
+  </performance>
+  <data_composer blob_size="9498" total="371">
+    <module_data filename="__bytecode.const" blob_name=".bytecode" blob_size="3" input_size="0" />
+    <module_data filename="__constants.const" blob_name="" blob_size="822" input_size="2085" />
+    <module_data filename="module.streaming_chunk_builder_utils.const" blob_name="streaming_chunk_builder_utils" blob_size="8612" input_size="10151" />
+  </data_composer>
+  <command_line>
+    <option value="--module" />
+    <option value="--output-dir=/tmp/nuitka-out-1.90.7" />
+    <option value="/tmp/litellm-src-1.90.7/litellm/litellm_core_utils/streaming_chunk_builder_utils.py" />
+  </command_line>
+  <plugins>
+    <plugin name="anti-bloat" user_enabled="no" />
+    <plugin name="eventlet" user_enabled="no" />
+    <plugin name="gi" user_enabled="no" />
+    <plugin name="implicit-imports" user_enabled="no" />
+    <plugin name="options-nanny" user_enabled="no" />
+    <plugin name="pkg-resources" user_enabled="no" />
+    <plugin name="transformers" user_enabled="no" />
+  </plugins>
+  <distributions />
+  <python python_exe="${sys.prefix}/bin/python" python_flavor="Python Build Standalone" python_version="3.12.13" os_name="Linux" os_release="Catos" arch_name="x86_64" filesystem_encoding="utf-8">
+    <search_path>
+      <path value="${cwd}" />
+      <path value="/tmp/litellm-src-1.90.7/litellm/litellm_core_utils" />
+      <path value="${sys.real_prefix}/lib/python3.12" />
+      <path value="~/.local/share/uv/python/cpython-3.12-linux-x86_64-gnu/lib/python3.12/lib-dynload" />
+      <path value="${sys.prefix}/lib/python3.12/site-packages" />
+    </search_path>
+  </python>
+  <output run_filename="/tmp/nuitka-out-1.90.7/streaming_chunk_builder_utils.cpython-312-x86_64-linux-gnu.so" />
+</nuitka-compilation-report>

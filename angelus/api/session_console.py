@@ -5,15 +5,33 @@ from dataclasses import dataclass, field
 import json
 import time
 from collections.abc import Iterator
-from fastapi import APIRouter, Body, Header, HTTPException, Request
+from fastapi import APIRouter, Body, Header, HTTPException, Request, Query
 from pydantic import BaseModel, Field
 from fastapi.responses import StreamingResponse
 from ..core import AngelusCore
 from ..modules.console_module import ConsoleDomainError
+from ..modules.execution_module import is_active_state
 from ..modules.external_agent_hub_module import ContextExchangeError, ContextPackage
 from ..modules.external_agent_hub_module.context_codec import parse_context_package
 from .dependencies import get_core
 
+def _tracked_stream(request: Request, session_id: str, generator: Iterator[str]) -> Iterator[str]:
+    """Attach one SSE response to the current attempt for MCP approvals."""
+    def wrapped() -> Iterator[str]:
+        attempt = None
+        try:
+            session = get_core(request).sessions.get(session_id)
+            attempt = session.execution.attempt if session.execution is not None else None
+        except Exception:
+            attempt = None
+        if attempt is not None:
+            attempt.attach_sse()
+        try:
+            yield from generator
+        finally:
+            if attempt is not None:
+                attempt.detach_sse()
+    return wrapped()
 router = APIRouter(prefix="/api/sessions/{session_id}")
 
 @dataclass
@@ -83,6 +101,29 @@ class RecoveryRequest:
     execution_id: str | None = None
 
 
+class WorkflowNode(BaseModel):
+    """Stable identity and instructions of one persisted Agent."""
+    model_config = {"extra": "forbid"}
+    id: str = Field(pattern=r"^[A-Za-z][A-Za-z0-9_-]{0,63}$")
+    system_prompt: str = Field(default="", max_length=32_000)
+
+
+class WorkflowEdge(BaseModel):
+    """One declared dependency, never a runtime delegation."""
+    model_config = {"extra": "forbid"}
+    source: str = Field(min_length=1, max_length=64)
+    target: str = Field(min_length=1, max_length=64)
+
+
+class WorkflowPayload(BaseModel):
+    """One complete draft; plans and credentials are not editable here."""
+    model_config = {"extra": "forbid"}
+    nodes: list[WorkflowNode] = Field(min_length=1, max_length=200)
+    edges: list[WorkflowEdge] = Field(default_factory=list, max_length=2000)
+    mappers: dict[str, str] = Field(default_factory=dict, max_length=200)
+    routers: dict[str, list[str]] = Field(default_factory=dict, max_length=200)
+
+
 class PlanPayload(BaseModel):
     goal: str = Field(min_length=1, max_length=4_000)
     summary: str = Field(default="", max_length=12_000)
@@ -115,7 +156,7 @@ def _call(fn):
         JSON-safe service result.
     """
     try: return fn()
-    except KeyError as exc: raise HTTPException(404, "Unknown session") from exc
+    except KeyError as exc: raise HTTPException(404, "Unknown trace record" if exc.args and str(exc.args[0]).startswith("unknown trace") else "Unknown execution" if exc.args == ("unknown execution",) else "Unknown compaction" if exc.args == ("unknown compaction",) else "Unknown session") from exc
     except ConsoleDomainError as exc: raise HTTPException(409, str(exc)) from exc
     except (ValueError, RuntimeError) as exc: raise HTTPException(422, str(exc)) from exc
 
@@ -131,8 +172,30 @@ def agents(session_id: str, request: Request):
         JSON Agent metadata projection.
     """
     return _call(lambda:_service(request).agents(session_id))
+@router.get("/agents/{agent_id}/tasks")
+def agent_tasks(session_id: str, agent_id: str, request: Request, execution_id: str | None = None,
+                limit: int = Query(50, ge=1, le=200), before: int = Query(0, ge=0)):
+    from ..modules.application_module.task_history_service import session_has_agent, task_records
+    core = get_core(request)
+    records = _call(lambda: task_records(core, session_id, agent_id, execution_id))
+    if not records and not _call(lambda: session_has_agent(core, session_id, agent_id)):
+        raise HTTPException(404, "Unknown Agent")
+    page = records[before:before + limit]
+    keys = ("id", "recipient", "dispatched_by", "reply_to", "execution_id", "plan_task_id", "created_at", "state")
+    return {"tasks": [{**{key: row.get(key) for key in keys}, "title": str(row.get("objective", ""))[:160]} for row in page],
+            "next_cursor": before + limit if before + limit < len(records) else None}
+
+@router.get("/agents/{agent_id}/tasks/{task_id}")
+def agent_task(session_id: str, agent_id: str, task_id: str, request: Request, execution_id: str | None = None):
+    from ..modules.application_module.task_history_service import bounded_task_record, task_records
+    records = _call(lambda: task_records(get_core(request), session_id, agent_id, execution_id))
+    record = next((row for row in records if row.get("id") == task_id), None)
+    if record is None:
+        raise HTTPException(404, "Unknown task")
+    return {"task": bounded_task_record(record)}
+
 @router.get("/graph")
-def graph(session_id: str, request: Request, execution_id: str | None = None):
+def graph(session_id: str, request: Request, execution_id: str | None = None, execution_only: bool = False):
     """Return the selected/latest execution graph for this Session.
 
     Args:
@@ -142,7 +205,7 @@ def graph(session_id: str, request: Request, execution_id: str | None = None):
     Returns:
         JSON-safe graph topology and state.
     """
-    return _call(lambda:_service(request).graph(session_id, execution_id))
+    return _call(lambda:_service(request).graph(session_id, execution_id, execution_only=execution_only))
 @router.get("/graph/events")
 def graph_events(session_id: str, request: Request, cursor: int = 0, execution_id: str | None = None, last_event_id: str | None = Header(default=None)) -> StreamingResponse:
     """Replay and follow standardized RunGraph events for one execution."""
@@ -166,7 +229,7 @@ def graph_events(session_id: str, request: Request, cursor: int = 0, execution_i
                 core = get_core(request)
                 status = core.execution_service.status(session_id)
                 selected = page.get("execution_id")
-                if execution_id is not None or selected != status.execution_id or str(status.state) not in {"running", "stopping", "force_stopping"}:
+                if execution_id is not None or selected != status.execution_id or not is_active_state(status.state):
                     return
                 if not events:
                     yield ": keep-alive\n\n"
@@ -174,7 +237,7 @@ def graph_events(session_id: str, request: Request, cursor: int = 0, execution_i
         except (KeyError, LookupError):
             return
     return StreamingResponse(
-        stream(),
+        _tracked_stream(request, session_id, stream()),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
@@ -182,6 +245,23 @@ def graph_events(session_id: str, request: Request, cursor: int = 0, execution_i
 def workflow(session_id: str, request: Request):
     """Return the persisted, editable Session workflow blueprint."""
     return _call(lambda:_service(request).workflow(session_id))
+@router.put("/workflow")
+def save_workflow(session_id: str, body: WorkflowPayload, request: Request,
+                  if_match: str | None = Header(default=None)):
+    """Replace a complete idle workflow with optimistic concurrency."""
+    from ..modules.application_module.swarm_graph_service import WorkflowError
+    if not if_match or if_match == "*":
+        raise HTTPException(428, detail={"code": "revision_required", "message": "If-Match revision is required"})
+    try:
+        return get_core(request).swarm_graph.replace_workflow(
+            session_id, if_match.strip('"'), **body.model_dump())
+    except KeyError:
+        raise HTTPException(404, "Unknown session") from None
+    except WorkflowError as exc:
+        status = 422 if exc.code == "invalid_workflow" else 500 if exc.code in {"rollback_failed", "materialization_failed"} else 409
+        raise HTTPException(status, detail={"code": exc.code, "message": str(exc), "revision": exc.revision}) from None
+
+
 @router.post("/graph/recover")
 def recover_graph(session_id: str, body: RecoveryRequest, request: Request):
     """Create a new guided attempt from a verified RunGraph checkpoint."""
@@ -286,11 +366,11 @@ def events_stream(session_id: str, request: Request, cursor: int = 0, ephemeral_
                 page = _service(request).events(session_id, next_cursor, 500)
                 records = page["events"]
                 for event in records:
-                    next_cursor += 1
+                    next_cursor = int(event.get("seq",next_cursor+1))
                     yield f"id: {next_cursor}\ndata: {json.dumps(event, ensure_ascii=False)}\n\n"
                 core = get_core(request)
                 status = core.execution_service.status(session_id)
-                if str(status.state) not in {"running", "stopping", "force_stopping"}:
+                if not is_active_state(status.state):
                     return
                 if not records:
                     yield ": keep-alive\n\n"
@@ -298,10 +378,174 @@ def events_stream(session_id: str, request: Request, cursor: int = 0, ephemeral_
         except (KeyError, LookupError):
             return
     return StreamingResponse(
-        stream(),
+        _tracked_stream(request, session_id, stream()),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
+
+
+def _combined_event_frame(channel: str, cursor: object, event: object) -> str:
+    """Encode one combined-channel SSE frame.
+
+    Args:
+     channel: Source channel (``graph``, ``lifecycle`` or ``control``).
+     cursor: Channel-local cursor for this frame.
+     event: Channel payload, or the control closure descriptor.
+
+    Returns:
+     A complete SSE frame ending in a blank line.
+    """
+    payload = {"channel": channel, "cursor": cursor, "event": event}
+    return f"data: {json.dumps(payload, ensure_ascii=False)}\n\n"
+
+
+@router.get("/events/combined")
+def events_combined(
+    session_id: str,
+    request: Request,
+    graph_cursor: int = 0,
+    event_cursor: int = 0,
+    ephemeral_cursor: int | None = None,
+    execution_id: str | None = None,
+    last_event_id: str | None = Header(default=None),
+) -> StreamingResponse:
+    """Follow graph and lifecycle events over one SSE connection.
+
+    Graph frames carry the run-graph sequence as their cursor. Lifecycle
+    ephemeral frames carry ``ephemeral_sequence``; lifecycle durable frames
+    carry the journal ``seq`` (or the next cursor when absent). Each channel
+    keeps its own cursor and replay ordering, and the lifecycle channel still
+    drains live deltas before durable facts. When the execution is inactive
+    and both channels are drained, one ``control`` frame with a ``closed``
+    event is emitted and the stream ends. An explicit historical
+    ``execution_id`` replays its graph page(s) and then ends the same way.
+    """
+    def frame(channel: str, cursor: object, event: object) -> str:
+        return _combined_event_frame(channel, cursor, event)
+
+    def stream() -> Iterator[str]:
+        try:
+            resumed_cursor = int(last_event_id) if isinstance(last_event_id, str) else 0
+        except ValueError:
+            resumed_cursor = 0
+        next_graph = max(0, graph_cursor, resumed_cursor)
+        next_event = max(0, event_cursor, resumed_cursor)
+        live_after = ephemeral_cursor
+        service = _service(request)
+        if live_after is None:
+            try:
+                live_after = service.ephemeral_cursor(session_id)
+            except (KeyError, LookupError, ValueError, TypeError, AttributeError):
+                live_after = 0
+        try:
+            while True:
+                emitted = False
+
+                # Lifecycle channel: live deltas first, then durable facts.
+                # Keep each channel's failures isolated so one unavailable
+                # channel cannot tear down the other one's live stream.
+                try:
+                    live = service.ephemeral_events(session_id, live_after)
+                    live_events = live.get("events", []) if isinstance(live, dict) else []
+                except Exception:
+                    live_events = []
+                for event in live_events:
+                    try:
+                        cursor = int(event.get("ephemeral_sequence", live_after))
+                    except (TypeError, ValueError):
+                        cursor = live_after
+                    live_after = cursor
+                    yield frame("lifecycle", cursor, event)
+                    emitted = True
+
+                lifecycle_more = False
+                try:
+                    lifecycle_page = service.events(session_id, next_event, 500)
+                    records = lifecycle_page.get("events", []) if isinstance(lifecycle_page, dict) else []
+                    lifecycle_more = bool(lifecycle_page.get("has_more")) if isinstance(lifecycle_page, dict) else False
+                except Exception:
+                    records = []
+                for event in records:
+                    try:
+                        cursor = int(event.get("seq", next_event + 1))
+                    except (TypeError, ValueError):
+                        cursor = next_event + 1
+                    next_event = cursor
+                    yield frame("lifecycle", cursor, event)
+                    emitted = True
+
+                # Graph channel: its own cursor and run-graph ordering.
+                graph_more = False
+                graph_page: dict[str, object] = {}
+                try:
+                    graph_page = service.graph_events(session_id, next_graph, execution_id)
+                    graph_records = graph_page.get("events", []) if isinstance(graph_page, dict) else []
+                    graph_more = bool(graph_page.get("has_more")) if isinstance(graph_page, dict) else False
+                except Exception:
+                    graph_records = []
+                for event in graph_records:
+                    try:
+                        cursor = int(event.get("sequence", next_graph + 1))
+                    except (TypeError, ValueError):
+                        cursor = next_graph + 1
+                    next_graph = cursor
+                    yield frame("graph", cursor, event)
+                    emitted = True
+
+                core = get_core(request)
+                try:
+                    status = core.execution_service.status(session_id)
+                except (KeyError, LookupError):
+                    return
+                selected = graph_page.get("execution_id") if isinstance(graph_page, dict) else None
+                closed_reason = None
+                if execution_id is not None:
+                    # An explicit execution is a finite replay, not a live follow.
+                    if not graph_more and not lifecycle_more:
+                        closed_reason = "execution_replay"
+                elif not is_active_state(status.state):
+                    if not graph_more and not lifecycle_more:
+                        closed_reason = "inactive"
+                elif selected and getattr(status, "execution_id", None) and selected != status.execution_id:
+                    closed_reason = "execution_changed"
+                if closed_reason is not None:
+                    cursors = {
+                        "graph": next_graph,
+                        "event": next_event,
+                        "ephemeral": live_after,
+                        "graph_cursor": next_graph,
+                        "event_cursor": next_event,
+                        "ephemeral_cursor": live_after,
+                    }
+                    control = {
+                        "channel": "control",
+                        "cursor": cursors,
+                        "graph_cursor": next_graph,
+                        "event_cursor": next_event,
+                        "ephemeral_cursor": live_after,
+                        "closed": True,
+                        "event": {"type": "closed", "closed": True, "reason": closed_reason},
+                    }
+                    yield f"data: {json.dumps(control, ensure_ascii=False)}\n\n"
+                    return
+                if graph_more or lifecycle_more:
+                    continue
+                if emitted:
+                    continue
+                yield ": keep-alive\n\n"
+                time.sleep(0.25)
+        except (KeyError, LookupError):
+            return
+    return StreamingResponse(
+        _tracked_stream(request, session_id, stream()),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+combined_events = events_combined
+
+
 @router.get("/usage")
 def usage(session_id: str, request: Request): return _call(lambda:_service(request).usage(session_id))
 @router.get("/usage/series")
@@ -422,7 +666,8 @@ def request_preview(session_id: str, agent: str, body: RequestPreviewInput, requ
 def compaction_input(session_id: str, agent: str, request: Request): return _call(lambda:_service(request).compaction_input(session_id,agent))
 
 @router.get("/agents/{agent}/calls")
-def agent_calls(session_id: str, agent: str, request: Request, limit: int = 200):
+def agent_calls(session_id: str, agent: str, request: Request, limit: int = 200,
+                execution_id: str | None = None):
     """Return the journal-derived LLM call ledger for one Agent.
 
     Args:
@@ -430,11 +675,12 @@ def agent_calls(session_id: str, agent: str, request: Request, limit: int = 200)
         agent: Valid coordinator or worker identity.
         request: Incoming request carrying the application core.
         limit: Maximum newest calls to return, bounded to a safe window.
+        execution_id: Persisted attempt identity; defaults to live/latest.
 
     Returns:
         Primary and internal call records plus aggregate statistics.
     """
-    return _call(lambda:_service(request).calls(session_id, agent, limit).as_wire())
+    return _call(lambda:_service(request).calls(session_id, agent, limit, execution_id).as_wire())
 
 
 
@@ -466,3 +712,29 @@ def _package(value: ContextPackage) -> dict[str, object]:
     return {"format_version": value.format_version, "source": value.source, "source_session_id": value.source_session_id, "source_agent": value.source_agent, "messages": [{"sequence": item.sequence, "role": item.role, "content": item.content, "reasoning": item.reasoning, "tool_calls": [{"name": tool.name, "arguments_json": tool.arguments_json, "result": tool.result} for tool in item.tool_calls], "created_at": item.created_at} for item in value.messages], "summary": value.summary, "redactions": list(value.redactions)}
 
 __all__=["router"]
+
+
+@router.get('/agents/{agent}/context/compactions')
+def compaction_history(session_id: str, agent: str, request: Request, before: int | None = None, limit: int = 50):
+    return _call(lambda: _service(request).compaction_history(session_id,agent,before=before,limit=limit))
+
+
+@router.get('/agents/{agent}/context/compactions/{compaction_id}')
+def compaction_record(session_id: str, agent: str, compaction_id: str, request: Request):
+    return _call(lambda: _service(request).compaction_record(session_id,agent,compaction_id))
+
+@router.get('/trace/calls/{call_id}')
+def trace_call(session_id: str, call_id: str, request: Request):
+    return _call(lambda:_service(request).trace_call(session_id,call_id))
+
+@router.get('/trace/requests/{attempt_id}')
+def trace_request(session_id: str, attempt_id: str, request: Request):
+    return _call(lambda:_service(request).trace_request(session_id,attempt_id))
+
+@router.get('/trace/streams')
+def trace_streams(session_id: str, request: Request, execution_id: str | None = None):
+    return _call(lambda:_service(request).trace_streams(session_id,execution_id))
+
+@router.get('/trace/streams/{stream_id}')
+def trace_stream(session_id: str, stream_id: str, request: Request, after_byte: int = 0, max_bytes: int = 65536):
+    return _call(lambda:_service(request).trace_stream(session_id,stream_id,after_byte,max_bytes))

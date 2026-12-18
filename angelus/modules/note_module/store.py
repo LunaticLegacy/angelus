@@ -1,6 +1,7 @@
-"""Durable editable notes scoped to a Session or bound Project."""
+"""Durable editable notes scoped to an Agent, Session, Project or Global."""
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import asdict, dataclass
 from contextlib import contextmanager
 import hashlib
@@ -40,6 +41,14 @@ _UPDATE_NOTE = (
     "status = :status, updated_at = :updated_at, revision = revision + 1 "
     "WHERE note_id = :note_id"
 )
+_SELECT_PINS = (
+    "SELECT scope, note_id FROM note_pins WHERE agent_name = :agent_name "
+    "ORDER BY pinned_at ASC"
+)
+_SELECT_PIN_TARGETS = (
+    "SELECT note_id, agent_name FROM note_pins WHERE scope = :scope "
+    "ORDER BY pinned_at ASC, agent_name ASC"
+)
 
 
 class NoteError(ValueError):
@@ -67,29 +76,36 @@ class Note:
 class NoteStore:
     """SQLite-backed notes with optimistic revision checks."""
 
-    def __init__(self, session_root: Path, project_root: Path | None = None) -> None:
-        self.session_db = session_root / "notes.sqlite3"
-        self.project_db = project_root / "notes.sqlite3" if project_root is not None else None
-        self.session_db.parent.mkdir(parents=True, exist_ok=True)
-        if self.project_db is not None:
-            self.project_db.parent.mkdir(parents=True, exist_ok=True)
-        for path in (self.session_db, self.project_db):
-            if path is not None:
-                self._initialize(path)
+    def __init__(self, session_root: Path, global_root: Path | None = None, *, agent_name: str | None = None,
+     project_root: Path | None = None) -> None:
+        """Bind one Session's note databases and its owning Project store.
 
-    @staticmethod
-    def project_root(state_root: Path, project_path: Path | None) -> Path | None:
-        if project_path is None:
-            return None
-        key = hashlib.sha256(str(project_path.resolve()).encode("utf-8")).hexdigest()[:32]
-        return state_root / "projects" / key
+        Args:
+            session_root: Session state directory owning Session notes and pins.
+            global_root: Shared Global notes root; ``None`` disables it.
+            agent_name: Concrete Agent owning private notes, when selected.
+            project_root: Project state directory resolved from Session
+                ownership; ``None`` leaves project scope unavailable.
+        """
+        self.session_db = Path(session_root) / "notes.sqlite3"
+        self.global_db = Path(global_root) / "notes.sqlite3" if global_root is not None else None
+        self.agent_name = self._agent_name(agent_name) if agent_name is not None else None
+        self.agent_db = Path(session_root) / "agents" / self.agent_name / "notes.sqlite3" if self.agent_name else None
+        self.project_db = Path(project_root) / "notes.sqlite3" if project_root is not None else None
+        # Session DB also owns pin references. Other scopes are created lazily.
+        self.session_db.parent.mkdir(parents=True, exist_ok=True)
+        self._initialize(self.session_db)
 
     def _path(self, scope: str) -> Path:
-        if scope == "session":
-            return self.session_db
-        if scope == "project" and self.project_db is not None:
-            return self.project_db
-        raise NoteError("invalid or unavailable note scope")
+        path = {"session": self.session_db, "global": self.global_db, "agent": self.agent_db,
+         "project": self.project_db}.get(scope)
+        if path is None:
+            if scope == "project":
+                raise NoteError("project notes require a Session assigned to a project")
+            raise NoteError("invalid or unavailable note scope; select a concrete Agent for private notes")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        self._initialize(path)
+        return path
 
     @staticmethod
     def _initialize(path: Path) -> None:
@@ -100,6 +116,11 @@ class NoteStore:
                 updated_at REAL NOT NULL, revision INTEGER NOT NULL
             )""")
             db.execute("CREATE INDEX IF NOT EXISTS notes_updated ON notes(updated_at DESC)")
+            db.execute("""CREATE TABLE IF NOT EXISTS note_pins (
+                agent_name TEXT NOT NULL, scope TEXT NOT NULL, note_id TEXT NOT NULL,
+                pinned_at REAL NOT NULL,
+                PRIMARY KEY (agent_name, scope, note_id)
+            )""")
 
     @staticmethod
     @contextmanager
@@ -241,6 +262,62 @@ class NoteStore:
     def delete(self, scope: str, note_id: str, revision: int | None = None) -> Note:
         return self.update(scope, note_id, status="deleted", revision=revision)
 
+    @staticmethod
+    def _agent_name(agent_name: object) -> str:
+        value = str(agent_name or "").strip()
+        if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]{0,63}", value):
+            raise NoteError("invalid agent name")
+        return value
+
+    def pinned(self, agent_name: str) -> list[tuple[str, str]]:
+        """Return this Agent's durable ``(scope, note_id)`` pin references."""
+        with self._connection(self.session_db) as db:
+            return [tuple(row) for row in db.execute(
+                _SELECT_PINS, {"agent_name": self._agent_name(agent_name)},
+            ).fetchall()]
+
+    def pin_targets(self, scope: str, note_ids: Iterable[str]) -> dict[str, list[str]]:
+        """Return every Agent pin target grouped by note id in one scope."""
+        wanted = set(note_ids)
+        if not wanted:
+            return {}
+        with self._connection(self.session_db) as db:
+            rows = db.execute(_SELECT_PIN_TARGETS, {"scope": str(scope)}).fetchall()
+        targets: dict[str, list[str]] = {}
+        for note_id, agent_name in rows:
+            if note_id in wanted:
+                targets.setdefault(note_id, []).append(agent_name)
+        return targets
+
+    def pin(self, agent_name: str, scope: str, note_id: str) -> list[tuple[str, str]]:
+        """Pin one active note for one Agent, idempotently."""
+        agent = self._agent_name(agent_name)
+        if self.agent_name is not None and agent != self.agent_name:
+            raise NoteError("cannot pin another Agent private note")
+        note = self.read(scope, note_id)
+        if note.status != "active":
+            raise NoteError("only active notes can be pinned")
+        with self._write_connection(self.session_db) as db:
+            db.execute(
+                "INSERT OR IGNORE INTO note_pins(agent_name, scope, note_id, pinned_at) "
+                "VALUES (:agent_name, :scope, :note_id, :pinned_at)",
+                {"agent_name": agent, "scope": scope, "note_id": note_id, "pinned_at": time.time()},
+            )
+        return self.pinned(agent)
+
+    def unpin(self, agent_name: str, scope: str, note_id: str) -> list[tuple[str, str]]:
+        """Remove one Agent's pin, idempotently."""
+        agent = self._agent_name(agent_name)
+        if not re.fullmatch(r"[0-9a-f]{32}", str(note_id)):
+            raise NoteError("invalid note id")
+        self._path(scope)
+        with self._write_connection(self.session_db) as db:
+            db.execute(
+                "DELETE FROM note_pins WHERE agent_name = :agent_name AND scope = :scope AND note_id = :note_id",
+                {"agent_name": agent, "scope": scope, "note_id": note_id},
+            )
+        return self.pinned(agent)
+
     def list(self, scope: str, *, include_inactive: bool = False, limit: int = 100) -> list[Note]:
         limit = max(1, min(int(limit), 500))
         statement = _SELECT_NOTES_ALL if include_inactive else _SELECT_NOTES_ACTIVE
@@ -254,3 +331,14 @@ class NoteStore:
         needle = self._validate_text(query, "query").casefold()
         return [note for note in self.list(scope, limit=500) if needle in f"{note.title}\n{note.content}\n{' '.join(note.tags)}".casefold()][:max(1, min(int(limit), 100))]
 
+    @staticmethod
+    def clear_scope_pins(session_root: Path, scope: str) -> None:
+        """Remove all Agent pin references for one invalidated scope."""
+        path = Path(session_root) / "notes.sqlite3"
+        if not path.is_file():
+            return
+        with NoteStore._write_connection(path) as db:
+            db.execute(
+                "DELETE FROM note_pins WHERE scope = :scope",
+                {"scope": scope},
+            )

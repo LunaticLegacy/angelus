@@ -1,0 +1,105 @@
+{
+  "name": "deepseek-balance",
+  "display_name": "DeepSeek Balance Monitor",
+  "version": "0.1.0",
+  "api_version": "1",
+  "kind": "tool",
+  "entry": "main",
+  "description": "在 Angelus 中显示 DeepSeek API 余额。API Key 从敏感输入面板配置并保存于插件私有目录，不进入普通设置或浏览器持久存储。",
+  "permissions": [
+    {
+      "action": "network",
+      "scope": "api.deepseek.com"
+    },
+    {
+      "action": "http",
+      "scope": "api.deepseek.com"
+    }
+  ],
+  "frontend": {
+    "assets": [
+      "plugin.js",
+      "plugin.css"
+    ],
+    "settings": true,
+    "panels": [
+      {
+        "id": "save-key",
+        "title": "配置 DeepSeek API Key",
+        "description": "仅用于本次提交；保存后写入 Angelus 插件私有目录内仅当前用户可读的本地文件。不会写入普通插件设置。",
+        "action": "save-key",
+        "submit_label": "保存 API Key",
+        "fields": [
+          {
+            "key": "api_key",
+            "type": "string",
+            "title": "DeepSeek API Key",
+            "required": true,
+            "format": "password",
+            "sensitive": true,
+            "placeholder": "sk-..."
+          }
+        ]
+      },
+      {
+        "id": "check-balance",
+        "title": "查询 DeepSeek 余额",
+        "description": "由 Angelus 后端请求 DeepSeek 官方余额接口，不在浏览器里传递 API Key。",
+        "action": "check-balance",
+        "submit_label": "查询余额",
+        "fields": [
+          {
+            "key": "force",
+            "type": "boolean",
+            "title": "强制绕过短期缓存",
+            "default": false
+          }
+        ]
+      },
+      {
+        "id": "clear-key",
+        "title": "清除保存的 API Key",
+        "description": "删除插件私有目录中的密钥文件，不影响 DeepSeek 平台上的密钥本身。",
+        "action": "clear-key",
+        "submit_label": "清除本地密钥",
+        "fields": []
+      }
+    ]
+  },
+  "settings_schema": [
+    {
+      "key": "refresh_seconds",
+      "type": "integer",
+      "title": "余额刷新周期（秒）",
+      "description": "浮窗轮询间隔，最短 30 秒。",
+      "default": 60,
+      "minimum": 30,
+      "maximum": 3600
+    },
+    {
+      "key": "low_cny",
+      "type": "number",
+      "title": "人民币低余额阈值",
+      "description": "CNY 低于此值显示警告，不影响请求。",
+      "default": 10,
+      "minimum": 0,
+      "maximum": 100000
+    },
+    {
+      "key": "low_usd",
+      "type": "number",
+      "title": "美元低余额阈值",
+      "description": "USD 低于此值显示警告，不影响请求。",
+      "default": 2,
+      "minimum": 0,
+      "maximum": 100000
+    },
+    {
+      "key": "show_breakdown",
+      "type": "boolean",
+      "title": "显示赠金与充值余额",
+      "description": "在浮窗中显示余额组成。",
+      "default": true
+    }
+  ]
+}

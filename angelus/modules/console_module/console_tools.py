@@ -16,6 +16,7 @@ if TYPE_CHECKING:
 
 
 WorkerFactory = Callable[[str, str, str], Agent]
+AgentControlCallback = Callable[[str, str, str], object]
 
 
 def _schema(*parameters: ToolParameter) -> ToolSchema:
@@ -103,6 +104,7 @@ class SessionConsoleTools:
         worker_factory: WorkerFactory | None = None,
         agent_name: str = "coordinator",
         swarm_graph: "SwarmGraphService | None" = None,
+        control_agent: AgentControlCallback | None = None,
     ) -> None:
         """Retain the one aggregate used by every generated handler.
 
@@ -115,12 +117,16 @@ class SessionConsoleTools:
             swarm_graph: Single topology read/write gateway. Production
                 registrations always provide it; direct unit construction may
                 omit it when only plan tools are exercised.
+            control_agent: Optional canonical control callback receiving the
+                target Agent, action, and reason. Production registrations use
+                ``ExecutionService.control``; direct tests may omit it.
         """
         self._session = session
         self._permissions = permissions
         self._worker_factory = worker_factory
         self._agent_name = agent_name
         self._swarm_graph = swarm_graph
+        self._control_agent = control_agent
 
     def build(self) -> list[Tool]:
         """Create the controlled tool set for a coordinator or worker.
@@ -176,6 +182,12 @@ class SessionConsoleTools:
             tools.append(Tool("swarm_remove_worker", "Remove one persistent dynamic worker.", _schema(
                 ToolParameter("name", description="Existing non-coordinator worker name"),
             ), self.swarm_remove_worker))
+        if self._permissions.allows("swarm", "swarm_stop_worker"):
+            tools.append(Tool("swarm_stop_worker", "Stop one live Worker softly at a safe boundary or forcefully with immediate cancellation.", _schema(
+                ToolParameter("name", description="Existing non-coordinator Worker name"),
+                ToolParameter("mode", description="soft equals Stop; hard equals Force Stop", enum=["soft", "hard"], required=False, default="soft"),
+                ToolParameter("reason", description="Journal-safe reason for the stop", required=False, default=""),
+            ), self.swarm_stop_worker))
         if self._permissions.allows("swarm", "swarm_info"):
             tools.append(Tool("swarm_info", "Inspect the current swarm graph and task scheduler.", _schema(), self.swarm_info))
         if self._permissions.allows("swarm", "dispatch_subagent"):
@@ -312,7 +324,7 @@ class SessionConsoleTools:
             ConsoleDomainError: If the name is invalid or already persisted.
             RuntimeError: If the current Session cannot build a configured Agent.
         """
-        result = self._graph().add_agent(self._session_id(), name, system_prompt)
+        result = self._graph().add_agent(self._session_id(), name, system_prompt, created_by=self._agent_name)
         self._journal("console:add_worker", result.status, {"name": name})
         return result.status
 
@@ -331,6 +343,99 @@ class SessionConsoleTools:
         result = self._graph().remove_agent(self._session_id(), name)
         self._journal("console:remove_worker", result.status, {"name": name})
         return result.status
+
+    def swarm_stop_worker(self, name: str, mode: str = "soft", reason: str = "") -> str:
+        """Request a cooperative or forceful stop for one live Worker.
+
+        Args:
+            name: Existing non-coordinator Worker graph identity.
+            mode: ``soft`` equals the browser Stop action and waits for the
+                current model/tool boundary; ``hard`` equals Force Stop and
+                cancels active provider/tool resources immediately.
+            reason: Optional journal-safe explanation.
+
+        Returns:
+            JSON text containing the accepted target and effective action.
+
+        Raises:
+            ConsoleDomainError: If the Worker identity, mode, or active
+                execution boundary cannot accept the stop request.
+        """
+        name = (name or "").strip()
+        if not name:
+            raise ConsoleDomainError("name is required")
+        if name == "all":
+            raise ConsoleDomainError("name must identify one concrete Worker")
+        if name == self._session.coordinator_name:
+            raise ConsoleDomainError("coordinator cannot be stopped by swarm_stop_worker")
+        if name == self._agent_name:
+            raise ConsoleDomainError("an Agent cannot stop itself with swarm_stop_worker")
+        normalized_mode = (mode or "soft").strip().lower()
+        if normalized_mode not in {"soft", "hard"}:
+            raise ConsoleDomainError("mode must be soft or hard")
+        swarm = self._session.swarm
+        get_agent = getattr(swarm, "get_agent", None)
+        if swarm is None or (callable(get_agent) and get_agent(name) is None):
+            raise ConsoleDomainError(f"Unknown Worker: {name}")
+        action = "force_stop" if normalized_mode == "hard" else "stop"
+        stop_reason = (reason or "").strip() or (
+            "worker_force_stop_requested" if normalized_mode == "hard" else "worker_stop_requested"
+        )
+        targets, queued = self._request_worker_stop(name, action, stop_reason)
+        payload = {
+            "agent_id": name,
+            "mode": normalized_mode,
+            "action": action,
+            "target_agents": targets,
+            "queued": queued,
+        }
+        self._journal("swarm:stop_worker", f"Stop requested for Worker {name} ({normalized_mode})", payload)
+        return json.dumps(payload, ensure_ascii=False)
+
+    def _request_worker_stop(self, name: str, action: str, reason: str) -> tuple[list[str], bool]:
+        """Route one Worker stop through the Session's canonical control path.
+
+        Args:
+            name: Concrete non-coordinator Worker identity.
+            action: ``stop`` or ``force_stop``.
+            reason: Journal-safe explanation.
+
+        Returns:
+            Resolved Agent targets and whether the request waits for a safe
+            boundary rather than cancelling immediately.
+
+        Raises:
+            ConsoleDomainError: If no active control boundary exists or the
+            target is unknown or inactive.
+        """
+        if self._control_agent is not None:
+            try:
+                receipt = self._control_agent(name, action, reason)
+            except ConsoleDomainError:
+                raise
+            except (KeyError, LookupError, RuntimeError, ValueError) as exc:
+                raise ConsoleDomainError(str(exc) or f"Worker {name!r} cannot be stopped") from exc
+            return list(getattr(receipt, "target_agents", (name,))), bool(
+                getattr(receipt, "queued", action == "stop")
+            )
+        control = self._session.run_control
+        if control is None:
+            raise ConsoleDomainError("Session has no active Agent control boundary")
+        try:
+            targets = control.stop(name, action == "force_stop", reason)
+        except KeyError as exc:
+            raise ConsoleDomainError(f"Worker {name!r} is not active") from exc
+        if action == "force_stop":
+            self._session.runtime_agents_dirty = True
+        attempt = self._session.execution.attempt if self._session.execution else None
+        if attempt is not None:
+            attempt.journal.append(
+                "agent:control",
+                {"agent_id": name, "action": action, "target_agents": list(targets), "reason": reason},
+                agent=name,
+                message=reason,
+            )
+        return list(targets), action == "stop"
 
     def swarm_info(self) -> str:
         """Return the current live graph and TaskBus state without mutation.
@@ -377,13 +482,13 @@ class SessionConsoleTools:
             assignment = self._session.swarm.dispatch_task(
                 agent_name=name, agent_instance=worker, objective=objective, handoff=handoff,
                 reply_to=reply_to or "coordinator", expected_artifacts=tuple(expected_artifacts or ()),
-                plan_task_id=plan_task_id,
+                plan_task_id=plan_task_id, dispatched_by=self._agent_name,
             )
             if plan_task_id:
                 self._session.console.bind_execution(plan_task_id, assignment.id)
             return assignment
 
-        result = self._graph().dispatch_agent(self._session_id(), name, system_prompt, dispatch)
+        result = self._graph().dispatch_agent(self._session_id(), name, system_prompt, dispatch, created_by=self._agent_name)
         assignment = result.payload
         payload = {"agent_name": getattr(assignment, "recipient"), "task_id": getattr(assignment, "id")}
         self._journal("swarm:dispatch", f"Task {getattr(assignment, 'id')} dispatched to {name}", payload)
@@ -442,7 +547,8 @@ class SessionConsoleTools:
 
         Raises:
             ConsoleDomainError: If required task fields or plan ID are invalid.
-            ValueError: If the TaskBus cannot revive this Worker yet.
+            ValueError: If the TaskBus cannot revive this Worker yet, or this
+                Agent does not own the Worker's current task.
         """
         if not objective.strip():
             raise ConsoleDomainError("objective is required")
@@ -451,9 +557,12 @@ class SessionConsoleTools:
         assignment = self._session.swarm.redispatch_task(
             agent_name=name, objective=objective, handoff=handoff, reply_to=reply_to or "coordinator",
             expected_artifacts=tuple(expected_artifacts or ()), plan_task_id=plan_task_id,
+            dispatched_by=self._agent_name, requested_by=self._agent_name,
         )
         if plan_task_id:
             self._session.console.bind_execution(plan_task_id, assignment.id)
+        from ..application_module.task_history_service import persist_task_history
+        persist_task_history(self._session)
         payload = {"agent_name": assignment.recipient, "task_id": assignment.id}
         self._journal("swarm:revive", f"Task {assignment.id} revived on {name}", payload)
         return json.dumps(payload, ensure_ascii=False)
@@ -467,10 +576,18 @@ class SessionConsoleTools:
 
         Returns:
             JSON text containing only structured TaskBus reports.
+
+        Raises:
+            ConsoleDomainError: If ``task_ids`` is empty or malformed.
+            ValueError: If a requested task is unknown or outside this Agent's
+                dispatch/report scope.
         """
         if not task_ids or any(not isinstance(task_id, str) or not task_id for task_id in task_ids):
             raise ConsoleDomainError("task_ids must be a non-empty string array")
-        reports = self._session.swarm.wait_for_reports(task_ids, max(1.0, min(float(timeout_seconds), 900.0)))
+        reports = self._session.swarm.wait_for_reports(
+            task_ids, max(1.0, min(float(timeout_seconds), 900.0)),
+            requested_by=self._agent_name,
+        )
         payload = {"requested_task_ids": task_ids, "reports": [report.as_dict() for report in reports]}
         self._journal("swarm:reports", "Structured worker reports received", {"task_ids": task_ids, "reports": len(reports)})
         return json.dumps(payload, ensure_ascii=False)
@@ -538,6 +655,8 @@ class SessionConsoleTools:
             self._session.console.update_assignment_status(
                 report.task_id, "completed" if status == "completed" else "blocked",
             )
+            from ..application_module.task_history_service import persist_task_history
+            persist_task_history(self._session)
             worker.request_completion()
             return f"Report submitted for task {report.task_id}."
         return Tool("report_task", "Submit the terminal structured task report.", _schema(

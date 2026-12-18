@@ -9,7 +9,7 @@ from pathlib import Path
 from .checkpoint_store import _write_json_atomically
 from .journal import ExecutionJournal
 
-_ACTIVE_STATES = {"running", "stopping", "force_stopping"}
+_ACTIVE_STATES = {"queued", "preparing", "materializing_tools", "connecting_mcp", "materializing_swarm", "loading_context", "running", "stopping", "force_stopping"}
 
 
 def reconcile_interrupted_attempts(state_root: Path) -> tuple[str, ...]:
@@ -52,8 +52,10 @@ def reconcile_interrupted_attempts(state_root: Path) -> tuple[str, ...]:
         execution_id = manifest.get("execution_id")
         if not isinstance(execution_id, str) or not execution_id:
             continue
+        if not (manifest_path.parent.parent.parent / "trace.json").exists():
+            continue  # Legacy histories are not rewritten by restart.
         journal = ExecutionJournal(
-            manifest_path.parent / "execution.events.ndjson", execution_id
+            manifest_path.parent / "execution.events.ndjson", execution_id, create=False
         )
         journal.append(
             "execution_interrupted",

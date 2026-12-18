@@ -1,0 +1,14 @@
+import assert from 'node:assert/strict';
+import { agentIdentity } from '../frontend/static/components/agent-identity.js';
+assert.equal(agentIdentity({id:'alpha',origin:'runtime',participation:'workflow'}).role,'workflow');
+assert.equal(agentIdentity({id:'alpha',origin:'runtime',participation:'task'}).role,'subagent');
+assert.equal(agentIdentity({id:'alpha',origin:'blueprint',participation:'workflow'}).origin,'fixed');
+assert.equal(agentIdentity({id:'alpha',origin:'runtime',participation:'workflow'}).origin,'runtime');
+assert.equal(agentIdentity({id:'alpha'}).role,'unclassified');
+assert.equal(agentIdentity({id:'alpha'}).origin,'unknown');
+assert.equal(agentIdentity({id:'alpha',origin:'blueprint',task_id:'t1'},[{source:'coordinator',target:'alpha',kind:'delegation'}]).reportTo,null);
+assert.equal(agentIdentity({id:'alpha',created_by:'creator',dispatched_by:'dispatcher',reply_to:'reviewer'}).createdBy,'creator');
+assert.equal(agentIdentity({id:'alpha',created_by:'creator',dispatched_by:'dispatcher',reply_to:'reviewer'}).dispatchedBy,'dispatcher');
+assert.equal(agentIdentity({id:'alpha',reply_to:'reviewer',parent_id:'coordinator'}).reportTo,'reviewer');
+assert.equal(agentIdentity({id:'coordinator'}).role,'coordinator');
+console.log('PASS: explicit participation/origin/actors, unknown values, no edge-based identity inference.');

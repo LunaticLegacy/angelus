@@ -40,8 +40,8 @@ class ExecutionJournalConcurrencyTests(unittest.TestCase):
             self.assertTrue(
                 all(event["execution_id"] == "exec-1" for event in events)
             )
-            raw = (Path(directory) / "events.ndjson").read_text(encoding="utf-8")
-            self.assertEqual(writers, raw.count("\n"))
+            self.assertEqual(list(range(1,writers+1)),[event['seq'] for event in events])
+            self.assertFalse((Path(directory)/'events.ndjson').exists())
 
 
 if __name__ == "__main__":

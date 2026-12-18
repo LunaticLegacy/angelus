@@ -89,6 +89,9 @@ src-tauri/binaries/*
 /plugins/gzctf/data/
 !/plugins/token-burner/
 !/plugins/token-burner/**
+!/plugins/deepseek-balance/
+!/plugins/deepseek-balance/**
+/plugins/deepseek-balance/data/
 plugins/**/__pycache__/
 
 

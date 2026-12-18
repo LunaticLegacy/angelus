@@ -1,6 +1,6 @@
 import { $, escapeHtml } from "./dom.js?v=dom-selectors-1";
 import { createMarkdownStream, renderMarkdownInto } from "./markdown-renderer.js";
-import { attachmentImageUrl } from "./image-composer.js";
+import { attachmentImageUrl } from "./image-composer.js?v=pane-drafts-1";
 
 /**
  * Create the transcript view for the Workbench chat panel.
@@ -12,7 +12,12 @@ import { attachmentImageUrl } from "./image-composer.js";
  *   DOM rendering operations. They mutate only `#chat`; persistent state remains
  *   owned by the Workbench controller.
  */
-export function createChatView({ getAgentLabel, getSessionId = () => null, onFollowChange = () => {}, onCompactStop = () => {} }) {
+export function createChatView({ getAgentLabel, getSessionId = () => null, onFollowChange = () => {}, onCompactStop = () => {}, root = null }) {
+ const chatRoot = () => root ? (root.querySelector?.(".chat") || root.querySelector?.("#chat")) : $("chat");
+ const loadMoreButton = () => {
+ if (root) return root.querySelector?.(".load-more-messages") || root.querySelector?.("#load-more-messages") || null;
+ return $("load-more-messages");
+ };
   // A reader counts as following while the transcript end sits within this many
   // pixels of the viewport. Streaming deltas, momentum scrolling and fractional
   // device pixels routinely leave `scrollTop` a few pixels short of the exact
@@ -28,7 +33,7 @@ export function createChatView({ getAgentLabel, getSessionId = () => null, onFol
   // last position we know about, so that event is self-induced rather than a
   // reader scrolling away and must not stop the follow. Remember the position we
   // last observed or set so content growth cannot masquerade as a scroll-up.
-  let lastScrollTop = $("chat").scrollTop;
+  let lastScrollTop = chatRoot().scrollTop;
 
   /**
    * Return whether the viewport is effectively resting at the transcript end.
@@ -37,7 +42,7 @@ export function createChatView({ getAgentLabel, getSessionId = () => null, onFol
    *   Whether a newly appended message may move the viewport downward.
    */
   function isAtLatest() {
-    const chat = $("chat");
+    const chat = chatRoot();
     const distance = chat.scrollHeight - chat.clientHeight - chat.scrollTop;
     return distance <= followTolerancePixels;
   }
@@ -66,7 +71,7 @@ export function createChatView({ getAgentLabel, getSessionId = () => null, onFol
    *   from it stops the follow so a new delta no longer moves the viewport.
    */
   function updateFollowState() {
-    const chat = $("chat");
+    const chat = chatRoot();
     const top = chat.scrollTop;
     // Content growth and our own `scrollTop` writes do not move the viewport, so
     // an event whose position we already know carries no reader intent. Only a
@@ -85,7 +90,7 @@ export function createChatView({ getAgentLabel, getSessionId = () => null, onFol
    */
   function scrollToLatestIfFollowing() {
     if (!followsLatest) return;
-    scrollChatTo($("chat").scrollHeight);
+    scrollChatTo(chatRoot().scrollHeight);
   }
 
   /**
@@ -99,7 +104,7 @@ export function createChatView({ getAgentLabel, getSessionId = () => null, onFol
    *   event it produces is recognized as our own and ignored.
    */
   function scrollChatTo(top) {
-    const chat = $("chat");
+    const chat = chatRoot();
     chat.scrollTop = top;
     lastScrollTop = chat.scrollTop;
   }
@@ -112,7 +117,7 @@ export function createChatView({ getAgentLabel, getSessionId = () => null, onFol
    */
   function followLatest() {
     setFollowState(true);
-    scrollChatTo($("chat").scrollHeight);
+    scrollChatTo(chatRoot().scrollHeight);
   }
 
   /**
@@ -125,13 +130,13 @@ export function createChatView({ getAgentLabel, getSessionId = () => null, onFol
     return followsLatest;
   }
 
-  $("chat").addEventListener("scroll", updateFollowState, { passive: true });
+  chatRoot().addEventListener("scroll", updateFollowState, { passive: true });
   // `scrollend` catches momentum/scrollbar drags whose final frame lands exactly
   // on the end, so following resumes even when no further scroll event queues.
-  $("chat").addEventListener("scrollend", updateFollowState, { passive: true });
+  chatRoot().addEventListener("scrollend", updateFollowState, { passive: true });
 
   function removeWelcome() {
-    $("chat").querySelector(".welcome")?.remove();
+    chatRoot().querySelector(".welcome")?.remove();
   }
 
   async function copyResult(text, button) {
@@ -458,14 +463,14 @@ export function createChatView({ getAgentLabel, getSessionId = () => null, onFol
 
   function append(message, agentName = "") {
     removeWelcome();
-    const chat = $("chat");
+    const chat = chatRoot();
     chat.append(buildMessage(message, agentName));
     scrollToLatestIfFollowing();
   }
 
   function upsertCompaction(event = {}) {
     removeWelcome();
-    const chat = $("chat");
+    const chat = chatRoot();
     const id = String(event.id || `${event.agent || "coordinator"}:${event.round || "manual"}`);
     let element = chat.querySelector(`[data-compaction-id="${CSS.escape(id)}"]`);
     if (!element) {
@@ -503,7 +508,7 @@ export function createChatView({ getAgentLabel, getSessionId = () => null, onFol
 
   function upsertSteer(steering) {
     removeWelcome();
-    const chat = $("chat");
+    const chat = chatRoot();
     const id = String(steering?.id || "");
     const next = buildSteer({ role: "steer", content: steering?.text || "", steering });
     const existing = id ? chat.querySelector(`[data-steer-id="${CSS.escape(id)}"]`) : null;
@@ -519,7 +524,7 @@ export function createChatView({ getAgentLabel, getSessionId = () => null, onFol
     const speaker = agentName || getAgentLabel() || "Coordinator";
     element.className = "message assistant streaming";
     element.innerHTML = `<div class="message-meta"><div class="role role-agent"><i></i><span>${escapeHtml(speaker)}</span></div><small>正在生成</small></div><details class="reasoning" aria-label="思考过程" hidden open><summary>思考过程</summary><div class="markdown"></div></details><div class="bubble markdown"></div><section class="tool-calls streaming-tool-calls" hidden aria-label="工具调用"><div class="tool-calls-heading"><span>工具调用</span><b data-stream-tool-count>0</b></div><div class="tool-call-list" data-stream-tool-list></div></section>`;
-    $("chat").append(element);
+    chatRoot().append(element);
     scrollToLatestIfFollowing();
     const reasoningTarget = element.querySelector(".reasoning .markdown");
     let reasoningFollowsLatest = true;
@@ -595,12 +600,12 @@ export function createChatView({ getAgentLabel, getSessionId = () => null, onFol
       ? `<details class="run-error-raw"><summary>查看 Agent 原始返回</summary><pre>${escapeHtml(rawContent)}</pre></details>`
       : "";
     element.innerHTML = `<strong>⚠ ${escapeHtml(title)}</strong><p>${escapeHtml(message || "未提供错误详情。")}</p>${raw}`;
-    $("chat").append(element);
+    chatRoot().append(element);
     scrollToLatestIfFollowing();
   }
 
   function render(messages, assistantLabel = "coordinator") {
-    const chat = $("chat");
+    const chat = chatRoot();
     const previousTop = chat.scrollTop;
     const wasFollowing = followsLatest;
     const sessionChanged = getSessionId() !== renderedSessionId;
@@ -613,10 +618,11 @@ export function createChatView({ getAgentLabel, getSessionId = () => null, onFol
       }
       renderedSessionId = getSessionId();
     };
-    let loadMore = $("load-more-messages");
+    let loadMore = loadMoreButton();
     if (!loadMore) {
       loadMore = document.createElement("button");
-      loadMore.id = "load-more-messages";
+      loadMore.dataset.paneField = "load-more-messages";
+ if (root?.dataset?.pane !== "secondary" && !document.getElementById("load-more-messages")) loadMore.id = "load-more-messages";
       loadMore.className = "load-more-messages";
       loadMore.type = "button";
       loadMore.textContent = "加载更早消息";
@@ -629,7 +635,7 @@ export function createChatView({ getAgentLabel, getSessionId = () => null, onFol
     }
     const fragment = document.createDocumentFragment();
     for (const message of messages) {
-      fragment.append(buildMessage(message, message.role === "assistant" ? assistantLabel : ""));
+      fragment.append(buildMessage(message, message.role === "assistant" ? (message.agent || assistantLabel) : ""));
     }
     loadMore.after(fragment);
     // Rehydration replaces the view, so restore the reader's prior position

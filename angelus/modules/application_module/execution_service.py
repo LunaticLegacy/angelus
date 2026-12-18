@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import threading
+import time
 from collections.abc import Iterator
 from dataclasses import asdict, dataclass
 from typing import TYPE_CHECKING, Any
@@ -9,8 +11,9 @@ from uuid import uuid4
 
 from ..execution_module import ExecutionAttempt, ExecutionSnapshot, ExecutionState
 from ..attachment_module.store import MAX_IMAGES_PER_RUN, MAX_IMAGES_TOTAL_BYTES
-from ..run_graph_module import RunGraphProjector
+from ..run_graph_module import RunGraphProjector, compact_checkpoint_snapshot
 from llmfetcher.swarm_module import AgentFailure
+from llmfetcher.agent import AgentRunStopped
 from llmfetcher.multimodal import UserMessage
 from .agent_control import AgentControlReceipt, SessionRunControl
 
@@ -31,6 +34,112 @@ class _JournalBinding:
     """
 
     attempt: ExecutionAttempt[object] | None = None
+
+
+_GRAPH_CHECKPOINT_EVENTS = frozenset({
+    "graph:identities",
+    "dynamic:add_agent",
+    "dynamic:remove_agent",
+    "dynamic:connect",
+    "dynamic:disconnect",
+    "dynamic:set_mapper",
+    "dynamic:set_router",
+    "task:dispatched",
+    "task:redispatched",
+    "task:reported",
+    "task:finalized",
+    "task:report_missing",
+    "agent:submitted",
+    "agent:start",
+    "agent:complete",
+    "agent:completed",
+    "agent:failed",
+    "agent:error",
+    "agent:stopped",
+    "agent:termination",
+    "agent:completion_requested",
+})
+
+
+class _GraphCheckpointCadence:
+    """Decide when a RunGraph snapshot is worth committing.
+
+    The first context checkpoint is always a recoverable snapshot.  Later
+    graph snapshots follow structural/lifecycle facts, with event-count and
+    wall-clock fallbacks that bound replay after activity-only rounds.
+    """
+
+    def __init__(self, *, event_threshold: int = 200, seconds_threshold: float = 60.0) -> None:
+        self.event_threshold = event_threshold
+        self.seconds_threshold = seconds_threshold
+        self.context_safe = False
+        self.last_seq = 0
+        self.last_at: float | None = None
+
+    def should_commit(self, event_type: str, sequence: int, now: float) -> bool:
+        """Return whether this persisted event warrants a new snapshot."""
+        if not self.context_safe:
+            return event_type == "agent:context_checkpoint"
+        if sequence <= self.last_seq:
+            return False
+        if event_type in _GRAPH_CHECKPOINT_EVENTS:
+            return True
+        if sequence - self.last_seq >= self.event_threshold:
+            return True
+        return self.last_at is not None and now - self.last_at >= self.seconds_threshold
+
+    def committed(self, sequence: int, now: float, *, context_safe: bool = False) -> None:
+        """Record a successful snapshot commit."""
+        self.context_safe = self.context_safe or context_safe
+        self.last_seq = max(self.last_seq, sequence)
+        self.last_at = now
+
+
+def _identity_facts(session: object) -> list[dict[str, object]]:
+    """Copy explicit Agent identity facts before the scheduler starts."""
+    view = getattr(getattr(session, "swarm", None), "view_snapshot", None)
+    if not callable(view):
+        return []
+    try:
+        snapshot = view()
+    except Exception:
+        return []
+    raw_nodes = snapshot.get("nodes") if isinstance(snapshot, dict) else getattr(snapshot, "nodes", None)
+    if not isinstance(raw_nodes, (list, tuple)):
+        return []
+    facts: list[dict[str, object]] = []
+    for raw in raw_nodes:
+        if isinstance(raw, dict):
+            node_id = raw.get("id")
+            kind = raw.get("kind", "agent")
+            origin = raw.get("origin", "unknown")
+            created_by = raw.get("created_by")
+            participation = raw.get("participation", "unknown")
+            task_id = raw.get("task_id")
+            reply_to = raw.get("reply_to", raw.get("parent"))
+            dispatched_by = raw.get("dispatched_by")
+        else:
+            node_id = getattr(raw, "id", None)
+            kind = getattr(raw, "kind", "agent")
+            origin = getattr(raw, "origin", "unknown")
+            created_by = getattr(raw, "created_by", None)
+            participation = getattr(raw, "participation", "unknown")
+            task_id = getattr(raw, "task_id", None)
+            reply_to = getattr(raw, "parent", None)
+            dispatched_by = getattr(raw, "dispatched_by", None)
+        if not isinstance(node_id, str) or not node_id:
+            continue
+        facts.append({
+            "id": node_id,
+            "kind": str(kind or "agent"),
+            "origin": str(origin or "unknown"),
+            "created_by": created_by if isinstance(created_by, str) else None,
+            "participation": str(participation or "unknown"),
+            "task_id": task_id if isinstance(task_id, str) and task_id else None,
+            "reply_to": reply_to if isinstance(reply_to, str) and reply_to else None,
+            "dispatched_by": dispatched_by if isinstance(dispatched_by, str) and dispatched_by else None,
+        })
+    return facts
 
 
 def _remove_journal_hook(swarm: object, hook: object) -> None:
@@ -115,7 +224,10 @@ class ExecutionService:
         # scheduler starts, so even a very fast root Agent cannot outrun the
         # durable trace subscription.
         binding = _JournalBinding()
-        def journal_hook(event: Any) -> None:
+        cadence = _GraphCheckpointCadence()
+        checkpoint_lock = threading.Lock()
+
+        def _journal_hook(event: Any) -> None:
             """Journal one swarm event and commit a safe graph generation.
 
             Args:
@@ -128,8 +240,12 @@ class ExecutionService:
             attempt = binding.attempt
             if attempt is None:
                 return
+            if event.event_type=='agent:start':
+                agent=session.swarm.get_agent(event.agent_name)
+                linear=getattr(getattr(agent,'context_handler',None),'linear',None)
+                if linear is not None and hasattr(linear,'execution_id'):linear.execution_id=attempt.execution_id
             data = event.data if isinstance(event.data, dict) else {"event_data": event.data}
-            data = {**data, "agent": event.agent_name, "message": event.message}
+            data = dict(data)  # Envelope identity/message are stored once by TraceStore.
             usage = data.get("usage") or data.get("round_usage") or {}
             if event.event_type == "agent:stream_delta":
                 attempt.publish_ephemeral(
@@ -138,7 +254,12 @@ class ExecutionService:
                     usage=usage if isinstance(usage, dict) else {},
                 )
                 return
-            attempt.journal.append(
+            if event.event_type in {"task:dispatched", "task:redispatched", "task:reported", "task:finalized", "task:report_missing", "agent:context_checkpoint"}:
+                from .task_history_service import persist_task_history
+                persist_task_history(session)
+            if event.event_type in {'agent:model_response', 'agent:model_failed', 'agent:internal_response', 'agent:internal_failed', 'agent:retry'}:
+                attempt.flush_trace()
+            journaled = attempt.journal.append(
                 event.event_type or "swarm_event", data, agent=event.agent_name,
                 message=event.message, usage=usage if isinstance(usage, dict) else {},
                 duration_ms=data.get("duration_ms") or data.get("model_duration_ms"),
@@ -156,11 +277,22 @@ class ExecutionService:
                     report_status = str(data.get("status", ""))
                     plan_status = "completed" if event.event_type == "task:reported" and report_status == "completed" else "blocked"
                     session.console.update_assignment_status(assignment_id, plan_status)
-            if event.event_type == "agent:context_checkpoint":
+            event_type = str(event.event_type or "")
+            sequence = int(journaled.get("seq", attempt.journal.cursor)) if isinstance(journaled, dict) else attempt.journal.cursor
+            with checkpoint_lock:
+                now = time.monotonic()
+                if not cadence.should_commit(event_type, sequence, now):
+                    return
                 live_graph = self._core.swarm_graph.live_view(session_id)
                 if live_graph is None:
                     return
-                round_value = data.get("round")
+                first_context = not cadence.context_safe and event_type == "agent:context_checkpoint"
+                if first_context:
+                    reason = f"{event.agent_name}:round:{data.get('round')}"
+                elif event_type in _GRAPH_CHECKPOINT_EVENTS:
+                    reason = f"{event.agent_name}:{event_type}"
+                else:
+                    reason = f"{event.agent_name}:fallback"
                 run_graph = RunGraphProjector().project(
                     session_id,
                     attempt.root.parent.parent,
@@ -177,10 +309,18 @@ class ExecutionService:
                 }
                 attempt.commit_checkpoint(
                     uuid4().hex,
-                    reason=f"{event.agent_name}:round:{round_value}",
-                    run_graph=run_graph,
+                    reason=reason,
+                    run_graph=compact_checkpoint_snapshot(run_graph),
                     recovery=recovery_descriptor,
                 )
+                cadence.committed(attempt.journal.cursor, time.monotonic(), context_safe=first_context)
+        def journal_hook(event):
+            from llmfetcher.events import TracePersistenceError
+            try:
+                return _journal_hook(event)
+            except Exception as exc:
+                raise TracePersistenceError('cannot persist execution trace') from exc
+
         def install_hook(attempt: Any) -> None:
             binding.attempt = attempt
             if recovery is not None:
@@ -222,10 +362,12 @@ class ExecutionService:
                 if not selected or selected == "all" or session.swarm.get_agent(selected) is None:
                     raise ValueError("Unknown Session Agent target")
             target = str(target_agent).strip() if target_agent is not None else None
+            if hasattr(session.swarm, "set_execution_id"):
+                session.swarm.set_execution_id(attempt.execution_id)
             session.swarm.add_hook(journal_hook)
             binding.attempt = attempt
             attempt.transition(ExecutionState.LOADING_CONTEXT)
-            run_control = SessionRunControl(controller)
+            run_control = SessionRunControl(controller, approval_handler=attempt.request_mcp_approval, connector_id=connector_id)
             # Register the persisted topology before scheduling begins.  A
             # worker can otherwise remain queued long enough for the browser
             # to select it, while its per-Agent control view does not exist
@@ -240,6 +382,9 @@ class ExecutionService:
                     if node.get("kind") == "agent" and isinstance(agent_name, str):
                         run_control.for_agent(agent_name)
             session.run_control = run_control
+            invoker = getattr(session.swarm, "invoke_agent", None)
+            if callable(invoker):
+                run_control.bind_invoker(invoker)
             try:
                 user_input = UserMessage(text=message, images=image_refs) if image_refs else message
                 run_kwargs: dict[str, object] = {"control": run_control}
@@ -251,13 +396,28 @@ class ExecutionService:
                     # implicit roots and receive the same user message.
                     run_kwargs["entry_agent"] = session.coordinator_name
                 attempt.transition(ExecutionState.RUNNING)
+                identities = _identity_facts(session)
+                if identities:
+                    attempt.journal.append(
+                        "graph:identities",
+                        {"nodes": identities},
+                        message="Recorded Agent identity facts",
+                    )
                 output = session.swarm.run(user_input, **run_kwargs)
                 root_name = target or session.coordinator_name
                 root = output.get(root_name) if isinstance(output, dict) else None
                 if isinstance(root, AgentFailure):
+                    # A local stop does not set the Session controller. Keep
+                    # its cancellation type so the attempt records STOPPED
+                    # without cancelling unrelated Agents in the graph.
+                    if isinstance(root.exception, AgentRunStopped):
+                        raise root.exception
                     raise RuntimeError(f"{root.agent_name} failed: {root.error}")
                 return output
             finally:
+                from .task_history_service import persist_task_history
+                persist_task_history(session)
+                run_control.unbind_invoker()
                 _remove_journal_hook(session.swarm, journal_hook)
                 session.run_control = None
 
@@ -376,8 +536,9 @@ class ExecutionService:
         Args:
             session_id: Session owning the current execution attempt.
             agent_id: ``all`` or one live graph Agent identity.
-            action: ``steer``, ``stop``, or ``force_stop``.
-            message: Required steering instruction; ignored by stop actions.
+            action: ``steer``, ``invoke``, ``stop``, or ``force_stop``.
+            message: Required instruction for ``steer``/``invoke``; ignored
+                by stop actions.
             reason: Journal-safe explanation for a stop request.
 
         Returns:
@@ -396,7 +557,13 @@ class ExecutionService:
         control = session.run_control
         if snapshot is None or snapshot.state not in {ExecutionState.RUNNING, ExecutionState.STOPPING, ExecutionState.FORCE_STOPPING} or control is None:
             raise RuntimeError("Session has no active Agent control boundary")
-        if action == "steer":
+        if action == "invoke":
+            if snapshot.state != ExecutionState.RUNNING:
+                raise RuntimeError("Session is stopping; cannot invoke another Agent")
+            targets = control.invoke(agent_id, message)
+            steer_id = None
+            queued = True
+        elif action == "steer":
             steering = control.steer(agent_id, message)
             targets = steering.target_agents
             steer_id = steering.steer_id
@@ -411,7 +578,7 @@ class ExecutionService:
             session.runtime_agents_dirty = True
             queued = False
         else:
-            raise ValueError("action must be steer, stop, or force_stop")
+            raise ValueError("action must be steer, invoke, stop, or force_stop")
         session.execution.attempt.journal.append(
             "agent:control",
             {"agent_id": agent_id, "action": action, "target_agents": list(targets), "reason": reason,
@@ -421,6 +588,25 @@ class ExecutionService:
         )
         return AgentControlReceipt(session_id, snapshot.execution_id or "", agent_id, action, targets, queued,
                                    steer_id if action == "steer" else None)
+
+    def resolve_mcp_approval(self, session_id: str, approval_id: str, response: dict[str, Any]) -> dict[str, Any]:
+        """Resolve one pending MCP approval and append a redacted audit event."""
+        self._require_session(session_id)
+        session = self._core.sessions.get(session_id)
+        attempt = session.execution.attempt if session.execution is not None else None
+        if attempt is None:
+            raise LookupError("Session has no execution attempt")
+        summary = attempt.resolve_mcp_approval(approval_id, response)
+        audit = {
+            "server": summary.get("server", ""),
+            "agent": summary.get("agent", ""),
+            "capability": summary.get("capability", ""),
+            "decision": summary.get("decision", ""),
+            "fields": summary.get("fields", []),
+        }
+        attempt.journal.append("mcp_approval_resolved", audit, agent=str(audit["agent"]), message=str(audit["decision"]))
+        attempt.publish_ephemeral("mcp_approval_resolved", {"id": approval_id, **audit}, agent=str(audit["agent"]), persist=False)
+        return {**summary, "session_id": session_id, "approval_id": approval_id}
 
     def events(self, session_id: str) -> Iterator[dict[str, Any]]:
         """Yield durable events from the most recent in-process attempt.

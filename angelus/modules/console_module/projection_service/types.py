@@ -214,7 +214,7 @@ class CallsState:
 
 @dataclass
 class CallsStats:
-    """Aggregate counters across one Agent's ledger window."""
+    """Aggregate counters across one Agent's execution, before the display limit."""
     total: int = 0
     primary: int = 0
     internal: int = 0
@@ -232,6 +232,7 @@ class CallsPayload:
     request_config: RequestConfig | None
     stats: CallsStats
     has_more: bool
+    execution_id: str | None = None
 
     def as_wire(self) -> dict[str, JsonValue]:
         """Serialize to the frontend wire shape with identical keys and order.

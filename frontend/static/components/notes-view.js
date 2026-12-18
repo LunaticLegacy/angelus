@@ -3,59 +3,162 @@ import { escapeHtml } from "./dom.js";
 import { renderMarkdownInto } from "./markdown-renderer.js";
 
 async function jsonRequest(url, options = {}) {
-  const response = await request(url, options);
-  const payload = await response.json().catch(() => ({}));
-  if (!response.ok) { const error = new Error(typeof payload?.detail === "string" ? payload.detail : `${response.status} ${response.statusText}`); error.status = response.status; throw error; }
-  return payload;
+ const response = await request(url, options);
+ const payload = await response.json().catch(() => ({}));
+ if (!response.ok) { const error = new Error(typeof payload?.detail === "string" ? payload.detail : `${response.status} ${response.statusText}`); error.status = response.status; throw error; }
+ return payload;
 }
-const draft = (scope) => ({ note_id: "", scope, title: "", content: "", tags: [], status: "active", revision: 0 });
-const formatDate = (value) => { const date = new Date(Number(value || 0) * 1000); return Number.isNaN(date.getTime()) ? "" : date.toLocaleDateString(undefined, { month: "short", day: "numeric" }); };
+const draft = (scope) => ({ note_id: "", scope, title: "", content: "", tags: [], status: "active", revision:0 });
+const formatDate = (value) => { const date = new Date(Number(value ||0) *1000); return Number.isNaN(date.getTime()) ? "" : date.toLocaleDateString(undefined, { month: "short", day: "numeric" }); };
 
-/** Session/Project note browser. Editing is deliberately handled by a modal. */
+/** Agent/Session/Global note browser. Editing is deliberately handled by a modal. */
 export function createNotesView(root) {
-  if (!root) return { setSession() {}, refresh() {} };
-  let sessionId = ""; let scope = "session"; let query = ""; let notes = []; let selected = null; let loading = false;
-  const dialog = document.getElementById("notes-edit-dialog");
-  const form = document.getElementById("notes-edit-form"); const title = document.getElementById("notes-edit-title-input"); const editor = document.getElementById("notes-edit-content"); const tags = document.getElementById("notes-edit-tags"); const preview = document.querySelector("[data-notes-pane=preview]"); const feedback = document.getElementById("notes-edit-feedback"); const count = document.getElementById("notes-edit-count");
-  root.innerHTML = `<div class="notes-heading"><div><p class="eyebrow">DURABLE NOTES</p><h3>笔记</h3></div><button type="button" class="notes-new" title="新建笔记">＋ 新建</button></div><div class="notes-toolbar"><div class="notes-scope-tabs" role="tablist" aria-label="笔记范围"><button type="button" class="notes-scope-tab active" data-scope="session" role="tab">Session</button><button type="button" class="notes-scope-tab" data-scope="project" role="tab">Project</button></div><label class="notes-search-wrap"><span aria-hidden="true">⌕</span><input class="notes-search" type="search" placeholder="搜索标题、内容或标签" aria-label="搜索笔记" /></label></div><div class="notes-list-wrap"><div class="notes-list" role="list"></div></div><p class="notes-error" role="alert" hidden></p>`;
-  const list = root.querySelector(".notes-list"); const error = root.querySelector(".notes-error");
-  const setError = (message = "") => { error.textContent = message; error.hidden = !message; };
-  const url = (suffix = "") => `/api/sessions/${encodeURIComponent(sessionId)}/notes${suffix}`;
-  const updateCount = () => { count.textContent = `${editor.value.length.toLocaleString()} 字`; };
-  function renderList() {
-    if (!sessionId) { list.innerHTML = `<div class="notes-empty"><strong>尚未选择会话</strong><small>选择会话后即可管理笔记</small></div>`; return; }
-    if (!notes.length) { list.innerHTML = `<div class="notes-empty"><span class="notes-empty-glyph">✦</span><strong>${query ? "没有匹配的笔记" : "还没有笔记"}</strong><small>${query ? "换个关键词试试" : "点击右上角新建一条"}</small></div>`; return; }
-    list.innerHTML = notes.map((note) => `<button type="button" class="notes-item ${selected?.note_id === note.note_id ? "selected" : ""}" data-note-id="${escapeHtml(note.note_id)}" role="listitem"><span class="notes-item-top"><strong>${escapeHtml(note.title)}</strong><time>${escapeHtml(formatDate(note.updated_at))}</time></span><span class="notes-item-preview">${escapeHtml(note.content.slice(0, 120))}</span>${note.tags?.length ? `<span class="notes-item-tags">${note.tags.slice(0, 3).map((tag) => `<em>${escapeHtml(tag)}</em>`).join("")}</span>` : ""}</button>`).join("");
-    list.querySelectorAll("[data-note-id]").forEach((button) => button.addEventListener("click", () => openEditor(notes.find((note) => note.note_id === button.dataset.noteId))));
-  }
-  function updatePreview() { if (!preview) return; const heading = title.value.trim() ? `# ${title.value.trim()}\n\n` : ""; renderMarkdownInto(preview, `${heading}${editor.value || "_还没有内容。_"}`); }
-  function openEditor(note = draft(scope)) { selected = note; title.value = note.title; editor.value = note.content; tags.value = note.tags.join(", "); feedback.textContent = note.note_id ? `版本 ${note.revision}` : "新建笔记"; updateCount(); updatePreview(); root.ownerDocument.querySelectorAll("[data-notes-tab]").forEach((item) => { const active = item.dataset.notesTab === "write"; item.classList.toggle("active", active); item.setAttribute("aria-selected", String(active)); }); root.ownerDocument.querySelectorAll("[data-notes-pane]").forEach((pane) => { pane.hidden = pane.dataset.notesPane !== "write"; pane.classList.toggle("active", pane.dataset.notesPane === "write"); }); dialog?.showModal(); setTimeout(() => title.focus(), 0); renderList(); }
-  function closeEditor() { if (dialog?.open) dialog.close(); }
-  async function load() {
-    if (!sessionId) { notes = []; selected = null; renderList(); return; }
-    loading = true; setError("");
-    try { const params = new URLSearchParams({ scope }); if (query.trim()) params.set("query", query.trim()); const payload = await jsonRequest(`${url()}?${params}`); notes = Array.isArray(payload.notes) ? payload.notes : []; if (selected && !notes.some((note) => note.note_id === selected.note_id)) selected = null; renderList(); }
-    catch (err) { setError(`笔记加载失败：${err.message}`); } finally { loading = false; }
-  }
-  async function save(event) {
-    event?.preventDefault(); if (!sessionId || !selected || loading) return;
-    const titleValue = title.value.trim(); const contentValue = editor.value.trim(); if (!titleValue || !contentValue) { feedback.textContent = "标题和内容都不能为空"; return; }
-    loading = true; feedback.textContent = "保存中…";
-    const payload = { scope: selected.scope, title: titleValue, content: contentValue, tags: tags.value.split(",").map((item) => item.trim()).filter(Boolean), ...(selected.note_id ? { revision: selected.revision } : {}) };
-    try { const saved = selected.note_id ? await jsonRequest(url(`/${encodeURIComponent(selected.scope)}/${encodeURIComponent(selected.note_id)}`), { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) }) : await jsonRequest(url(), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) }); selected = saved; feedback.textContent = `已保存 · 版本 ${saved.revision}`; await load(); setTimeout(closeEditor, 180); }
-    catch (err) { feedback.textContent = err.status === 409 ? "版本冲突，请刷新后再保存" : `保存失败：${err.message}`; } finally { loading = false; }
-  }
-  async function remove() {
-    if (!selected?.note_id || loading || !window.confirm(`删除笔记“${selected.title}”？`)) return;
-    loading = true; feedback.textContent = "删除中…";
-    try { await jsonRequest(url(`/${encodeURIComponent(selected.scope)}/${encodeURIComponent(selected.note_id)}?revision=${selected.revision}`), { method: "DELETE" }); selected = null; closeEditor(); await load(); }
-    catch (err) { feedback.textContent = err.status === 409 ? "笔记已被修改，请刷新后再删除" : `删除失败：${err.message}`; } finally { loading = false; }
-  }
-  root.querySelector(".notes-new").addEventListener("click", () => openEditor());
-  root.querySelectorAll(".notes-scope-tab").forEach((button) => button.addEventListener("click", () => { if (scope === button.dataset.scope) return; scope = button.dataset.scope; selected = null; root.querySelectorAll(".notes-scope-tab").forEach((tab) => tab.classList.toggle("active", tab === button)); load(); }));
-  root.querySelector(".notes-search").addEventListener("input", (event) => { query = event.target.value; clearTimeout(root._notesSearchTimer); root._notesSearchTimer = setTimeout(load, 220); });
-  form?.addEventListener("submit", save); document.getElementById("close-notes-edit")?.addEventListener("click", closeEditor); document.getElementById("notes-edit-delete")?.addEventListener("click", remove); [title, editor].forEach((field) => field?.addEventListener("input", () => { updateCount(); updatePreview(); }));
-  root.ownerDocument.querySelectorAll("[data-notes-tab]").forEach((tab) => tab.addEventListener("click", () => { const mode = tab.dataset.notesTab; root.ownerDocument.querySelectorAll("[data-notes-tab]").forEach((item) => { const active = item === tab; item.classList.toggle("active", active); item.setAttribute("aria-selected", String(active)); }); root.ownerDocument.querySelectorAll("[data-notes-pane]").forEach((pane) => { pane.hidden = pane.dataset.notesPane !== mode; pane.classList.toggle("active", pane.dataset.notesPane === mode); }); if (mode === "preview") updatePreview(); }));
-  dialog?.addEventListener("click", (event) => { if (event.target === dialog) closeEditor(); });
-  return { setSession(nextSessionId) { sessionId = nextSessionId || ""; selected = null; load(); }, refresh() { load(); } };
+ if (!root) return { setSession() {}, setAgent() {}, setScope() {}, refresh() {} };
+ let agent="", navAgent="", generation=0, pins=[];
+ let sessionId = ""; let scope = "session"; let query = ""; let notes = []; let selected = null; let loading = false;
+ let editorTarget = null; let pendingListRefresh = false;
+ const dialog = document.getElementById("notes-edit-dialog");
+ const form = document.getElementById("notes-edit-form"); const title = document.getElementById("notes-edit-title-input"); const editor = document.getElementById("notes-edit-content"); const tags = document.getElementById("notes-edit-tags"); const preview = document.querySelector("[data-notes-pane=preview]"); const feedback = document.getElementById("notes-edit-feedback"); const count = document.getElementById("notes-edit-count");
+ root.innerHTML = `<div class="notes-heading"><div><p class="eyebrow">DURABLE NOTES</p><h3>笔记</h3></div><button type="button" class="notes-new" title="新建笔记">＋新建</button></div><div class="notes-toolbar"><div class="notes-scope-tabs" role="tablist" aria-label="笔记范围"><button type="button" class="notes-scope-tab active" data-scope="session" role="tab" aria-selected="true">Session</button><button type="button" class="notes-scope-tab" data-scope="project" role="tab" aria-selected="false">Project</button><button type="button" class="notes-scope-tab" data-scope="agent" role="tab" aria-selected="false">Agent</button><button type="button" class="notes-scope-tab" data-scope="global" role="tab" aria-selected="false">Global</button></div><label class="notes-search-wrap"><span aria-hidden="true">⌕</span><input class="notes-search" type="search" placeholder="搜索标题、内容或标签" aria-label="搜索笔记" /></label></div><div class="notes-list-wrap"><div class="notes-list" role="list"></div></div><p class="notes-error" role="alert" hidden></p>`;
+ const owner=document.createElement("select");owner.setAttribute("aria-label","笔记所属 Agent");owner.id="notes-current-agent";
+ const ownerLabel=document.createElement("label");ownerLabel.className="notes-agent-owner";
+ const ownerCaption=document.createElement("span");ownerCaption.textContent="当前 Agent";ownerLabel.append(ownerCaption,owner);
+ root.querySelector(".notes-toolbar").prepend(ownerLabel);
+ const indexStatus=document.createElement("p");indexStatus.className="notes-index-status";root.querySelector(".notes-toolbar").after(indexStatus);
+ owner.onchange=()=>{agent=owner.value==="all"?"":owner.value;selected=null;closeEditor();load();};
+ const pinButton=document.createElement("button");pinButton.id="notes-pin";pinButton.className="notes-pin";pinButton.type="button";pinButton.textContent="固定给当前 Agent";document.querySelector(".notes-footer").insertBefore(pinButton,document.getElementById("notes-edit-save"));
+ const pinHint=document.createElement("p");pinHint.id="notes-pin-hint";pinHint.className="notes-pin-hint";pinHint.setAttribute("role","status");
+ document.querySelector(".notes-footer").before(pinHint);pinButton.setAttribute("aria-describedby",pinHint.id);
+ const urlFor = (targetSessionId, suffix = "") => `/api/sessions/${encodeURIComponent(targetSessionId)}/notes${suffix}`;
+ const url = (suffix = "") => urlFor(sessionId, suffix);
+ function editorTargetAgent() { return editorTarget ? editorTarget.agent : agent; }
+ function updatePinState(){
+ const reasons=[];
+ if(!editorTargetAgent())reasons.push("请先在笔记区的“当前 Agent”中选择具体 Agent");
+ if(!selected?.note_id)reasons.push("请先保存笔记");
+ const reason=reasons.join("；");
+ pinButton.disabled=!!reason;pinHint.textContent=reason;pinHint.hidden=!reason;
+ pinButton.title=reason||(pinButton.dataset.pinned==="true"?"取消当前 Agent的正文固定":"将笔记正文固定到当前 Agent的请求上下文");
+ }
+ pinButton.onclick=async()=>{
+ const target=editorTarget;
+ if(!target||!selected?.note_id||!target.agent)return;
+ try{
+ await jsonRequest(urlFor(target.sessionId,`/${selected.scope}/${selected.note_id}/pin?agent=${encodeURIComponent(target.agent)}&pinned=${pinButton.dataset.pinned!=="true"}`),{method:"POST"});
+ feedback.textContent="固定状态已更新";
+ if(sessionId===target.sessionId&&agent===target.agent&&scope===selected.scope)await load();
+ else pendingListRefresh=true;
+ }catch(err){feedback.textContent=err.message;}
+ };
+ const list = root.querySelector(".notes-list"); const error = root.querySelector(".notes-error");
+ const setError = (message = "") => { error.textContent = message; error.hidden = !message; };
+ const updateCount = () => { count.textContent = `${editor.value.length.toLocaleString()}字`; };
+ const syncScopeTabs=()=>{root.querySelectorAll(".notes-scope-tab").forEach((tab)=>{const active=tab.dataset.scope===scope;tab.classList.toggle("active",active);tab.setAttribute("aria-selected",String(active));});};
+ const pinnedAgentsOf = (note) => Array.isArray(note?.pinned_agents) ? note.pinned_agents.map((value) => String(value)).filter(Boolean) : [];
+ function pinBadge(note) {
+ const targets = pinnedAgentsOf(note);
+ if (!targets.length) return "";
+ const label = targets.join("、");
+ const current = Boolean(agent && targets.includes(agent));
+ const text = current ? (targets.length ===1 ? "已固定" : `已固定（共 ${targets.length}个）`) : (targets.length ===1 ? `已固定给 ${targets[0]}` : `已固定给 ${targets.length}个 Agent`);
+ const tone = current ? "is-current" : "is-target";
+ return `<span class="notes-item-pin ${tone}" title="${escapeHtml(`已固定给：${label}`)}" aria-label="${escapeHtml(`已固定给：${label}`)}"><span class="notes-item-pin-icon" aria-hidden="true">📌</span><span class="notes-item-pin-label">${escapeHtml(text)}</span></span>`;
+ }
+ function renderList() {
+ root.querySelector(".notes-new").disabled=scope==="agent"&&!agent;
+ if(scope==="agent"&&!agent){list.textContent="请先选择具体 Agent，再管理私有笔记。";return;}
+ if (!sessionId) { list.innerHTML = `<div class="notes-empty"><strong>尚未选择会话</strong><small>选择会话后即可管理笔记</small></div>`; return; }
+ if (!notes.length) { list.innerHTML = `<div class="notes-empty"><span class="notes-empty-glyph">✦</span><strong>${query ? "没有匹配的笔记" : "还没有笔记"}</strong><small>${query ? "换个关键词试试" : "点击右上角新建一条"}</small></div>`; return; }
+ list.innerHTML = notes.map((note) => {
+ const pin = pinBadge(note);
+ const tags = note.tags?.length ? `<span class="notes-item-tags">${note.tags.slice(0,3).map((tag) => `<em>${escapeHtml(tag)}</em>`).join("")}</span>` : "";
+ const meta = pin || tags ? `<span class="notes-item-meta">${pin}${tags}</span>` : "";
+ return `<button type="button" class="notes-item ${selected?.note_id === note.note_id ? "selected" : ""}" data-note-id="${escapeHtml(note.note_id)}" role="listitem"><span class="notes-item-top"><strong>${escapeHtml(note.title)}</strong><time>${escapeHtml(formatDate(note.updated_at))}</time></span><span class="notes-item-preview">${escapeHtml(note.content.slice(0,120))}</span>${meta}</button>`;
+ }).join("");
+ list.querySelectorAll("[data-note-id]").forEach((button) => button.addEventListener("click", () => openEditor(notes.find((note) => note.note_id === button.dataset.noteId))));
+ }
+ function updatePreview() { if (!preview) return; const heading = title.value.trim() ? `# ${title.value.trim()}\n\n` : ""; renderMarkdownInto(preview, `${heading}${editor.value || "_还没有内容。_"}`); }
+ function openEditor(note = draft(scope)) {
+ editorTarget = { sessionId, agent, scope: note.scope || scope };
+ selected = note; title.value = note.title; editor.value = note.content; tags.value = note.tags.join(", "); pinButton.dataset.pinned=String(pins.some(pin=>pin[0]===note.scope&&pin[1]===note.note_id));pinButton.textContent=pinButton.dataset.pinned==="true"?"取消固定":"固定给当前 Agent";updatePinState(); feedback.textContent = `${note.scope} · ${editorTarget.agent||"未选择 Agent"} · ` + (note.note_id ? `版本 ${note.revision}` : "新建笔记"); updateCount(); updatePreview(); root.ownerDocument.querySelectorAll("[data-notes-tab]").forEach((item) => { const active = item.dataset.notesTab === "write"; item.classList.toggle("active", active); item.setAttribute("aria-selected", String(active)); }); root.ownerDocument.querySelectorAll("[data-notes-pane]").forEach((pane) => { pane.hidden = pane.dataset.notesPane !== "write"; pane.classList.toggle("active", pane.dataset.notesPane === "write"); }); dialog?.showModal(); setTimeout(() => title.focus(),0); renderList();
+ }
+ function finishDialogClosed() {
+ editorTarget = null;
+ if (pendingListRefresh) { pendingListRefresh = false; owners(); load(); }
+ }
+ function closeEditor() {
+ if (dialog?.open) dialog.close();
+ finishDialogClosed();
+ }
+ dialog?.addEventListener("close", finishDialogClosed);
+ async function load() {
+ if (!sessionId) { notes = []; selected = null; renderList(); return; }
+ if (dialog?.open && editorTarget) { pendingListRefresh = true; return; }
+ const ticket=++generation;
+ if(scope==="agent"&&!agent){notes=[];renderList();return;}
+ loading = true; setError("");
+ try { const params = new URLSearchParams({ scope }); if(agent)params.set("agent",agent); if (query.trim()) params.set("query", query.trim()); const payload = await jsonRequest(`${url()}?${params}`); if(ticket!==generation)return;
+ indexStatus.textContent=scope==="global"?`${agent?"当前 Agent":"全局默认"}的 Global索引：${payload.index_enabled?"开启":"关闭"}（可在设置 → Agent执行 →笔记上下文调整）`:scope==="project"?`项目组索引：${payload.index_enabled?"开启":"关闭"}（可在设置 → Agent执行 →笔记上下文调整）`:"";
+ pins=payload.pins||[];pinButton.dataset.pinned=String(pins.some(pin=>pin[0]===selected?.scope&&pin[1]===selected?.note_id));pinButton.textContent=pinButton.dataset.pinned==="true"?"取消固定":"固定给当前 Agent";
+ notes = Array.isArray(payload.notes) ? payload.notes : []; if (selected && !notes.some((note) => note.note_id === selected.note_id)) selected = null; updatePinState(); renderList(); }
+ catch (err) { if(ticket===generation)setError(scope==="project"&&err.status===422?"当前会话未归属项目组，无法使用项目组笔记":`笔记加载失败：${err.message}`); } finally { if(ticket===generation)loading = false; }
+ }
+ async function save(event) {
+ event?.preventDefault();
+ const target=editorTarget;
+ if (!target || !target.sessionId || !selected || loading) return;
+ const titleValue = title.value.trim(); const contentValue = editor.value.trim(); if (!titleValue || !contentValue) { feedback.textContent = "标题和内容都不能为空"; return; }
+ const ownerKey=JSON.stringify([target.sessionId,target.agent]);
+ loading = true; feedback.textContent = "保存中…";
+ const payload = { scope: selected.scope, title: titleValue, content: contentValue, tags: tags.value.split(",").map((item) => item.trim()).filter(Boolean), ...(selected.note_id ? { revision: selected.revision } : {}) };
+ try {
+ const saved = selected.note_id
+ ? await jsonRequest(urlFor(target.sessionId, `/${encodeURIComponent(selected.scope)}/${encodeURIComponent(selected.note_id)}?agent=${encodeURIComponent(target.agent)}`), { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) })
+ : await jsonRequest(urlFor(target.sessionId, `?agent=${encodeURIComponent(target.agent)}`), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+ if (target !== editorTarget) return;
+ feedback.textContent = `已保存 ·版本 ${saved.revision}`;
+ if (ownerKey === JSON.stringify([sessionId,agent]) && scope === saved.scope) { selected = saved; await load(); }
+ else pendingListRefresh = true;
+ setTimeout(closeEditor,180);
+ }
+ catch (err) { feedback.textContent = err.status ===409 ? "版本冲突，请刷新后再保存" : `保存失败：${err.message}`; } finally { loading = false; }
+ }
+ async function remove() {
+ const target=editorTarget;
+ if (!target || !selected?.note_id || loading || !window.confirm(`删除笔记“${selected.title}”？`)) return;
+ loading = true; feedback.textContent = "删除中…";
+ try {
+ await jsonRequest(urlFor(target.sessionId, `/${encodeURIComponent(selected.scope)}/${encodeURIComponent(selected.note_id)}?revision=${selected.revision}&agent=${encodeURIComponent(target.agent)}`), { method: "DELETE" });
+ selected = null; closeEditor();
+ if (sessionId === target.sessionId && agent === target.agent) await load(); else pendingListRefresh = true;
+ }
+ catch (err) { feedback.textContent = err.status ===409 ? "笔记已被修改，请刷新后再删除" : `删除失败：${err.message}`; } finally { loading = false; }
+ }
+ root.querySelector(".notes-new").addEventListener("click", () => openEditor());
+ root.querySelectorAll(".notes-scope-tab").forEach((button) => button.addEventListener("click", () => setScope(button.dataset.scope)));
+ function setScope(next) { if (!next || next === scope) { syncScopeTabs(); return; } scope = next; selected = null; closeEditor(); syncScopeTabs(); load(); }
+ root.querySelector(".notes-search").addEventListener("input", (event) => { query = event.target.value; clearTimeout(root._notesSearchTimer); root._notesSearchTimer = setTimeout(load,220); });
+ form?.addEventListener("submit", save); document.getElementById("close-notes-edit")?.addEventListener("click", closeEditor); document.getElementById("notes-edit-delete")?.addEventListener("click", remove); [title, editor].forEach((field) => field?.addEventListener("input", () => { updateCount(); updatePreview(); }));
+ root.ownerDocument.querySelectorAll("[data-notes-tab]").forEach((tab) => tab.addEventListener("click", () => { const mode = tab.dataset.notesTab; root.ownerDocument.querySelectorAll("[data-notes-tab]").forEach((item) => { const active = item === tab; item.classList.toggle("active", active); item.setAttribute("aria-selected", String(active)); }); root.ownerDocument.querySelectorAll("[data-notes-pane]").forEach((pane) => { pane.hidden = pane.dataset.notesPane !== mode; pane.classList.toggle("active", pane.dataset.notesPane === mode); }); if (mode === "preview") updatePreview(); }));
+ dialog?.addEventListener("click", (event) => { if (event.target === dialog) closeEditor(); });
+ document.addEventListener("angelus:note-index-updated",()=>load());
+ async function owners(){if(!sessionId)return;const current=sessionId;try{const result=await jsonRequest(`/api/sessions/${encodeURIComponent(current)}/agents`);if(current!==sessionId)return;owner.innerHTML='<option value="">全部（未指定 Agent）</option>'+(result.agents||[]).filter(row=>row.id&&row.id!=="all").map(row=>`<option value="${escapeHtml(row.id)}">${escapeHtml(row.name||row.id)}</option>`).join("");owner.value=agent;}catch(err){setError(err.message);}}
+ return {
+ setSession(nextSessionId) {
+ generation++;
+ sessionId = nextSessionId || "";
+ agent=""; navAgent="";
+ if (dialog?.open && editorTarget) { pendingListRefresh = true; return; }
+ selected = null; closeEditor(); owners(); load();
+ },
+ setAgent(next) {
+ next=next==="all"?"":next;
+ if(next===navAgent)return;
+ navAgent=next;agent=next;owner.value=agent;
+ if (dialog?.open && editorTarget) { pendingListRefresh = true; return; }
+ selected=null;closeEditor();load();
+ },
+ setScope,
+ refresh() {owners();load();}
+ };
 }

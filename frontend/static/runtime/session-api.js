@@ -1,4 +1,4 @@
-import { apiJson, apiPost, request } from "./backend-bridge.js";
+import { apiJson, apiPatch, apiPost, request } from "./backend-bridge.js";
 
 function sessionPath(sessionId, suffix = "") {
   if (!sessionId) throw new Error("尚未选择会话");
@@ -9,8 +9,17 @@ export function listSessions() {
   return apiJson("/api/sessions");
 }
 
-export function createSession({ name, projectPath = null }) {
-  return apiPost("/api/sessions", { name, project_path: projectPath });
+export function createSession({ name, projectPath = null, projectId = null }) {
+  return apiPost("/api/sessions", { name, project_path: projectPath, ...(projectId ? { project_id: projectId } : {}) });
+}
+
+/** Move Session ownership through the backend, leaving navigation state to its controller. */
+export function moveSessionProject(sessionId, projectId) {
+  return apiPatch(sessionPath(sessionId, "/project"), { project_id: projectId ?? null });
+}
+
+export function renameSession(sessionId, name) {
+ return apiPatch(sessionPath(sessionId), { name });
 }
 
 export function deleteSession(sessionId) {
@@ -24,6 +33,60 @@ export function deleteSession(sessionId) {
     if (!response.ok) throw new Error(payload.detail || `${response.status} ${response.statusText}`);
     return { missing: false };
   });
+}
+
+function archiveFilename(disposition, fallback) {
+  const extended = /filename\*\s*=\s*(?:UTF-8''|utf-8'')([^;]+)/i.exec(disposition);
+  if (extended) {
+    const raw = extended[1].trim().replace(/^"|"$/g, "");
+    try { return decodeURIComponent(raw); } catch { /* fall back to filename */ }
+  }
+  const quoted = /filename\s*=\s*"((?:\\.|[^"])*)"/i.exec(disposition);
+  if (quoted) return quoted[1].replace(/\\(.)/g, "$1");
+  const plain = /filename\s*=\s*([^;]+)/i.exec(disposition);
+  if (plain) return plain[1].trim().replace(/^"|"$/g, "");
+  return fallback;
+}
+
+/** Download one portable Session archive as a Blob plus its server filename. */
+export function exportSession(sessionId) {
+  return request(sessionPath(sessionId, "/export"), { method: "GET" }).then(async (response) => {
+    if (!response.ok) {
+      const payload = await response.json().catch(() => null);
+      throw new Error(payload?.detail || `${response.status} ${response.statusText}`);
+    }
+    const blob = await response.blob();
+    const disposition = response.headers.get("Content-Disposition") || "";
+    return { blob, filename: archiveFilename(disposition, `${sessionId}.angelus-session`) };
+  });
+}
+
+export function previewSessionImport(file) {
+  return request("/api/sessions/import/preview", {
+    method: "POST",
+    headers: { "Content-Type": "application/octet-stream" },
+    body: file,
+  }).then(async (response) => {
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(payload.detail || `${response.status} ${response.statusText}`);
+    return payload;
+  });
+}
+
+export function commitSessionImport(importId, name = null) {
+  return request(`/api/sessions/import/${encodeURIComponent(importId)}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(name ? { name } : {}),
+  }).then(async (response) => {
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(payload.detail || `${response.status} ${response.statusText}`);
+    return payload;
+  });
+}
+
+export function discardSessionImport(importId) {
+  return request(`/api/sessions/import/${encodeURIComponent(importId)}`, { method: "DELETE" }).catch(() => null);
 }
 
 export function uploadSessionImage(sessionId, file) {
