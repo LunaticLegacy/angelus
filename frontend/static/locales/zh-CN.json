@@ -440,7 +440,6 @@
   "nav.noSessions": "还没有会话",
   "nav.deleteProject": "删除项目组",
   "nav.deleteProjectDisabled": "项目组内仍有会话，不能删除",
-  "nav.deleteDefaultProject": "默认项目组不能删除",
   "session.move": "移动会话",
   "session.moveRunning": "运行中的会话不能移动",
   "session.movePending": "正在移动会话…",

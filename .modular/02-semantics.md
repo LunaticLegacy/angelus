@@ -40,7 +40,7 @@ Scope: note_module, notes API, notes UI/app/settings, tests/docs/nearest indexes
 
 ## Projects / Pinned schema（PP-01，2026-12-17）
 Project稳定 ID/名称/归档/Global笔记读写授权；Workspace唯 project_id（legacy未归属为 null）；
-NavigationPin指向 project/session并持久化排序；默认项目 personal不可归档/删除。
+NavigationPin指向 project/session并持久化排序；新会话默认未分组（project_id=null），不创建或保护默认 personal 项目；空项目可归档/删除。
 删除非空项目或运行中跨项目移动被拒绝；悬空归属与悬空置顶不可提交。
 详见 projects-pinned-schema-design.md。
 

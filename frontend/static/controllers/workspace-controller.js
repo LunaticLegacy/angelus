@@ -12,7 +12,7 @@ import {
     defaultNewSessionProjectId,
     groupKeyForSession,
     reconcileActiveGroup,
-} from "../state/workspace-model.js?v=projects-2";
+} from "../state/workspace-model.js?v=projects-3";
 
 /**
  * Own the canonical workspace snapshot and every navigation intent.

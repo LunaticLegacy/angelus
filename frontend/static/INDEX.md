@@ -124,7 +124,7 @@ the active entry is `app.js` and the active transcript renderer is `components/c
 | [components/connector-select.js](components/connector-select.js) | Localized hidden select projection retained as an app wiring contract. |
 | [controllers/session-controller.js](controllers/session-controller.js) | Renders the Session/project tree from workspace state, active-session searchable Agent navigation, move action wiring and translated empty states. |
 | [controllers/workspace-controller.js](controllers/workspace-controller.js) | Canonical Sessions/Projects/pins snapshot; selection, active group, expanded groups, pins, project deletion and Session move orchestration. |
-| [state/workspace-model.js](state/workspace-model.js) | Pure workspace group keys, default project selection, active-group reconciliation and Session move availability. |
+| [state/workspace-model.js](state/workspace-model.js) | Pure workspace group keys, unassigned-group new-Session selection, active-group reconciliation and Session move availability. |
 | [runtime/navigation-api.js](runtime/navigation-api.js) | Project catalog and navigation pin REST calls. |
 | [components/navigation-panel.js](components/navigation-panel.js) | Shared temporary Pinned/Projects/Sessions/Agent panel over canonical workspace state; owns search/scope/scroll retention, focus return and disabled Agent reason. |
 | [ui/shell.js](ui/shell.js) | Collapsed-sidebar persistence, toggle icon/label, rail tooltip and panel-first Escape handling around Inspector navigation. |
@@ -1058,13 +1058,12 @@ Trace reverse pagination now passes before seq. No provider SDK or SQLite access
 | [slash.js](slash.js#L181) | `slashPaletteState` | `value: unknown, caret: unknown` | `unknown` | Perform the browser runtime operation: slash palette state. |
 | [slash.js](slash.js#L231) | `applySlashSuggestion` | `value: unknown, state: unknown, match: unknown` | `unknown` | Perform the browser runtime operation: apply slash suggestion. |
 | [slash.test.js](slash.test.js#L73) | `byName` | `name: unknown` | `unknown` | Perform the browser runtime operation: by name. |
-| [state/workspace-model.js](state/workspace-model.js#L19) | `isSessionMovable` | `session: unknown` | `unknown` | Perform the browser runtime operation: is session movable. |
-| [state/workspace-model.js](state/workspace-model.js#L24) | `groupKeyForSession` | `session: unknown` | `unknown` | Perform the browser runtime operation: group key for session. |
-| [state/workspace-model.js](state/workspace-model.js#L29) | `isKnownGroup` | `projects: unknown, groupId: unknown` | `unknown` | Perform the browser runtime operation: is known group. |
-| [state/workspace-model.js](state/workspace-model.js#L35) | `activeProjects` | `projects: unknown` | `unknown` | Perform the browser runtime operation: active projects. |
-| [state/workspace-model.js](state/workspace-model.js#L40) | `defaultProjectId` | `projects: unknown` | `unknown` | Perform the browser runtime operation: default project id. |
-| [state/workspace-model.js](state/workspace-model.js#L49) | `defaultNewSessionProjectId` | `projects: unknown, activeGroupId: unknown` | `unknown` | Perform the browser runtime operation: default new session project id. |
-| [state/workspace-model.js](state/workspace-model.js#L62) | `reconcileActiveGroup` | `options: object` | `unknown` | Perform the browser runtime operation: reconcile active group. |
+| [state/workspace-model.js](state/workspace-model.js#L18) | `isSessionMovable` | `session: unknown` | `unknown` | Perform the browser runtime operation: is session movable. |
+| [state/workspace-model.js](state/workspace-model.js#L23) | `groupKeyForSession` | `session: unknown` | `unknown` | Perform the browser runtime operation: group key for session. |
+| [state/workspace-model.js](state/workspace-model.js#L28) | `isKnownGroup` | `projects: unknown, groupId: unknown` | `unknown` | Perform the browser runtime operation: is known group. |
+| [state/workspace-model.js](state/workspace-model.js#L34) | `activeProjects` | `projects: unknown` | `unknown` | Perform the browser runtime operation: active projects. |
+| [state/workspace-model.js](state/workspace-model.js#L43) | `defaultNewSessionProjectId` | `projects: unknown, activeGroupId: unknown` | `unknown` | Perform the browser runtime operation: default new session project id. |
+| [state/workspace-model.js](state/workspace-model.js#L53) | `reconcileActiveGroup` | `options: object` | `unknown` | Perform the browser runtime operation: reconcile active group. |
 | [ui/icons.js](ui/icons.js#L56) | `icon` | `name: unknown` | `unknown` | Perform the browser runtime operation: icon. |
 | [ui/icons.js](ui/icons.js#L74) | `hydrateIcons` | `root: unknown` | `unknown` | Perform the browser runtime operation: hydrate icons. |
 | [ui/icons.js](ui/icons.js#L94) | `setIcon` | `host: unknown, name: unknown` | `unknown` | Perform the browser runtime operation: set icon. |

@@ -6,10 +6,10 @@
  */
 import { initNoteIndexSettings } from "./components/note-index-settings.js?v=notes-3";
 import { createTraceView } from "./components/trace-view.js";
-import { createWorkspaceController } from "./controllers/workspace-controller.js?v=projects-4";
+import { createWorkspaceController } from "./controllers/workspace-controller.js?v=projects-5";
 import { createSettingsShell } from "./controllers/settings-shell-controller.js?v=i18n-coverage-1";
 import { createSessionDialogs } from "./controllers/session-dialogs-controller.js?v=mcp-approval-1";
-import { createAppShell } from "./controllers/app-shell-controller.js?v=startup-5";
+import { createAppShell } from "./controllers/app-shell-controller.js?v=startup-6";
 import { createPaneManager } from "./controllers/pane-manager-controller.js?v=pane-6";
 import { element as shellElement, initShellLayout, refreshShellLabels } from "./ui/shell.js?v=shell-panel-4";
 import { hydrateIcons, setIcon } from "./ui/icons.js?v=icon-8";

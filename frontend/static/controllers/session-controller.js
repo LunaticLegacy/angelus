@@ -1,5 +1,5 @@
 import { t } from "../i18n.js";
-import { renderSessionList } from "../components/session-list.js?v=projects-8";
+import { renderSessionList } from "../components/session-list.js?v=projects-9";
 
 /** Render the Session/project tree from canonical workspace state. */
 export function createSessionController({

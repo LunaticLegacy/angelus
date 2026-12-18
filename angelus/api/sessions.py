@@ -130,7 +130,7 @@ def list_workspaces(request: Request) -> dict[str, list[dict[str, Any]]]:
 
 @router.post("/api/sessions", status_code=201)
 def create_session(payload: CreateSessionRequest, request: Request) -> dict[str, Any]:
-    """Create an empty session; Agent and graph configuration come afterwards."""
+    """Create an empty session; omitted project_id leaves it ungrouped."""
     try:
         workspace = _core(request).session_service.create(
             payload.session_id or f"session_{uuid.uuid4().hex[:12]}",

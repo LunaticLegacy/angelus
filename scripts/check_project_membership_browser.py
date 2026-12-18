@@ -33,9 +33,11 @@ def req(url, data=None, method=None):
 
 with tempfile.TemporaryDirectory(prefix='project-membership-browser-') as temporary:
     core = AngelusCore(state_root=Path(temporary) / 'state')
+    core.project_service.create_project('Personal', 'personal')
     core.project_service.create_project('Work', 'work')
     core.project_service.create_project('Archive Me', 'old')
     core.session_service.create('alpha', 'Alpha')
+    core.project_service.move_session('alpha', 'personal')
     core.session_service.create('beta', 'Beta', None, 'work')
     core.session_service.create('gamma', 'Gamma')
     core.session_service.create('busy', 'Busy')
@@ -134,7 +136,7 @@ with tempfile.TemporaryDirectory(prefix='project-membership-browser-') as tempor
         assert js("const b=document.querySelector('[data-session-move=\"alpha\"]');return !!b && !b.disabled && b.dataset.icon==='move' && !!b.querySelector('svg.icon')")
         wait("return document.querySelector('[data-session-move=\"busy\"]').disabled===true")
         assert js("const b=document.querySelector('[data-session-move=\"busy\"]');return b.title==='运行中的会话不能移动' && b.getAttribute('aria-label')==='运行中的会话不能移动'")
-        # Move beta from Work to the default project.
+        # Move beta from Work to the explicit Personal project.
         js("document.querySelector('[data-session-move=\"beta\"]').click()")
         wait("return (!document.getElementById('move-session-editor').hidden)")
         assert js("const select=document.getElementById('move-session-target');const values=Array.from(select.options).map(o=>o.value);return values.length===3 && values.includes('personal') && values.includes('work') && values.includes('__unassigned__') && !values.includes('old')")

@@ -5,7 +5,7 @@
  * otherwise aborts the whole static module graph. Retry the composition root
  * so a short Uvicorn restart or socket hiccup does not leave a blank shell.
  */
-const APP_URL = "/static/app.js?v=i18n-coverage-1";
+const APP_URL = "/static/app.js?v=unassigned-default-1";
 const MAX_ATTEMPTS = 4;
 const RETRY_DELAY_MS = 350;
 

@@ -12,7 +12,7 @@
 - 现有 `Workspace.project_path` 是用户工作目录，不是项目组 ID。新 `project_id` 与工作目录分别建模；内部命名调整需单独设计接口，不将路径相同视为同组。
 - 置顶会话/项目组与“固定给 Agent”的笔记正文注入是两种操作，存储、按钮和文案分别表达。
 
-建议为普通新会话提供真实的默认“个人”项目组，保持每个 Session 有且只有一个归属。已有会话的初始归属必须另行制定，不在本设计落盘时自动分配或搬动。
+新会话默认未归属，显示在虚拟“未分组”分组（`project_id = null`），不再创建默认“个人”项目组。已有会话的初始归属不自动分配或搬动。空项目不再有 default/personal 特殊保护，可按普通项目归档或删除。
 
 ## 2. 数据所有权与隔离
 
@@ -76,7 +76,7 @@ Angelus                                      收起
         coordinator
       angelus-dogfood
   ▸ 日常研究
-  ▸ 个人
+  ▸ 未分组
 
 Hub                 设置                 主题
 ```
@@ -152,7 +152,7 @@ Hub
 
 | ID | 工作与文件范围 | 前置 / 验收 |
 |---|---|---|
-| PP-01 | 专项 schema/契约：workspace/catalog、项目元信息、唯一归属、导航 pin 排序及原子更新 | 决定默认项目与已有会话归属；区分工作目录、项目组 ID、Session ID |
+| PP-01 | 专项 schema/契约：workspace/catalog、项目元信息、唯一归属、导航 pin 排序及原子更新 | 决定新会话默认未分组与已有会话归属；区分工作目录、项目组 ID、Session ID |
 | PP-02 | catalog 与 application/API：项目创建/重命名/归档，会话归属和一致性更新 | PP-01；外键/等价校验、并发更新、失败回滚、非空删除与运行中移动拒绝 |
 | PP-03 | 后端隔离策略；SessionMemory、附件取用、handoff、上下文交换、工具参数和索引注入 | PP-02；伪造项目/Session ID、旧 grants、直接 API/工具调用均不能越界；同组仍保留授权限制 |
 | PP-04 | note_module、笔记工具/API、上下文 provider 与设置界面的 Project scope | PP-03；Agent/Session/Project/Global 可见性、固定引用、读写权限与索引开关各自有效 |

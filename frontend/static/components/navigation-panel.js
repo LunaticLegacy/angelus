@@ -8,7 +8,7 @@ import { t } from "../i18n.js";
 import { escapeHtml } from "./dom.js?v=dom-selectors-1";
 import { agentIdentity } from "./agent-identity.js?v=agent-semantics-1";
 import { hydrateIcons } from "../ui/icons.js?v=icon-8";
-import { UNASSIGNED_GROUP, groupKeyForSession } from "../state/workspace-model.js?v=projects-2";
+import { UNASSIGNED_GROUP, groupKeyForSession } from "../state/workspace-model.js?v=projects-3";
 
 const VIEWS = new Set(["pinned", "projects", "sessions", "agent"]);
 

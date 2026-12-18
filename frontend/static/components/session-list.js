@@ -1,8 +1,6 @@
 import { t } from "../i18n.js";
 import { escapeHtml } from "./dom.js";
-import { isSessionMovable } from "../state/workspace-model.js?v=projects-2";
-
-const UNASSIGNED_PROJECT = "__unassigned__";
+import { UNASSIGNED_GROUP, isSessionMovable } from "../state/workspace-model.js?v=projects-3";
 
 /** Render persistent pins, the project tree and the active Session Agent list. */
 export function renderSessionList({
@@ -35,7 +33,7 @@ export function renderSessionList({
         sessions: [],
     }]));
     for (const session of sessions) {
-        const key = session.project_id ?? UNASSIGNED_PROJECT;
+        const key = session.project_id ?? UNASSIGNED_GROUP;
         if (!groupsById.has(key)) {
             groupsById.set(key, {
                 id: key,
@@ -160,11 +158,8 @@ function projectMarkup(group, { selectedId, currentProjectId, expanded, pinnedSe
         .map((session) => sessionMarkup(session, selectedId, group, pinnedSessionIds.has(session.id), statusFor(session)))
         .join("");
     const hasSessions = group.sessions.length >0;
-    const isDefault = group.id === "personal";
-    const deleteDisabled = isDefault || hasSessions;
-    const deleteLabel = isDefault
-        ? t("nav.deleteDefaultProject")
-        : hasSessions ? t("nav.deleteProjectDisabled") : t("nav.deleteProject");
+    const deleteDisabled = hasSessions;
+    const deleteLabel = hasSessions ? t("nav.deleteProjectDisabled") : t("nav.deleteProject");
     const pinButton = group.kind === "project"
         ? `<button class="pin-toggle ${pinned ? "is-pinned" : ""}" type="button" data-pin-type="project" data-pin-id="${escapeHtml(group.id)}" data-pin-toggle aria-pressed="${pinned}" title="${escapeHtml(pinned ? t("nav.unpin") : t("nav.pin"))}" aria-label="${escapeHtml(pinned ? t("nav.unpin") : t("nav.pin"))}" data-icon="star"></button>`
         : "";

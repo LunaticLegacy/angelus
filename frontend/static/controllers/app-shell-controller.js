@@ -7,10 +7,10 @@
 import { $, escapeHtml } from "../components/dom.js?v=dom-selectors-1";
 import { createExternalAgentHubView } from "../components/external-agent-hub-view.js?v=context-exchange-1";
 import { createInspectorController } from "./inspector-controller.js?v=inspector-init-1";
-import { createNavigationPanel } from "../components/navigation-panel.js?v=nav-panel-4";
+import { createNavigationPanel } from "../components/navigation-panel.js?v=nav-panel-5";
 import { createNotesView } from "../components/notes-view.js?v=notes-7";
-import { createSessionController } from "./session-controller.js?v=projects-8";
-import { UNASSIGNED_GROUP, groupKeyForSession } from "../state/workspace-model.js?v=projects-2";
+import { createSessionController } from "./session-controller.js?v=projects-9";
+import { UNASSIGNED_GROUP, groupKeyForSession } from "../state/workspace-model.js?v=projects-3";
 import { createSession as createSessionRequest, deleteSession as deleteSessionRequest } from "../runtime/session-api.js?v=project-membership-2";
 import { openSessionWorkspace as openSessionWorkspaceRequest, pickWorkspaceDirectory as pickWorkspaceDirectoryRequest } from "../runtime/settings-api.js";
 import { hydrateIcons } from "../ui/icons.js?v=icon-8";
@@ -251,7 +251,8 @@ export function createAppShell({
  const pane = activePane();
  try {
  const selectedPath = projectPath || null;
- const session = await createSessionRequest({ name, projectPath: selectedPath, projectId: projectId || null });
+ const targetProjectId = projectId === UNASSIGNED_GROUP ? null : (projectId || null);
+ const session = await createSessionRequest({ name, projectPath: selectedPath, projectId: targetProjectId });
  if (pane) {
  await pane.loadWorkspaces?.(session.id);
  await pane.switchSession?.(session.id);
@@ -311,8 +312,9 @@ export function createAppShell({
  const allProjects = workspaceController.getProjects();
  const active = allProjects.filter((project) => !project.archived_at);
  const options = active.length ? active : allProjects;
- select.innerHTML = options.map((project) => `<option value="${escapeHtml(project.id)}">${escapeHtml(project.name)}（${escapeHtml(project.id)}）</option>`).join("");
- select.value = workspaceController.getDefaultNewSessionProjectId() || "";
+ const unassigned = `<option value="${UNASSIGNED_GROUP}">${escapeHtml(t("nav.unassigned"))}</option>`;
+ select.innerHTML = unassigned + options.map((project) => `<option value="${escapeHtml(project.id)}">${escapeHtml(project.name)}（${escapeHtml(project.id)}）</option>`).join("");
+ select.value = workspaceController.getDefaultNewSessionProjectId() || UNASSIGNED_GROUP;
  }
  function moveSessionGroupLabel(groupId) {
  if (groupId === UNASSIGNED_GROUP) return t("nav.unassigned");
@@ -414,7 +416,7 @@ export function createAppShell({
  const name = input?.value.trim();
  if (!name) { input?.focus(); return; }
  const projectPath = $("new-session-path")?.value.trim() || "";
- const projectId = $("new-session-project")?.value || null;
+ const projectId = $("new-session-project")?.value || UNASSIGNED_GROUP;
  feedback.textContent = t("sidebarEditor.creating");
  setEditorBusy(editor, true);
  try {

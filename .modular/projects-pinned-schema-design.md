@@ -27,8 +27,8 @@
  "legacy_workspace_imported": false,
  "projects": [
  {
- "project_id": "personal", // ^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$,稳定
- "name": "个人", //1..200 trim
+ "project_id": "work", // ^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$,稳定
+ "name": "工作", //1..200 trim
  "created_at":0.0,
  "updated_at":0.0,
  "archived_at": null, //非空表示已归档
@@ -42,7 +42,7 @@
  "project_path": "/abs/user/workspace", //用户工作目录，可为 null
  "state_path": ".../sessions/<session_id>",
  "created_at":0.0, "updated_at":0.0, "last_activity_at": null,
- "project_id": "personal" //唯一归属；legacy未归属为 null
+ "project_id": "work" //唯一归属；null表示未分组（legacy未归属也为 null）
  }
  ],
  "navigation_pins": [
@@ -61,8 +61,8 @@
 1.非空 `workspace.project_id`必须指向已存在的 `Project`。
 2. `navigation_pins`的 `(target_type, target_id)`唯一；project pin指向已存在的项目，
  session pin指向已存在的 workspace（`session_id`）；`position`唯一且稠密。
-3.默认项目固定 `project_id = "personal"`（名称默认“个人”，可重命名）；禁止归档或删除，
-保证新会话始终有可用默认归属。
+3.新会话可未归属（`project_id = null`，显示在虚拟“未分组”），不要求存在默认项目；
+非空 `project_id`必须指向活跃项目。
 4.读取 v1文档兼容：缺失 `project_id`的 workspace视为 `None`（未归属），`projects`与
  `navigation_pins`视为空；下一次合法写操作输出 `schema_version =2`。不自动分配已有会话。
 5.会话目录仍为 `state_root/sessions/<session_id>/`；项目组只拥有元信息、会话归属与项目笔记，
@@ -79,9 +79,9 @@ fsync + `os.replace`”，一次提交全部关系：
 |操作 |原子提交 |失败/约束 |
 |---|---|---|
 |创建项目 |新增 `Project` | ID重复或名称非法422 |
-|重命名/归档/取消归档 |更新 `Project` |未知404；默认项目归档422 |
-|删除项目 |同时移除 `Project`与该项目导航 pin |仍有会话引用（非空）409；默认项目422；提交后尽力删除项目笔记目录 |
-|创建会话 |校验并引用活跃项目；省略 `project_id`时同事务确保默认项目并归属它 |项目不存在/已归档422；会话注册失败回滚 workspace |
+|重命名/归档/取消归档 |更新 `Project` |未知404；重复归档/取消归档幂等 |
+|删除项目 |同时移除 `Project`与该项目导航 pin |仍有会话引用（非空）409；错误确认422；提交后尽力删除项目笔记目录 |
+|创建会话 |校验非空 `project_id` 并引用活跃项目；省略 `project_id` 或传 `null`时提交为未归属（null） |项目不存在/已归档422；会话注册失败回滚 workspace |
 |分配/移动会话 |单一写入更新 `Workspace.project_id` |运行中（queued/preparing/…/stopping/force_stopping）409；目标不存在/已归档422 |
 |删除会话 |现有删除流程；目录移除同时清理该会话的导航 pin |运行中沿用既有强制停止与超时约束 |
 |置顶/取消置顶 |单次写入增删 pin并重排 `position` |目标不存在404/422；幂等 |
@@ -102,7 +102,7 @@ fsync + `os.replace`”，一次提交全部关系：
 - `PATCH /api/projects/{project_id}` `{name}` → `{"project":{...}}`
 - `POST /api/projects/{project_id}/archive` / `.../unarchive` → `{"project":{...}}`
 - `DELETE /api/projects/{project_id}` `{confirmation: project_id}` → `{"status":"deleted","project_id":...}`；
-非空409，默认项目/错误确认422，未知404
+非空409，错误确认422，未知404
 - `PATCH /api/projects/{project_id}/global-notes-access` `{read?, write?}` → `{"project":{...}}`
 - `GET /api/projects/{project_id}/note-index` →策略投影
 - `PATCH /api/projects/{project_id}/note-index` `{scope: bool|null, ...}` →策略投影
@@ -111,7 +111,7 @@ fsync + `os.replace`”，一次提交全部关系：
 ### 4.2会话
 
 - `GET /api/sessions`增加 `project_id`
-- `POST /api/sessions`增加可选 `project_id`；省略时归属默认项目；返回体增加 `project_id`
+- `POST /api/sessions`增加可选 `project_id`；省略或传 `null`时未归属（`project_id: null`）；返回体增加 `project_id`
 - `PATCH /api/sessions/{session_id}/project` `{project_id}` → `{"id", "project_id"}`；
 运行中409；未知会话404；未知/归档项目422
 
@@ -169,9 +169,9 @@ fsync + `os.replace`”，一次提交全部关系：
 -索引开关与资源访问权限独立：关闭索引不阻止 `note_list/read`，授权拒绝才阻止访问/注入。
 - “全部 Agent”选择下 Project笔记仍可用；Agent私有笔记需要具体 Agent。
 
-## 7.默认项目与未决产品决策
+## 7.未分组默认与未决产品决策
 
-已实现基线：新会话默认归属默认项目 `personal`；已有会话保持 `project_id = null`、不自动分配或搬动。
+已实现基线：新会话默认未归属（`project_id = null`，UI显示虚拟“未分组”），不创建默认 `personal` 项目；已有会话保持 `project_id = null`、不自动分配或搬动。空项目可归档或经确认删除，`personal` 不再有特殊保护。
 以下产品决策保留选项与影响，可后续调整（本轮不依赖它们：
 
 1. **已有会话初始归属**
@@ -191,7 +191,7 @@ fsync + `os.replace`”，一次提交全部关系：
  - C：用户级全局开关（所有项目共享）。最省事，但无法隔离不同项目的 Agent权限。
 4. **项目删除与项目笔记**：非空项目禁止删除（先归档或处理会话）；空项目显式确认删除时
 同时删除其项目笔记目录。若希望保留笔记，可改为仅归档。
-5. **默认项目**：ID固定 `personal`、显示名“个人”，可重命名，禁止归档/删除。
+5. **空项目生命周期**：空项目可归档或经显式确认删除；删除同时移除其导航 pin 与项目笔记目录。历史已有的 `personal` 项目按普通项目处理。
 
 ## 8.依赖图与架构检查
 

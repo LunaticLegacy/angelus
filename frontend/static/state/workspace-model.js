@@ -5,7 +5,6 @@
  * `project_id` or, when it is null, to the virtual unassigned group below.
  */
 
-export const DEFAULT_PROJECT_ID = "personal";
 export const UNASSIGNED_GROUP = "__unassigned__";
 
 /** Session statuses that represent a live or deleting Session; moves are blocked. */
@@ -36,26 +35,18 @@ export function activeProjects(projects) {
     return (Array.isArray(projects) ? projects : []).filter((project) => !project.archived_at);
 }
 
-/** Return the fallback Project for a user who has not chosen one explicitly. */
-export function defaultProjectId(projects) {
-    const list = Array.isArray(projects) ? projects : [];
-    const preferred = list.find((project) => !project.archived_at && project.id === DEFAULT_PROJECT_ID)
-        || list.find((project) => !project.archived_at)
-        || list[0];
-    return preferred?.id || null;
-}
-
-/** Return the Project preselected for a new Session; never the unassigned group. */
+/** Return the group preselected for a new Session.
+ *
+ * A currently selected real Project remains the active context; otherwise new
+ * Sessions default to the virtual unassigned group.
+ */
 export function defaultNewSessionProjectId(projects, activeGroupId) {
-    const list = Array.isArray(projects) ? projects : [];
-    const active = list.filter((project) => !project.archived_at);
-    const options = active.length ? active : list;
+    const active = activeProjects(projects);
     if (activeGroupId && activeGroupId !== UNASSIGNED_GROUP) {
-        const current = options.find((project) => project.id === activeGroupId);
+        const current = active.find((project) => project.id === activeGroupId);
         if (current) return current.id;
     }
-    const preferred = options.find((project) => project.id === DEFAULT_PROJECT_ID) || options[0];
-    return preferred?.id || null;
+    return UNASSIGNED_GROUP;
 }
 
 /** Resolve the group shown as active after canonical state is refreshed. */
@@ -68,5 +59,5 @@ export function reconcileActiveGroup({ projects, sessions, selectedSessionId, ac
     const stillValid = activeGroupId === UNASSIGNED_GROUP ? unassignedExists : projectIds.has(activeGroupId);
     if (activeGroupId && stillValid) return activeGroupId;
     if (selected) return groupKeyForSession(selected);
-    return defaultProjectId(projects) ?? UNASSIGNED_GROUP;
+    return UNASSIGNED_GROUP;
 }

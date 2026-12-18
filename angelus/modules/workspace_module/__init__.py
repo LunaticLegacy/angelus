@@ -1,8 +1,6 @@
 """Durable workspace identity, project ownership and navigation pin storage."""
 
 from .project import (
-    DEFAULT_PROJECT_ID,
-    DEFAULT_PROJECT_NAME,
     NavigationPin,
     Project,
     ProjectAccessError,
@@ -16,8 +14,6 @@ from .workspace import Workspace
 from .workspace_catalog import WorkspaceCatalog
 
 __all__ = [
-    "DEFAULT_PROJECT_ID",
-    "DEFAULT_PROJECT_NAME",
     "NavigationPin",
     "Project",
     "ProjectAccessError",

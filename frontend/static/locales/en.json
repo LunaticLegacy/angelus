@@ -440,7 +440,6 @@
   "nav.noSessions": "No sessions yet",
   "nav.deleteProject": "Delete project group",
   "nav.deleteProjectDisabled": "This project group still has sessions and cannot be deleted",
-  "nav.deleteDefaultProject": "The default project group cannot be deleted",
   "session.move": "Move session",
   "session.moveRunning": "Running sessions cannot be moved",
   "session.movePending": "Moving session…",

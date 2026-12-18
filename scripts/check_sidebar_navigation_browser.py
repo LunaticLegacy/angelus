@@ -213,7 +213,7 @@ with tempfile.TemporaryDirectory(prefix='sidebar-navigation-browser-') as tempor
         open_via_rail('pinned')
         js("document.querySelector('#navigation-panel [data-panel-pick=\"session\"][data-target-id=\"alpha\"]').click()")
         wait("return document.getElementById('navigation-panel').hidden")
-        wait("return document.querySelector('#workspace').value==='alpha' && document.querySelector('[data-project-group=\"personal\"]').classList.contains('current')")
+        wait("return document.querySelector('#workspace').value==='alpha' && document.querySelector('[data-project-group=\"__unassigned__\"]').classList.contains('current')")
         assert js("return document.querySelector('[data-session-id=\"alpha\"]').classList.contains('active')")
 
         open_via_rail('agent')
@@ -226,7 +226,7 @@ with tempfile.TemporaryDirectory(prefix='sidebar-navigation-browser-') as tempor
         open_via_rail('projects')
         js("document.querySelector('[data-rail-action=\"new-session\"]').click()")
         wait("return document.getElementById('navigation-panel').hidden && (!document.getElementById('new-session-editor').hidden)")
-        assert js("return document.getElementById('new-session-project').value==='personal'")
+        assert js("return document.getElementById('new-session-project').value==='__unassigned__'")
         js("document.getElementById('cancel-new-session').click()")
         wait("return !(!document.getElementById('new-session-editor').hidden)")
 

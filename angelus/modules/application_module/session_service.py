@@ -169,8 +169,10 @@ class SessionService:
     def create(self, session_id: str, name: str, project_path: Path | None = None, project_id: str | None = None) -> Workspace:
         """Register an empty Session and its durable workspace metadata.
 
-        Agent configuration is deliberately a separate use case: a workspace
-        may exist before the user selects backends, tools, or a swarm graph.
+        Omitted ``project_id`` leaves the Session in the virtual unassigned
+        group. Agent configuration is deliberately a separate use case: a
+        workspace may exist before the user selects backends, tools, or a
+        swarm graph.
         """
         validate_session_id(session_id)
         if not name.strip():
@@ -196,7 +198,7 @@ class SessionService:
         )
         self._core.sessions.create(session_id, execution_root=workspace.state_path)
         try:
-            stored_workspace = self._core.workspaces.add_session(workspace, default_project=project_id is None)
+            stored_workspace = self._core.workspaces.add_session(workspace)
         except BaseException:
             self._core.sessions.remove(session_id)
             raise

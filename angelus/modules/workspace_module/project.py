@@ -13,8 +13,6 @@ import re
 from typing import Literal
 
 PROJECT_ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
-DEFAULT_PROJECT_ID = "personal"
-DEFAULT_PROJECT_NAME = "个人"
 PIN_TARGET_TYPES = ("project", "session")
 
 
