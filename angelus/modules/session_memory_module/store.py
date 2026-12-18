@@ -1,10 +1,11 @@
 """Immutable snapshots and handoffs for explicit cross-Session retrieval."""
 from __future__ import annotations
 
+import gzip
 import hashlib
 import json
+import os
 import re
-import shutil
 import sqlite3
 import threading
 import time
@@ -103,9 +104,25 @@ class SessionMemoryStore:
             raise SessionMemoryError("artifact digest is invalid")
         target = self._session_root(target_session) / "imported-artifacts" / digest
         target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(source, target)
-        target.chmod(0o400)
+        data = self._artifact_bytes(source)
+        temporary = target.with_name(f".{digest}.{uuid4().hex}.tmp")
+        try:
+            temporary.write_bytes(data)
+            temporary.chmod(0o400)
+            os.replace(temporary, target)
+        finally:
+            try:
+                temporary.unlink()
+            except FileNotFoundError:
+                pass
         return {**{k: v for k, v in artifact.items() if k != "relative_path"}, "readonly_copy": str(target)}
+
+    @staticmethod
+    def _artifact_bytes(path: Path) -> bytes:
+        """Return original bytes from a compressed or legacy artifact file."""
+        if path.name.endswith(".gz"):
+            return gzip.decompress(path.read_bytes())
+        return path.read_bytes()
 
     def _artifact_source(self, source_session: str, artifact: dict[str, Any]) -> Path:
         """Resolve one artifact path confined to its Session-owned roots.
@@ -124,14 +141,20 @@ class SessionMemoryStore:
         project = self._project_root(source_session)
         if project is not None:
             roots.insert(0, Path(project))
+        candidates = [candidate]
+        if candidate.name.endswith(".txt"):
+            candidates.append(candidate.with_name(candidate.name + ".gz"))
+        elif not candidate.name.endswith(".txt.gz"):
+            candidates.append(candidate.with_name(candidate.name + ".gz"))
         for root in roots:
             try:
                 resolved_root = root.resolve()
-                source = (resolved_root / candidate).resolve()
+                for item in candidates:
+                    source = (resolved_root / item).resolve()
+                    if source.is_file() and source.is_relative_to(resolved_root):
+                        return source
             except OSError:
                 continue
-            if source.is_file() and source.is_relative_to(resolved_root):
-                return source
         raise SessionMemoryError("artifact bytes unavailable")
 
     def _session_root(self, session_id: str) -> Path:
@@ -178,11 +201,15 @@ class SessionMemoryStore:
                     if isinstance(item, dict) and isinstance(item.get("artifact_id"), str):
                         result.append(dict(item))
         for path in sorted((root / "executions").glob("*/tool-results/*")) if (root / "executions").is_dir() else ():
-            if not path.is_file(): continue
+            if not path.is_file() or path.name.startswith("."): continue
             relative = path.relative_to(root).as_posix()
-            digest = hashlib.sha256(path.read_bytes()).hexdigest()
-            result.append({"artifact_id": hashlib.sha256(f"{session_id}:{relative}".encode()).hexdigest()[:24],
-                           "logical_name": path.name, "sha256": digest, "size": path.stat().st_size,
+            compressed = path.name.endswith(".txt.gz")
+            data = self._artifact_bytes(path)
+            digest = hashlib.sha256(data).hexdigest()
+            identity_relative = relative[:-3] if compressed else relative
+            logical_name = path.name[:-3] if compressed else path.name
+            result.append({"artifact_id": hashlib.sha256(f"{session_id}:{identity_relative}".encode()).hexdigest()[:24],
+                           "logical_name": logical_name, "sha256": digest, "size": len(data),
                            "relative_path": relative})
         return result
 

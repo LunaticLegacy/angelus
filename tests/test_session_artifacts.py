@@ -1,6 +1,8 @@
 """Coverage for lossless, session-scoped large tool-result artifacts."""
 from __future__ import annotations
 
+import gzip
+import hashlib
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -46,6 +48,30 @@ class SessionArtifactStoreTests(unittest.TestCase):
             )
             self.assertTrue(result.startswith("Error: requested range"))
             self.assertNotIn("aaaa", result)
+
+    def test_large_result_is_gzip_compressed_and_reads_as_original_text(self) -> None:
+        with TemporaryDirectory() as directory:
+            store, executor = self._store(Path(directory))
+            raw = "first line\nneedle line\n" + "x" * 70_000 + "\n"
+            reference = json.loads(store.transform_tool_result("shell", "call-1", raw))
+            attempt = executor.attempt
+            self.assertIsNotNone(attempt)
+            digest = hashlib.sha256(raw.encode("utf-8")).hexdigest()
+            tool_dir = attempt.root / "tool-results"
+            self.assertEqual(sorted(path.name for path in tool_dir.iterdir()), [f"{digest}.txt.gz"])
+            self.assertEqual(gzip.decompress((tool_dir / f"{digest}.txt.gz").read_bytes()), raw.encode("utf-8"))
+            self.assertEqual(reference["bytes"], len(raw.encode("utf-8")))
+            self.assertEqual(reference["artifact_ref"], f"artifact://angelus/v1/demo/{attempt.execution_id}/tool-result/{digest}")
+            metadata = json.loads(store.info(artifact_ref=reference["artifact_ref"]))
+            self.assertEqual(metadata["bytes"], len(raw.encode("utf-8")))
+            self.assertEqual(metadata["sha256"], f"sha256:{digest}")
+            self.assertEqual(metadata["lines"], 3)
+            self.assertIn("2: needle line", store.search(
+                artifact_ref=reference["artifact_ref"], query="needle", max_results=1,
+            ))
+            self.assertTrue(store.read(
+                artifact_ref=reference["artifact_ref"], start_line=1, end_line=2,
+            ).startswith("first line\nneedle line\n"))
 
     def test_ref_cannot_escape_its_session(self) -> None:
         with TemporaryDirectory() as directory:
