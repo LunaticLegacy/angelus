@@ -20,7 +20,7 @@ import { createRunStreamController } from "./run-stream-controller.js?v=combined
 import { createRunController } from "./run-controller.js?v=mcp-approval-1";
 import { createAgentStateController } from "./agent-state-controller.js";
 import { createEventStream, EVENT_STREAM_CLOSED } from "../runtime/backend-bridge.js";
-import { listMessages, uploadSessionImage, uploadSessionArtifact } from "../runtime/session-api.js?v=project-membership-2";
+import { listMessages, uploadSessionImage, uploadSessionArtifact } from "../runtime/session-api.js?v=session-archive-2";
 import { loadRunProfile, saveRunProfile } from "../runtime/settings-api.js";
 import { getAgents, getGraph, getGraphOptional, getWorkflow, getPlan, getTrace, getUsage, previewContext, getTraceStreams, getTraceStream } from "../runtime/inspector-api.js?v=trace-1";
 import { getRunStatus } from "../runtime/run-api.js?v=mcp-approval-1";

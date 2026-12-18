@@ -1,4 +1,4 @@
-import { listSessions, moveSessionProject, renameSession as renameSessionRequest } from "../runtime/session-api.js?v=project-membership-2";
+import { listSessions, moveSessionProject, renameSession as renameSessionRequest } from "../runtime/session-api.js?v=session-archive-2";
 import {
     createProject as createProjectRequest,
     deleteProject as deleteProjectRequest,

@@ -1798,3 +1798,16 @@ body,button,input,select,textarea,option { font-family:var(--font-ui); }
 .sidebar-editor .session-dialog-feedback { margin:0; overflow-wrap:anywhere; font-size:var(--fs-small); }
 .sidebar-editor[aria-busy=true] { opacity:.8; }
 .sidebar-editor button:disabled { opacity:.5; cursor:not-allowed; }
+
+/* Native Session archive import preview and sidebar entry. */
+.import-session-button > span:first-child { color:var(--muted); font-size:var(--fs-body); }
+.import-session-button > span:first-child .icon { width:1em; height:1em; }
+.import-session-dialog { width:min(520px,calc(100vw - 32px)); }
+.import-session-preview { display:grid; gap:8px; padding:10px; border:1px solid var(--line); border-radius:8px; background:color-mix(in srgb,var(--surface) 72%,transparent); }
+.import-session-preview[hidden] { display:none; }
+.import-session-summary { display:grid; gap:6px; margin:0; }
+.import-session-summary > div { display:grid; grid-template-columns:minmax(110px,auto) minmax(0,1fr); gap:10px; align-items:start; }
+.import-session-summary dt { color:var(--muted); font-size:var(--fs-small); }
+.import-session-summary dd { margin:0; color:var(--soft); font-size:var(--fs-small); overflow-wrap:anywhere; }
+.import-session-warnings { color:#f4ca78; }
+:root[data-theme="light"] .import-session-warnings { color:#8a5a00; }

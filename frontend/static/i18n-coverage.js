@@ -3,38 +3,38 @@ export default {
   "schema": 1,
   "generatedBy": "scripts/check_i18n_coverage.py",
   "overall": {
-    "percent": 37.3,
-    "displayPercent": 37,
-    "covered": 511,
-    "uncovered": 859,
-    "total": 1370,
+    "percent": 38.4,
+    "displayPercent": 38,
+    "covered": 544,
+    "uncovered": 872,
+    "total": 1416,
     "uncoveredTemplate": 191,
-    "uncoveredScript": 668,
-    "templateCovered": 88,
+    "uncoveredScript": 681,
+    "templateCovered": 97,
     "templateRuntimeCovered": 20
   },
   "keys": {
-    "total": 522,
-    "used": 511,
+    "total": 555,
+    "used": 544,
     "unused": 11,
-    "literal": 239
+    "literal": 268
   },
   "locales": {
     "zh-CN": {
-      "translated": 522,
-      "total": 522,
+      "translated": 555,
+      "total": 555,
       "percent": 100.0
     },
     "en": {
-      "translated": 522,
-      "total": 522,
+      "translated": 555,
+      "total": 555,
       "percent": 100.0
     }
   },
   "areas": [
     {
       "id": "shell",
-      "count": 282
+      "count": 296
     },
     {
       "id": "template",
@@ -58,7 +58,7 @@ export default {
     },
     {
       "id": "runtime",
-      "count": 49
+      "count": 48
     },
     {
       "id": "other",
@@ -72,7 +72,7 @@ export default {
     },
     {
       "file": "controllers/session-pane-controller.js",
-      "count": 153
+      "count": 161
     },
     {
       "file": "controllers/plugin-mcp-settings-controller.js",
@@ -83,12 +83,12 @@ export default {
       "count": 56
     },
     {
-      "file": "components/notes-view.js",
-      "count": 50
+      "file": "controllers/app-shell-controller.js",
+      "count": 53
     },
     {
-      "file": "controllers/app-shell-controller.js",
-      "count": 47
+      "file": "components/notes-view.js",
+      "count": 50
     },
     {
       "file": "controllers/session-dialogs-controller.js",
@@ -138,7 +138,7 @@ export default {
     },
     {
       "file": "controllers/session-pane-controller.js",
-      "count": 153
+      "count": 161
     },
     {
       "file": "controllers/plugin-mcp-settings-controller.js",
@@ -149,12 +149,12 @@ export default {
       "count": 56
     },
     {
-      "file": "components/notes-view.js",
-      "count": 50
+      "file": "controllers/app-shell-controller.js",
+      "count": 53
     },
     {
-      "file": "controllers/app-shell-controller.js",
-      "count": 47
+      "file": "components/notes-view.js",
+      "count": 50
     },
     {
       "file": "controllers/session-dialogs-controller.js",
@@ -225,10 +225,6 @@ export default {
       "count": 2
     },
     {
-      "file": "runtime/session-api.js",
-      "count": 2
-    },
-    {
       "file": "ui/shell.js",
       "count": 2
     },
@@ -259,16 +255,20 @@ export default {
     {
       "file": "runtime/mcp-api.js",
       "count": 1
+    },
+    {
+      "file": "runtime/session-api.js",
+      "count": 1
     }
   ],
   "unfinished": {
-    "total": 859,
+    "total": 872,
     "template": 191,
-    "script": 668,
+    "script": 681,
     "areas": [
       {
         "id": "shell",
-        "count": 282
+        "count": 296
       },
       {
         "id": "template",
@@ -292,7 +292,7 @@ export default {
       },
       {
         "id": "runtime",
-        "count": 49
+        "count": 48
       },
       {
         "id": "other",
