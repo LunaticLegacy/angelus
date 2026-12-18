@@ -395,6 +395,7 @@ export function createSessionPane({
  panel.className = "run-guidance";
  panel.innerHTML = "<strong>Agent正在执行</strong><span>可在右侧查看工具调用与用量。</span><span>停止会在当前模型与工具步骤完成后生效。</span><span>强行停止会中断当前模型请求，并立即终止已注册的 Shell工具进程。</span><span>切换工作空间不会中断后台任务，结果会保存在原会话。</span><span>运行中可直接在输入框发送调整指令，Agent会在安全的轮次边界应用。</span>";
  chat.append(panel);
+ chatView.scrollToLatestIfFollowing?.();
  }
  if (!running) guidance?.remove();
  }
@@ -915,7 +916,8 @@ export function createSessionPane({
  setWorkspaceIndicator(targetSession, "running");
  if (targetSession === sessionId) {
  streamController.reset();
- setRunning(true); setStatus("正在执行", "running"); chatView.append({ role: "user", content: message, images });
+ chatView.append({ role: "user", content: message, images });
+ setRunning(true); setStatus("正在执行", "running");
  connectRunGraphEvents(); connectLifecycleEvents(); loadAgents().catch((error) => trace("Agent列表刷新失败", error.message));
  }
  return true;
@@ -927,9 +929,9 @@ export function createSessionPane({
  try {
  await sendActiveMessage(message);
  streamController.reset();
+ chatView.append({ role: "user", content: message, images });
  setRunning(true);
  setStatus("正在执行", "running");
- chatView.append({ role: "user", content: message, images });
  loadAgents().catch((loadError) => trace("Agent列表刷新失败", loadError.message));
  return true;
  } catch (routeError) {
