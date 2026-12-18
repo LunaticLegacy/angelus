@@ -7,12 +7,14 @@
 
 ### Added
 
-- **项目组与置顶导航**：新增项目组、Session 唯一归属、导航置顶与排序的持久化（workspace catalog schema v2），项目/会话/置顶写入使用原子事务；支持会话空闲时跨项目移动，旧会话保持未归属且不自动迁移。侧栏新增 56px 收缩态导航栏与共用临时导航面板，支持搜索、范围记忆、焦点返回、Esc 和窄屏布局。
+- **项目组与置顶导航**：新增项目组、Session 唯一归属、导航置顶与排序的持久化（workspace catalog schema v2），项目/会话/置顶写入使用原子事务；支持会话空闲时跨项目移动；新会话默认未归属，旧会话保持未归属且不自动迁移。侧栏新增 56px 收缩态导航栏与共用临时导航面板，支持搜索、范围记忆、焦点返回、Esc 和窄屏布局。
 - **双栏工作台与会话操作**：支持将 Session 或指定 Agent 打开到第二窗格；两个窗格独立保存 Session/Agent 选择、顶部显示各自身份，并在同 Session 不同 Agent 时显示“另一屏”/“双屏”标记；窄屏禁用并说明原因。会话行操作收进 `…` 菜单；新建会话、移动会话、新建项目组改为侧栏内联表单，不再使用浮窗。
 - **Agent 身份与任务历史**：Agent 身份（origin、created_by、participation）与任务历史（派发者、报告接收方、执行与计划关联）持久化并在工作台展示；新增子 Agent 创建树；`revive_agent`、`wait_for_reports`、任务控制等按调用 Agent 身份校验任务所有权，跨 Agent 操作会被拒绝。
 - **执行图编辑与执行投影**：Agents 执行图面板分为“工作流配置”和“执行记录”：支持固定 Agent 与依赖编辑、Mapper/Router、草稿/放弃修改、If-Match 原子保存与并发冲突保护；历史执行记录为只读投影，不把历史状态混入当前工作流配置。
 - **模型发现与连接器工作区**：新增远程模型发现、连接器显式探测与模型探测；连接器工作区提供搜索、独立草稿/未保存提示、连接测试和可过滤的模型选择器。
-- **上下文、调用与 Trace**：接入 canonical context storage 与压缩恢复；Trace v1 以会话级 SQLite 持久化内容去重块、有序请求项、调用/工具/事件和流；新增 Calls/Context/Trace 读取视图，Trace 详情懒加载并支持流式字节范围恢复。
+- **上下文、调用与 Trace**：接入 canonical context storage 与压缩恢复；Trace v2 以会话级 SQLite 持久化内容去重块、前缀共享的请求节点、调用/工具/事件和流；新增 Calls/Context/Trace 读取视图，Trace 详情懒加载并支持流式字节范围恢复；新增显式离线工具 `scripts/compact_trace_v1_to_v2.py` 将旧 v1 数据库转换为 Trace v2。
+- **Session 导入/导出**：新增原生 `.angelus-session` 归档（ZIP、manifest、SHA-256 校验、凭据脱敏和 SQLite 一致快照），支持导入预览、提交、丢弃、ID 冲突重写和本机工作区隔离；侧栏新增导入对话框和会话导出菜单，下载文件名使用显示名并通过 RFC 5987 传递 UTF-8 文件名。
+- **Execution 存储瘦身**：收敛 run-graph checkpoint 触发（首次上下文安全点、结构性/生命周期事件与 200 event/60s 兜底），新快照为紧凑自包含格式并可省略 tasks、由 Trace v2 重建；运行时保留当前与上一代快照，≥64 KiB tool-results 透明 gzip 压缩；新增默认 dry-run 的 `scripts/compact_execution_storage.py` 离线工具。
 - **四层笔记与索引策略**：笔记扩展为 Agent / Session / Project / Global 四层；Project 依据会话项目组归属解析，Global 默认拒绝 Agent 访问并需项目组显式授予读写权限。新增全局默认 → 项目组 → Agent 的索引覆盖策略、按 Agent 固定笔记正文，以及所有 Agent pin 目标展示。
 - **MCP 审批与合并事件流**：新增 `/events/combined` SSE 复用端点，支持多通道逐游标与历史重放闭合；MCP sampling/elicitation 可在浏览器端审批；新增 `swarm_stop_worker` 控制台工具，用于按 Agent 停止 Worker。
 - **本地化与覆盖率报告**：新增 `scripts/check_i18n_coverage.py` 和生成的覆盖率数据；设置 → 语言页面显示词典完整度、界面文案覆盖率与未完成区域；扩充中英文词典，并拆分前端组合根为 app shell、pane manager、session pane、dialogs、settings shell 与 plugin/MCP 控制器。
@@ -21,16 +23,16 @@
 ### Changed
 
 - **项目边界隔离**：会话记忆、附件/产物搜索与取用、handoff 与跨会话访问强制校验同一项目组边界；隐式搜索只返回同项目授权内容，产物路径限制在 Session 拥有根目录。
-- **Trace 存储**：Trace 详情从逐 delta 事件记录改为会话级 SQLite（内容哈希去重、请求项顺序引用、流合并与提交恢复）；不再逐 delta 落盘。
+- **Trace 存储**：Trace v2 使用会话级 SQLite、内容哈希去重块、前缀共享的 `request_nodes`、短标量 metadata、事件 fingerprint 列和流合并；运行时仅接受 schema `user_version=2`，显式拒绝 v1，旧数据需通过离线转换工具处理。
 - **任务与运行流**：统一活动运行 SSE 生命周期；执行图 materialization 保留当前运行的显式连接器选择，修复缓存角色空图与失败后重建状态；任务/报告从持久执行事实投影。
 - **工作台与交互**：Connector、Agent 与 Context 工作台重设计；Agent 选择移入可搜索的 Session 导航；Composer、笔记与模型选择器更新；Escape 关闭覆盖层时保留 Inspector；侧栏折叠按钮改为无边框图标；笔记预览对话框布局收敛。
-- **依赖与文档**：`llmfetcher` 子模块升级，包含模型发现、持久上下文压缩、按作用域任务所有权、Trace 事件消息字符串化和纯图片上下文保留；README 重写为双语版本并移除过期 QQ 群二维码，架构索引、设计记录与 Agent 工作流教程同步更新。
+- **依赖与文档**：`llmfetcher` 子模块升级到 v0.7.1，包含模型发现、持久上下文压缩、按作用域任务所有权、活动 Session 空闲 Agent 唤醒、Anthropic 续写消息与纯空白工具参数片段修正、Trace 事件消息字符串化和纯图片上下文保留；README 重写为双语版本并移除过期 QQ 群二维码，架构索引、设计记录与 Agent 工作流教程同步更新。
 
 ### Fixed
 
 - **任务所有权**：修复任务控制与 `revive_agent`/`wait_for_reports` 未校验调用 Agent 身份的问题，跨 Agent 的任务操作现在会被拒绝；任务报告与任务历史在重启后正确恢复。
 - **Trace 与会话**：修复执行图中 Agent 失败事件未被持久化覆盖的问题；修复流式 Trace 字节范围恢复与详情懒加载；保留显式连接器，避免图重建后连接器配置丢失。
-- **运行流**：统一活动运行流生命周期，避免运行结束后的流状态与重连游标不一致。
+- **多 Agent 与运行流**：修复活动 Session 内空闲 Agent 无法被 live invoke 唤醒的问题；修复运行开始后聊天区未保持最新消息的问题；统一活动运行流生命周期，避免运行结束后的流状态与重连游标不一致。
 - **笔记与界面**：修复笔记预览对话框溢出；补全所有 Agent 的 pin 目标显示；修复 Escape 关闭 overlay 时误关闭 Inspector；修复侧栏与窄屏布局问题。
 - **图像输入**：补强纯图片输入回合的上下文保留、Trace 持久化及 OpenAI payload 行为。
 
@@ -42,11 +44,11 @@
 
 ### Upgrade notes
 
-- **Trace v1**：使用新的会话级 `trace.sqlite3`；不读取、迁移或回退旧 trace schema，旧数据与备份保持原样。
+- **Trace v2**：运行时使用会话级 `trace.sqlite3` 的 v2 schema（`PRAGMA user_version = 2`），不读取或自动迁移 v1；旧 v1 Session 需先用 `scripts/compact_trace_v1_to_v2.py` 显式转换。已有 execution 可用 `scripts/compact_execution_storage.py` 离线收敛，默认 dry-run，写入前需显式传 `--apply`。
 - **Projects 与 Notes**：workspace catalog 升级到 schema v2，旧会话保持未归属；项目组笔记按项目组 ID 解析，旧笔记数据不自动迁移或合并；Global 笔记默认对 Agent 关闭。
 - **Agent 语义**：Agent 身份与任务历史/运行图快照使用 schema_version 2；旧记录缺失的来源字段显示为“未知”，不做自动迁移或推断。
 - **任务所有权**：跨 Agent 的任务/Worker 控制现在会被拒绝；调用方需使用实际派发者、所属 Agent 或 Coordinator 身份。
-- **llmfetcher**：要求升级为 `llmfetcher >=0.7.0,<0.8.0`；从源码运行请同步子模块到当前提交。
+- **llmfetcher**：要求升级为 `llmfetcher >=0.7.1,<0.8.0`；从源码运行请同步子模块到 v0.7.1。
 
 ## [0.6.1] - 2026-11-05
 
