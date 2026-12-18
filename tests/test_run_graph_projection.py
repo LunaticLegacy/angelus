@@ -207,6 +207,65 @@ class RunGraphCheckpointReplayTests(unittest.TestCase):
             self.assertEqual(['kept'],[event['type'] for event in kept])
             self.assertEqual([3],[event['seq'] for event in kept])
 
+    def test_omitted_tasks_are_rebuilt_from_trace_v2_before_tail_replay(self) -> None:
+        events = [
+            {"type": "execution_started", "timestamp": 10, "data": {"message": "run this"}},
+            {"type": "task:dispatched", "timestamp": 11, "agent": "worker", "data": {
+                "task_id": "t1",
+                "task": {"id": "t1", "agent": "worker", "state": "running", "title": "work"},
+            }},
+            {"type": "task:reported", "timestamp": 12, "agent": "worker", "data": {
+                "task_id": "t1", "status": "completed", "report": {"summary": "ok"},
+            }},
+            {"type": "task:finalized", "timestamp": 13, "agent": "worker", "data": {
+                "task_id": "t1", "state": "completed",
+            }},
+            {"type": "checkpoint_committed", "timestamp": 14, "data": {}},
+        ]
+        snapshot = self._reference(events[:3])
+        snapshot["tasks"] = []
+        snapshot["tasks_omitted"] = True
+        snapshot["checkpoint"] = None
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            attempt = self._write_attempt(root, events, checkpoint=snapshot)
+            manifest = json.loads((attempt / "execution-manifest.json").read_text(encoding="utf-8"))
+            manifest["checkpoint"]["recovery"] = {"schema_version": 1, "strategy": "new_attempt"}
+            (attempt / "execution-manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+            projector = RunGraphProjector()
+            result = projector.project("session-1", root)
+            recovery = projector.recovery_checkpoint(root)
+            recovery_reference = self._reference(events[:3])
+
+        reference = self._reference(events)
+        self.assertEqual(result["tasks"], reference["tasks"])
+        self.assertEqual(result["event_cursor"], len(events))
+        self.assertEqual(recovery["run_graph"]["tasks"], recovery_reference["tasks"])
+        self.assertNotIn("tasks_omitted", recovery["run_graph"])
+
+    def test_omitted_tasks_without_trace_v2_fail_explicitly(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            attempt = root / "executions" / "run-1"
+            (attempt / "run-graph").mkdir(parents=True)
+            snapshot = {
+                "schema_version": 1, "kind": "angelus.run-graph", "session_id": "session-1",
+                "execution_id": "run-1", "attempt": 1, "state": "failed",
+                "nodes": [], "edges": [], "tasks": [], "tasks_omitted": True,
+                "event_cursor": 1, "checkpoint": None,
+            }
+            encoded = json.dumps(snapshot).encode("utf-8")
+            (attempt / "run-graph" / "checkpoint.json").write_bytes(encoded)
+            (attempt / "execution-manifest.json").write_text(json.dumps({
+                "execution_id": "run-1", "attempt": 1, "state": "failed",
+                "checkpoint": {"run_graph": {
+                    "path": "run-graph/checkpoint.json",
+                    "sha256": hashlib.sha256(encoded).hexdigest(),
+                }},
+            }), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "cannot reconstruct omitted run-graph tasks from Trace v2"):
+                RunGraphProjector().project("session-1", root)
+
 
 if __name__ == "__main__":
     unittest.main()

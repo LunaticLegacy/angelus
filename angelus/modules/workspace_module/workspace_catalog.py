@@ -14,8 +14,6 @@ from uuid import uuid4
 from ..settings_module.json_schema import decode_record, encode_record
 from ..settings_module.json_store import JsonSchemaError
 from .project import (
-    DEFAULT_PROJECT_ID,
-    DEFAULT_PROJECT_NAME,
     NavigationPin,
     PIN_TARGET_TYPES,
     Project,
@@ -71,31 +69,22 @@ class WorkspaceCatalog:
             records[workspace.session_id] = workspace
             self._save(records, projects, pins, document.legacy_workspace_imported)
 
-    def add_session(self, workspace: Workspace, *, default_project: bool = False, now: float | None = None) -> Workspace:
-        """Atomically add one Session and its single project ownership.
+    def add_session(self, workspace: Workspace) -> Workspace:
+        """Atomically add one Session with its optional project ownership.
 
-        When ``workspace.project_id`` is absent and ``default_project`` is true,
-        the durable default project is created in the same catalog commit.
+        ``project_id=None`` leaves the Session in the virtual unassigned group;
+        a non-null target must name an existing, non-archived Project.
         """
         with self._lock:
             document = self._read_document()
             records, projects, pins = self._index(document)
             if workspace.session_id in records:
                 raise ValueError(f"Workspace already exists: {workspace.session_id}")
-            current = workspace
-            if current.project_id is None and default_project:
-                stamp = time.time() if now is None else float(now)
-                project = projects.get(DEFAULT_PROJECT_ID)
-                if project is None:
-                    project = Project(DEFAULT_PROJECT_ID, DEFAULT_PROJECT_NAME, stamp, stamp)
-                    projects[project.project_id] = project
-                if project.archived_at is not None:
-                    raise ProjectError("default project is archived")
-                current = replace(current, project_id=project.project_id)
-            self._require_active_project(projects, current.project_id)
-            records[current.session_id] = current
+            if workspace.project_id is not None:
+                self._require_active_project(projects, workspace.project_id)
+            records[workspace.session_id] = workspace
             self._save(records, projects, pins, document.legacy_workspace_imported)
-            return current
+            return workspace
 
     def replace(self, workspace: Workspace) -> None:
         """Replace one existing workspace binding without changing its identity.
@@ -235,9 +224,7 @@ class WorkspaceCatalog:
             return updated
 
     def archive_project(self, project_id: str, *, now: float | None = None) -> Project:
-        """Archive one project; the default project can never be archived."""
-        if project_id == DEFAULT_PROJECT_ID:
-            raise ProjectError("default project cannot be archived")
+        """Archive one project so it accepts no new Sessions."""
         with self._lock:
             document = self._read_document()
             records, projects, pins = self._index(document)
@@ -265,9 +252,7 @@ class WorkspaceCatalog:
             return updated
 
     def delete_project(self, project_id: str) -> Project:
-        """Delete an empty non-default project and its navigation pin atomically."""
-        if project_id == DEFAULT_PROJECT_ID:
-            raise ProjectError("default project cannot be deleted")
+        """Delete an empty project and its navigation pin atomically."""
         with self._lock:
             document = self._read_document()
             records, projects, pins = self._index(document)

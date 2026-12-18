@@ -4,7 +4,7 @@
  * and navigation between inspector surfaces. It deliberately knows nothing
  * about API payloads or backend URLs.
  */
-import { hydrateIcons, setIcon } from "./icons.js?v=icon-8";
+import { hydrateIcons, setIcon } from "./icons.js?v=icon-9";
 import { t } from "../i18n.js";
 
 export function element(id) { return document.getElementById(id); }

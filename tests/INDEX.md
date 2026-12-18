@@ -26,6 +26,7 @@ real API credentials or mutate the repository's `.angelus-state` directory.
 | `test_image_tool_provider.py` | `view_image` authorization/roles, native `ImageToolResult` reference, confined project import and byte isolation. |
 | `test_native_vision_payload.py` | End-to-end native vision payload: real Session attachment store resolver drives real OpenAI/Anthropic handlers into a fake SDK transport, proving wire bytes exist only at dispatch and request snapshots/text-only turns stay byte-free. |
 | `test_plugin_manager.py` | Strict plugin manifest discovery, settings/theme lifecycle, namespaced POFP/GZCTF tool publication, and declarative transient-panel action dispatch. |
+| `test_session_archive.py` | Native `.angelus-session` export manifest/checksums/redaction/SQLite snapshots, external-workspace omission, preview read-only, free/conflicting ID import with reference and run-graph hash rewriting, rollback, ZIP safety/limits and HTTP status contract. |
 
 Run from repository root:
 
@@ -98,14 +99,14 @@ test_all_agent_history.py verifies 20-per-Agent overview, dynamic persisted work
 message identity and the independent 200-entry single-Agent history cursor.
 
 
-Trace v1: test_trace_store.py covers dedup, stable IDs, request order, transactional errors,
-stream byte/CAS/seal invariants, restart prefixes, real-Agent fake-model tools and failed commits.
+Trace v2: test_trace_store.py covers dedup, stable IDs, request-prefix nodes and counts, scalar metadata,
+transactional errors, stream byte/CAS/seal invariants, restart prefixes, real-Agent fake-model tools and failed commits.
 trace_fixtures.py builds fresh SQLite facts; obsolete file-rotation/per-delta NDJSON assertions
 were replaced by normalized call/detail, sequence pagination and isolated batch tests.
 
 test_session_materialization.py：新会话无默认连接器的显式启动、静态 worker 连接器一致性、缓存空图修复、构建失败重试，以及通过 HTTP 对 coordinator/全部执行的真实 Agent/Swarm＋假模型冒烟；要求存在调用正文和 trace 证据。
 
-test_projects_persistence.py覆盖项目创建/重命名/归档/删除约束、默认项目与唯一会话归属、运行中会话拒绝移动并清理项目笔记固定、导航置顶幂等/排序/删除清理、v1目录兼容读取，以及项目/会话/置顶 HTTP路由与404/409/422映射。
+test_projects_persistence.py覆盖项目创建/重命名/归档/删除约束、新会话默认未分组与唯一会话归属、运行中会话拒绝移动并清理项目笔记固定、导航置顶幂等/排序/删除清理、v1目录兼容读取，以及项目/会话/置顶 HTTP路由与404/409/422映射。
 
 test_project_isolation.py：旧跨会话 grants不能越项目读取记忆/附件/handoff；隐式搜索只扫同项目；同项目仍需 grant；未归属会话只匹配自身；附件 relative_path穿越、绝对路径、符号链接与非法 SHA-256 digest被拒绝，合法附件仍可复制。
 
@@ -560,20 +561,20 @@ test_project_notes.py：Project笔记 scope在同项目会话间共享、跨项�
 | [test_project_notes.py](test_project_notes.py#L280) | `ProjectNoteIndexPolicyTests.test_project_notes_reach_the_agent_index_and_toggle_independently` | `None` | `None` | A Project note is indexed for same-project Agents unless switched off. |
 | [test_project_notes.py](test_project_notes.py#L293) | `ProjectNoteIndexPolicyTests.test_policy_write_layers_require_their_owner` | `None` | `None` | Unassigned Project and missing Agent layers are rejected. |
 | [test_project_notes.py](test_project_notes.py#L309) | `ProjectNoteIndexPolicyTests.test_project_note_index_http_routes_and_session_projection` | `None` | `None` | Project policy routes validate input and reflect in Session projections. |
-| [test_projects_persistence.py](test_projects_persistence.py#L27) | `_core` | `root: Path` | `AngelusCore` | Build one fresh host over a shared state root. |
-| [test_projects_persistence.py](test_projects_persistence.py#L32) | `_catalog` | `root: Path` | `dict[str, object]` | Read the committed catalog JSON document. |
-| [test_projects_persistence.py](test_projects_persistence.py#L37) | `_note_pin_scopes` | `state_path: Path` | `list[str]` | Return stored NoteStore pin scopes for one session database. |
-| [test_projects_persistence.py](test_projects_persistence.py#L46) | `ProjectCatalogTests.test_new_session_creates_default_project_in_the_same_commit` | `None` | `None` | A session without project_id lands in the durable default project. |
-| [test_projects_persistence.py](test_projects_persistence.py#L61) | `ProjectCatalogTests.test_explicit_project_must_exist_and_be_active` | `None` | `None` | Unknown or archived project IDs never receive a new Session. |
-| [test_projects_persistence.py](test_projects_persistence.py#L81) | `ProjectCatalogTests.test_project_lifecycle_persists_across_restart` | `None` | `None` | Create, rename, archive and unarchive are durable catalog commits. |
-| [test_projects_persistence.py](test_projects_persistence.py#L106) | `ProjectCatalogTests.test_default_and_non_empty_projects_cannot_be_deleted` | `None` | `None` | Deletion is limited to empty, explicitly confirmed, non-default projects. |
+| [test_projects_persistence.py](test_projects_persistence.py#L25) | `_core` | `root: Path` | `AngelusCore` | Build one fresh host over a shared state root. |
+| [test_projects_persistence.py](test_projects_persistence.py#L30) | `_catalog` | `root: Path` | `dict[str, object]` | Read the committed catalog JSON document. |
+| [test_projects_persistence.py](test_projects_persistence.py#L35) | `_note_pin_scopes` | `state_path: Path` | `list[str]` | Return stored NoteStore pin scopes for one session database. |
+| [test_projects_persistence.py](test_projects_persistence.py#L44) | `ProjectCatalogTests.test_new_session_defaults_to_unassigned_in_the_same_commit` | `None` | `None` | A session without project_id commits as unassigned without creating a project. |
+| [test_projects_persistence.py](test_projects_persistence.py#L59) | `ProjectCatalogTests.test_explicit_project_must_exist_and_be_active` | `None` | `None` | Unknown or archived project IDs never receive a new Session. |
+| [test_projects_persistence.py](test_projects_persistence.py#L79) | `ProjectCatalogTests.test_project_lifecycle_persists_across_restart` | `None` | `None` | Create, rename, archive and unarchive are durable catalog commits. |
+| [test_projects_persistence.py](test_projects_persistence.py#L104) | `ProjectCatalogTests.test_empty_projects_can_be_deleted_but_non_empty_projects_cannot` | `None` | `None` | Deletion is limited to empty, explicitly confirmed projects. |
 | [test_projects_persistence.py](test_projects_persistence.py#L134) | `ProjectCatalogTests.test_move_rejects_running_session_and_clears_project_note_pins` | `None` | `None` | Ownership moves only idle sessions and drop stale project note pins. |
 | [test_projects_persistence.py](test_projects_persistence.py#L168) | `ProjectCatalogTests.test_move_session_supports_unassign_reassign_and_is_idempotent` | `None` | `None` | An idle Session can leave and rejoin projects without losing pins. |
-| [test_projects_persistence.py](test_projects_persistence.py#L213) | `ProjectCatalogTests.test_move_session_validates_targets` | `None` | `None` | Unknown or archived targets are rejected and unassigned sessions can rejoin. |
-| [test_projects_persistence.py](test_projects_persistence.py#L229) | `ProjectCatalogTests.test_navigation_pins_are_ordered_idempotent_and_cleaned_with_targets` | `None` | `None` | Pins reference existing targets only and dense positions are preserved. |
-| [test_projects_persistence.py](test_projects_persistence.py#L266) | `ProjectCatalogTests.test_v1_catalog_reads_legacy_sessions_as_unassigned` | `None` | `None` | Old records stay unassigned and upgrade to schema2 on the next write. |
-| [test_projects_persistence.py](test_projects_persistence.py#L303) | `ProjectApiTests.test_project_session_and_pin_routes` | `None` | `None` | Routes validate targets and return the documented projections. |
-| [test_projects_persistence.py](test_projects_persistence.py#L380) | `ProjectApiTests.test_running_session_move_returns_conflict` | `None` | `None` | A live execution blocks the cross-project move with HTTP409. |
+| [test_projects_persistence.py](test_projects_persistence.py#L215) | `ProjectCatalogTests.test_move_session_validates_targets` | `None` | `None` | Unknown or archived targets are rejected and unassigned sessions can rejoin. |
+| [test_projects_persistence.py](test_projects_persistence.py#L233) | `ProjectCatalogTests.test_navigation_pins_are_ordered_idempotent_and_cleaned_with_targets` | `None` | `None` | Pins reference existing targets only and dense positions are preserved. |
+| [test_projects_persistence.py](test_projects_persistence.py#L270) | `ProjectCatalogTests.test_v1_catalog_reads_legacy_sessions_as_unassigned` | `None` | `None` | Old records stay unassigned and upgrade to schema2 on the next write. |
+| [test_projects_persistence.py](test_projects_persistence.py#L307) | `ProjectApiTests.test_project_session_and_pin_routes` | `None` | `None` | Routes validate targets and return the documented projections. |
+| [test_projects_persistence.py](test_projects_persistence.py#L386) | `ProjectApiTests.test_running_session_move_returns_conflict` | `None` | `None` | A live execution blocks the cross-project move with HTTP409. |
 | [test_run_graph_projection.py](test_run_graph_projection.py#L21) | `RunGraphProjectionTests.test_projects_checkpoint_and_journal_into_normalized_states` | `None` | `None` | Implement `RunGraphProjectionTests.test_projects_checkpoint_and_journal_into_normalized_states`. |
 | [test_run_graph_projection.py](test_run_graph_projection.py#L56) | `RunGraphProjectionTests.test_live_snapshot_overlays_latest_attempt_without_changing_history_source` | `None` | `None` | Implement `RunGraphProjectionTests.test_live_snapshot_overlays_latest_attempt_without_changing_history_source`. |
 | [test_run_graph_projection.py](test_run_graph_projection.py#L79) | `RunGraphProjectionTests.test_recovery_requires_verified_run_graph_checkpoint` | `None` | `None` | Implement `RunGraphProjectionTests.test_recovery_requires_verified_run_graph_checkpoint`. |
@@ -893,8 +894,8 @@ test_project_notes.py：Project笔记 scope在同项目会话间共享、跨项�
 | [test_project_notes.py](test_project_notes.py#L60) | `ProjectNoteScopeTests` | `None` | `unittest.TestCase` | Project notes are shared inside one project only and never cross it. |
 | [test_project_notes.py](test_project_notes.py#L145) | `GlobalNoteAuthorizationTests` | `None` | `unittest.TestCase` | Global notes stay closed until the owning Project grants read or write. |
 | [test_project_notes.py](test_project_notes.py#L235) | `ProjectNoteIndexPolicyTests` | `None` | `unittest.TestCase` | Four-layer index policy resolution and its HTTP projection. |
-| [test_projects_persistence.py](test_projects_persistence.py#L43) | `ProjectCatalogTests` | `None` | `unittest.TestCase` | Backend project metadata, single ownership and navigation pins. |
-| [test_projects_persistence.py](test_projects_persistence.py#L300) | `ProjectApiTests` | `None` | `unittest.TestCase` | HTTP projection of projects, ownership and navigation pins. |
+| [test_projects_persistence.py](test_projects_persistence.py#L41) | `ProjectCatalogTests` | `None` | `unittest.TestCase` | Backend project metadata, single ownership and navigation pins. |
+| [test_projects_persistence.py](test_projects_persistence.py#L304) | `ProjectApiTests` | `None` | `unittest.TestCase` | HTTP projection of projects, ownership and navigation pins. |
 | [test_run_graph_projection.py](test_run_graph_projection.py#L20) | `RunGraphProjectionTests` | `None` | `unittest.TestCase` | Provide `RunGraphProjectionTests` behavior. |
 | [test_run_graph_projection.py](test_run_graph_projection.py#L128) | `RunGraphCheckpointReplayTests` | `None` | `unittest.TestCase` | Bounded replay must resume from the checkpoint cursor exactly. |
 | [test_run_stop_routes.py](test_run_stop_routes.py#L17) | `_BlockingSwarm` | `None` | `object` | Swarm facade holding one attempt open while recording legacy shutdown calls. |

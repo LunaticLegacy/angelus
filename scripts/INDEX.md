@@ -33,6 +33,9 @@ checks verify temporary sidebar expansion and restoration from the rail.
 | `migrate_context_checkpoints.py` | 一次性把旧版完整 JSON context checkpoint 转为 schema 3 SQLite 行存储；之后恢复与分页只读取所需的 200 条记录。 |
 | `migrate_legacy_session.py` | 将旧 `workspace/<session>` 的 coordinator context 与任务计划迁入新的 Session state；源文件保留不动。 |
 | `check_versions.py` | 校验 Angelus Python、npm、Cargo 与 Tauri manifest 是否与运行时全局版本一致；llmfetcher 版本独立。 |
+| `compact_trace_v1_to_v2.py` | 显式离线工具：只读 v1 `trace.sqlite3`，在临时文件重建 Trace v2 请求前缀链、迁移事件 fingerprint 并校验全部请求哈希；默认输出新文件，`--in-place` 才原子替换。 |
+| `compact_execution_storage.py` | 显式离线工具：默认 dry-run 预览；校验 active/损坏/缺 Trace v2 安全条件后，将 run-graph 快照压缩为紧凑自包含格式（可按 Trace v2 重建则省略 tasks）、验证投影/恢复等价并裁剪旧世代；`--compress-tool-results` 迁移大 tool result 为 `.txt.gz`。 |
+| `check_session_archive_browser.py` | 使用临时 Session 与真实 Chromium/ChromeDriver 验证归档导出菜单下载、无效归档反馈、预览摘要、冲突导入、侧栏刷新及取消丢弃暂存。 |
 | `spike_product_adapters/` | Claude Code / Codex 外部产品适配器的只读 Spike、运行脚本与验证说明。 |
 
 `npm run build:backend` 不依赖 Bash、Git Bash 或 WSL。若需指定解释器，可设置 `ANGELUS_PYTHON` 为 Python 3 可执行文件路径。
@@ -47,6 +50,39 @@ retain the Inspector; Escape collapses it when no upper surface is open.
 |---|---|
 | [check-model-picker.mjs](check-model-picker.mjs) | Node-based deferred-response checks: locale key parity, stale results, all candidates retained after selection, explicit filtering, manual IDs, empty/error states. |
 | [check_connector_workspace_browser.py](check_connector_workspace_browser.py) | Real Chromium/ChromeDriver acceptance using a temporary backend, Session, dummy keys and mocked model discovery. Covers visible suggestions, save vs binding, unsaved save/discard/cancel, desktop/narrow layout. Requires `chromium` and `chromedriver`; writes a screenshot under `/tmp`. No real model service is called. |
+
+Session archive browser acceptance:
+
+```bash
+python scripts/check_session_archive_browser.py
+```
+
+This temporary-data check verifies the per-Session export menu and download filename, sidebar import dialog and icons, invalid-archive feedback, preview metadata and ID-conflict warning, commit into an idle unassigned Session, list refresh, and staged-upload cleanup on cancel. No real Session or model call is used.
+
+## Execution storage offline cleanup
+
+`compact_execution_storage.py` accepts either a Session directory or a state
+directory containing `sessions/`, and never runs automatically. Dry-run is the
+default; `--apply` is required to write. Active executions, invalid manifests,
+and missing Trace v2 evidence are refused without modifying files.
+
+```bash
+python scripts/compact_execution_storage.py STATE_OR_SESSION --session-id SESSION_ID --keep 1
+python scripts/compact_execution_storage.py STATE_OR_SESSION --session-id SESSION_ID --apply --compress-tool-results
+```
+
+## Trace v1 offline conversion
+
+`compact_trace_v1_to_v2.py` is an explicit offline tool for preserving one old
+Trace v1 session while moving it to a v2 runtime. It never runs during startup
+and does not change the runtime rule that v1 databases are rejected by default.
+It validates every content block and request hash and rebuilds prefix-sharing
+`request_nodes`; event `_fingerprint` values move into the v2 `fingerprint`
+column while event bodies remain unchanged.
+
+```bash
+python scripts/compact_trace_v1_to_v2.py SOURCE/trace.sqlite3 --output CONVERTED.sqlite3
+```
 
 Run from repository root:
 

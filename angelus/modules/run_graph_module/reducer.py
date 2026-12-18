@@ -9,6 +9,14 @@ from llmfetcher.swarm_module.snapshots import SwarmViewSnapshot
 from .models import RunGraph, RunNodeState, RunState
 
 
+TASK_FACT_EVENT_TYPES = (
+    "task:dispatched",
+    "task:redispatched",
+    "task:reported",
+    "task:finalized",
+    "task:report_missing",
+)
+
 _NODE_STATES = {
     "idle": RunNodeState.PENDING, "pending": RunNodeState.PENDING,
     "queued": RunNodeState.QUEUED, "submitted": RunNodeState.RUNNING,
@@ -21,6 +29,23 @@ _NODE_STATES = {
 
 def _text(value: object) -> str | None:
     return value if isinstance(value, str) and value else None
+
+
+def apply_task_event(tasks: dict[str, dict], event: Mapping[str, Any]) -> None:
+    """Fold one journal fact into the task-record map without touching nodes."""
+    event_type = str(event.get("type", ""))
+    data = event.get("data")
+    data = data if isinstance(data, Mapping) else {}
+    task_record = data.get("task")
+    if isinstance(task_record, Mapping) and isinstance(task_record.get("id"), str):
+        tasks[task_record["id"]] = dict(task_record)
+    reported_id = _text(data.get("task_id"))
+    if reported_id in tasks:
+        record = tasks[reported_id]
+        if event_type == "task:reported":
+            record.update(state=str(data.get("status", "unknown")), report=dict(data))
+        elif event_type in {"task:report_missing", "task:finalized"}:
+            record["state"] = str(data.get("state", "failed"))
 
 
 def apply_live_snapshot(graph: RunGraph, snapshot: SwarmViewSnapshot) -> None:
@@ -158,15 +183,7 @@ def apply_journal_event(graph: RunGraph, event: Mapping[str, Any], *, cursor: in
         graph.edges = {key: edge for key, edge in graph.edges.items() if edge.source != agent and edge.target != agent}
         return
     task_record = data.get("task")
-    if isinstance(task_record, Mapping) and isinstance(task_record.get("id"), str):
-        graph.tasks[task_record["id"]] = dict(task_record)
-    reported_id = _text(data.get("task_id"))
-    if reported_id in graph.tasks:
-        record = graph.tasks[reported_id]
-        if event_type == "task:reported":
-            record.update(state=str(data.get("status", "unknown")), report=dict(data))
-        elif event_type in {"task:report_missing", "task:finalized"}:
-            record["state"] = str(data.get("state", "failed"))
+    apply_task_event(graph.tasks, event)
     if agent in graph.removed_nodes:
         if event_type not in {"task:dispatched", "dynamic:add_agent"}:
             return

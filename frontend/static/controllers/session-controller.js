@@ -1,5 +1,5 @@
 import { t } from "../i18n.js";
-import { renderSessionList } from "../components/session-list.js?v=projects-8";
+import { renderSessionList } from "../components/session-list.js?v=session-archive-1";
 
 /** Render the Session/project tree from canonical workspace state. */
 export function createSessionController({
@@ -11,7 +11,7 @@ export function createSessionController({
     onSelect, onOpen, onDelete,
     onSelectProject, onToggleProject, onPin, onReorderPins,
     onOpenProjectNotes, onDeleteProject, onMoveSession, onRenameSession,
- onSplitSession, statusFor,
+ onSplitSession, onExportSession, statusFor,
 }) {
     function render() {
         const sessions = workspace.getSessions();
@@ -29,7 +29,7 @@ export function createSessionController({
             statusFor,
             onSelect, onOpen, onDelete,
             onSelectProject, onToggleProject, onPin, onReorderPins,
-            onOpenProjectNotes, onDeleteProject, onMoveSession, onRenameSession, onSplitSession,
+            onOpenProjectNotes, onDeleteProject, onMoveSession, onRenameSession, onSplitSession, onExportSession,
         });
         onListRendered();
         renderMemorySessionPicker();

@@ -1,4 +1,4 @@
-"""Trace v1 contract tests: temporary databases, no network or real Session data."""
+"""Trace v2 contract tests: temporary databases, no network or real Session data."""
 import concurrent.futures
 import hashlib
 import json
@@ -43,9 +43,55 @@ class TraceStoreTests(unittest.TestCase):
         next_ids={**self.ids,'trace_call_id':'c2','trace_attempt_id':'a2','round':2}
         self.dispatch(next_ids)
         self.assertEqual(self.request,self.store.request('a')['request'])
-        self.assertEqual(6,self.scalar('SELECT COUNT(*) FROM request_items'))
+        self.assertEqual(3,self.scalar('SELECT COUNT(*) FROM request_nodes'))
         self.assertEqual(4,self.scalar('SELECT COUNT(*) FROM content_blocks'))
         self.assertEqual(1,self.scalar('SELECT COUNT(*) FROM invocations'))
+        with self.store.connection() as db:
+            rows=db.execute("SELECT attempt_id,messages_count,tools_count,messages_head_id,tools_head_id FROM call_attempts WHERE attempt_id IN ('a','a2') ORDER BY attempt_id").fetchall()
+            self.assertEqual([(2,1),(2,1)],[(row['messages_count'],row['tools_count']) for row in rows])
+            self.assertEqual(rows[0]['messages_head_id'],rows[1]['messages_head_id'])
+            self.assertEqual(rows[0]['tools_head_id'],rows[1]['tools_head_id'])
+    def test_request_chain_shares_prefix_and_appends_suffix(self):
+        self.dispatch()
+        longer={**self.request,'messages':self.request['messages']+[{'role':'assistant','content':'ok'}]}
+        self.dispatch({**self.ids,'trace_call_id':'c2','trace_attempt_id':'a2','round':2},longer)
+        self.assertEqual(self.request,self.store.request('a')['request'])
+        self.assertEqual(longer,self.store.request('a2')['request'])
+        self.assertEqual(4,self.scalar('SELECT COUNT(*) FROM request_nodes'))
+        with self.store.connection() as db:
+            first=db.execute("SELECT messages_head_id,tools_head_id FROM call_attempts WHERE attempt_id='a'").fetchone()
+            second=db.execute("SELECT messages_head_id,tools_head_id FROM call_attempts WHERE attempt_id='a2'").fetchone()
+            self.assertNotEqual(first['messages_head_id'],second['messages_head_id'])
+            self.assertEqual(first['tools_head_id'],second['tools_head_id'])
+    def test_empty_request_sections_and_unavailable_counts(self):
+        self.dispatch(request={'model':'m','messages':[],'tools':[]})
+        self.assertEqual({'model':'m','messages':[],'tools':[]},self.store.request('a')['request'])
+        self.assertEqual(0,self.scalar('SELECT COUNT(*) FROM request_nodes'))
+        self.assertEqual({},self.store.call_rows('e')[0]['attempts'][0]['counts'])
+    def test_request_chain_corruption_is_explicit(self):
+        self.dispatch()
+        with self.store.connection(write=True) as db:
+            head=db.execute("SELECT messages_head_id FROM call_attempts WHERE attempt_id='a'").fetchone()[0]
+            db.execute('UPDATE request_nodes SET depth=99 WHERE node_id=?',(head,))
+        with self.assertRaisesRegex(ValueError,'chain integrity'):
+            self.store.request('a')
+    def test_request_count_mismatch_is_explicit(self):
+        self.dispatch()
+        with self.store.connection(write=True) as db:
+            db.execute("UPDATE call_attempts SET messages_count=1 WHERE attempt_id='a'")
+        with self.assertRaisesRegex(ValueError,'chain integrity'):
+            self.store.request('a')
+    def test_v1_database_is_rejected(self):
+        db=sqlite3.connect(self.root/'trace.sqlite3')
+        db.execute('PRAGMA user_version=1');db.commit();db.close()
+        with self.assertRaisesRegex(ValueError,'version'):
+            TraceStore(self.root,'session')
+        with TemporaryDirectory() as directory:
+            root=Path(directory);db=sqlite3.connect(root/'trace.sqlite3')
+            db.execute('CREATE TABLE marker(x)');db.execute('PRAGMA user_version=1');db.commit();db.close()
+            with self.assertRaisesRegex(ValueError,'version'):
+                TraceStore(root,'session',create=True)
+            self.assertFalse((root/'trace.json').exists())
     def test_same_agent_repeated_invocation_round_one_stays_distinct(self):
         self.dispatch();self.dispatch({'invocation_id':'i2','trace_call_id':'c2','trace_attempt_id':'a2','round':1})
         self.assertEqual(2,len(self.store.call_rows('e',agent='agent')))
@@ -72,7 +118,7 @@ class TraceStoreTests(unittest.TestCase):
         sid=record['data']['stream_id']
         with self.assertRaises(ValueError):self.store.append_chunk(sid,b'x',expected_revision=0)
         with self.assertRaises(sqlite3.IntegrityError):
-            with self.store.connection(write=True) as db:db.execute("INSERT INTO request_items(attempt_id,section,ordinal,content_id,completeness) VALUES('missing','messages',0,'missing','complete')")
+            with self.store.connection(write=True) as db:db.execute("INSERT INTO request_nodes(node_id,section,parent_id,content_id,depth) VALUES(?,'messages',NULL,'missing',1)",('a'*64,))
         buffer.close()
     def test_event_seq_concurrent_and_idempotent(self):
         def write(index):self.store.append('e','fact',{'count':index},event_id=str(index))
@@ -97,6 +143,24 @@ class TraceStoreTests(unittest.TestCase):
             db.execute('UPDATE content_blocks SET payload=?,stored_bytes=1 WHERE content_id=?',(b'x',one))
         with self.assertRaises((ValueError, __import__("zlib").error)):
             with self.store.connection() as db:self.store.get(db,one)
+    def test_short_scalars_stay_in_metadata_and_long_values_use_bodies(self):
+        self.store.append('e','sample',{'stream_call_id':'s','started_at':12.5,'temperature':0.4,'max_tokens':128,'thinking_mode':'auto','summary':'short'})
+        self.assertEqual(0,self.scalar('SELECT COUNT(*) FROM event_contents'))
+        event=self.store.events('e',hydrate=True)[0]
+        self.assertEqual('s',event['data']['stream_call_id'])
+        self.assertEqual(0.4,event['data']['temperature'])
+        self.assertEqual('short',event['data']['summary'])
+        self.store.append('e','long',{'report':'x'*1000})
+        self.assertEqual(1,self.scalar('SELECT COUNT(*) FROM event_contents'))
+        self.assertEqual('x'*1000,self.store.events('e',hydrate=True)[-1]['data']['report'])
+    def test_metadata_overflow_uses_single_metadata_body(self):
+        payload={f'k{index:03d}':'x'*200 for index in range(100)}
+        self.store.append('e','wide',payload)
+        self.assertEqual('{}',self.scalar("SELECT metadata_json FROM events WHERE type='wide'"))
+        self.assertEqual(1,self.scalar('SELECT COUNT(*) FROM event_contents'))
+        full=self.store.events('e',hydrate=True)[0]
+        self.assertEqual(100,len([key for key in full['data'] if key.startswith('k')]))
+        self.assertEqual(payload['k099'],full['data']['k099'])
     def test_event_large_body_separate_and_late_terminal_write_rejected(self):
         self.store.append('e','task:reported',{'report':'x'*20000,'status':'completed'},message='x'*1000)
         slim=self.store.events('e')[0];full=self.store.events('e',hydrate=True)[0]

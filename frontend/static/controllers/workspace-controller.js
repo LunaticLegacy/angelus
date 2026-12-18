@@ -1,4 +1,4 @@
-import { listSessions, moveSessionProject, renameSession as renameSessionRequest } from "../runtime/session-api.js?v=project-membership-2";
+import { listSessions, moveSessionProject, renameSession as renameSessionRequest } from "../runtime/session-api.js?v=session-archive-2";
 import {
     createProject as createProjectRequest,
     deleteProject as deleteProjectRequest,
@@ -12,7 +12,7 @@ import {
     defaultNewSessionProjectId,
     groupKeyForSession,
     reconcileActiveGroup,
-} from "../state/workspace-model.js?v=projects-2";
+} from "../state/workspace-model.js?v=projects-3";
 
 /**
  * Own the canonical workspace snapshot and every navigation intent.

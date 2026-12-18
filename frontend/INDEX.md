@@ -79,6 +79,15 @@ selected-content reader; updates invite manual refresh. Raw requests and persist
 metadata remain available as auxiliary disclosures. The preview excludes the
 composer draft and is not represented as an already dispatched request.
 
+## Session archive entry and preview
+
+The sidebar exposes an import action beside new Session, while each Session
+action menu exposes export. The import dialog uploads `.angelus-session`
+archives to the preview endpoint before commit, renders the returned metadata,
+conflict and redaction warnings, and discards any staged upload on replacement,
+cancel, Escape or failed commit. See the
+[design and acceptance record](../docs/plans/2026-12-18-session-archive.md).
+
 ## Call inspection
 
 The Calls tab now selects a current/latest or persisted execution and presents

@@ -6,8 +6,8 @@
  * pane is cloned from <template id="session-pane-template"> with scoped
  * data-pane-field attributes and no duplicate IDs.
  */
-import { createSessionPane } from "./session-pane-controller.js?v=pane-6";
-import { hydrateIcons } from "../ui/icons.js?v=icon-8";
+import { createSessionPane } from "./session-pane-controller.js?v=pane-7";
+import { hydrateIcons } from "../ui/icons.js?v=icon-9";
 import { t } from "../i18n.js";
 
 const SPLIT_KEY = "angelus.dualPane";

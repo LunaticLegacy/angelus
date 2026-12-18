@@ -27,6 +27,22 @@
     </dialog>
 
 
+ <dialog id="import-session-dialog" class="session-dialog import-session-dialog" aria-labelledby="import-session-title">
+ <form id="import-session-form" class="session-dialog-form">
+ <h2 id="import-session-title" data-i18n="session.importTitle">导入会话</h2>
+ <p class="session-dialog-note" data-i18n="session.importHint">选择 .angelus-session 归档文件，导入前可先查看内容预览。</p>
+ <label for="import-session-file" data-i18n="session.importFile">会话归档文件</label>
+ <input id="import-session-file" type="file" accept=".angelus-session,application/zip,application/octet-stream" />
+ <section id="import-session-preview" class="import-session-preview" hidden>
+ <label for="import-session-name" data-i18n="dialog.sessionName">会话名称</label>
+ <input id="import-session-name" maxlength="200" autocomplete="off" />
+ <dl id="import-session-summary" class="import-session-summary"></dl>
+ <p id="import-session-warnings" class="session-dialog-note import-session-warnings" hidden></p>
+ </section>
+ <p id="import-session-feedback" class="session-dialog-feedback" aria-live="polite"></p>
+ <div class="session-dialog-actions"><button id="cancel-import-session" type="button" data-i18n="dialog.cancel">取消</button><button id="import-session-submit" type="submit" data-i18n="session.importSubmit" disabled>导入会话</button></div>
+ </form>
+ </dialog>
  <dialog id="rename-session-dialog" class="session-dialog" aria-labelledby="rename-session-title">
  <form id="rename-session-form" class="session-dialog-form">
  <h2 id="rename-session-title" data-i18n="session.renameTitle">重命名会话</h2>
@@ -141,6 +157,7 @@
         <section class="side-block workspace-section">
  <span class="side-block-icon" data-icon="sidebar" aria-hidden="true"></span>
  <button id="new-workspace" class="new-session-button" type="button" title="新建会话" aria-label="新建会话"><span aria-hidden="true">＋</span><span data-i18n="session.new">新建会话</span></button>
+ <button id="import-session" class="new-session-button import-session-button" type="button" title="导入会话" aria-label="导入会话" data-i18n-title="session.importAction" data-i18n-aria-label="session.importAction"><span aria-hidden="true" data-icon="upload"></span><span data-i18n="session.importAction">导入会话</span></button>
 
 <section id="new-session-editor" class="sidebar-editor" hidden role="region" aria-labelledby="new-session-title">
  <form id="new-session-form" class="sidebar-editor-form">
@@ -257,7 +274,7 @@
     <dialog id="connector-unsaved-dialog" class="connector-unsaved-dialog"><h3 data-i18n="connectors.unsavedTitle">有未保存的修改</h3><p data-i18n="connectors.unsavedBody">保存后继续，或放弃本次修改。</p><div><button id="connector-keep-editing" type="button" data-i18n="connectors.keepEditing">继续编辑</button><button id="connector-discard" type="button" data-i18n="connectors.discard">放弃修改</button><button id="connector-save-continue" type="button" data-i18n="connectors.saveContinue">保存并继续</button></div></dialog>
     <dialog id="agent-workspace-dialog" class="agent-workspace-dialog" aria-label="Agent 执行图"></dialog>
     <dialog id="agent-workspace-unsaved" class="connector-unsaved-dialog"></dialog>
-    <script type="module" src="/static/app-loader.js?v=loader-38"></script>
+    <script type="module" src="/static/app-loader.js?v=loader-40"></script>
   </body>
 </html>
 

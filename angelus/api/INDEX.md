@@ -8,6 +8,7 @@ They do not own Session, Agent, execution, persistence or credentials.
 |---|---|---|
 | `__init__.py` | `/`, `/favicon.ico`, `/static/*` | Install mounted routers and SPA shell; call core shutdown hook. |
 | `sessions.py` | `/api/sessions` | Create/list/delete Session identities and page legacy transcript projection. |
+| `session_archive.py` | `/api/sessions/{id}/export`, `/api/sessions/import/...` | Native `.angelus-session` download, staged upload preview, commit and discard. |
 | `projects.py` | `/api/projects…`, `/api/navigation/pins` | Project lifecycle, Session ownership move, Global-note authorization, Project note-index policy and persistent navigation pins. |
 | `notes.py` | `/api/sessions/{id}/notes…`, `/api/sessions/{id}/note-index` | Session-owned Agent/Session/Project/Global notes, revision checks and the four-layer index policy projection. |
 | `runs.py` | `/api/runs`, `/api/runs/{id}/…` | Start (including optional targeted Agent), inspect, stop/force-stop and event-index cursor-resumable replay/follow of one Session attempt. |
@@ -93,13 +94,19 @@ Trace v1 read routes: /api/sessions/{session_id}/trace/calls/{call_id},
 Stream ranges use UTF-8 after_byte/max_bytes; requests expose capture completeness.
 Session ownership is enforced before reading; these routes never create executions or call models.
 
+## Session archive API
+
+- `GET /api/sessions/{session_id}/export` returns a portable `.angelus-session` ZIP with a `manifest.json` envelope, SQLite backup snapshots, SHA-256 file checksums and redacted credential fields. Active Sessions return 409; unknown Sessions return 404.
+- `POST /api/sessions/import/preview` accepts the raw archive bytes (not multipart), validates structure, checksums, path safety, SQLite and Trace v2, then returns a staged `import_id`, the source/target identity, conflict flag, summary and warnings. It creates no Session.
+- `POST /api/sessions/import/{import_id}` commits one idle, unassigned local Session, optionally overriding its display name; conflict imports choose a new ID and rewrite live references. `DELETE /api/sessions/import/{import_id}` discards an uncommitted staged upload.
+
 <!-- BEGIN GENERATED SYMBOL MAP -->
 
 ## Function Map
 
 | Source | Function / method | Input types | Output type | Semantics |
 |---|---|---|---|---|
-| [__init__.py](__init__.py#L28) | `include_api_routes` | `app: FastAPI, core: AngelusCore` | `None` | Install API routes and the local workbench assets on one host. |
+| [__init__.py](__init__.py#L29) | `include_api_routes` | `app: FastAPI, core: AngelusCore` | `None` | Install API routes and the local workbench assets on one host. |
 | [attachments.py](attachments.py#L31) | `_manifest_lock` | `root: Path` | `threading.RLock` | Return the per-artifact-root lock protecting manifest read-modify-write. |
 | [attachments.py](attachments.py#L47) | `attachment_capabilities` | `None` | `dict[str, object]` | Publish the attachment limits used by both UI validation and storage. |
 | [attachments.py](attachments.py#L67) | `_store` | `request: Request, session_id: str` | `Any` | Implement `_store`. |
@@ -188,13 +195,13 @@ Session ownership is enforced before reading; these routes never create executio
 | [notes.py](notes.py#L15) | `_store` | `request: Request, session_id: str, agent: str \| None, core: AngelusCore \| None` | `NoteStore` | Bind note storage; Project scope follows server-side Session ownership. |
 | [notes.py](notes.py#L40) | `_policy` | `request: Request, session_id: str, agent_name: str \| None, core: AngelusCore \| None` | `NoteIndexPolicy` | Resolve the four-layer index policy for this Session's own project. |
 | [notes.py](notes.py#L51) | `_payload` | `payload: object` | `dict[str, Any]` | Implement `_payload`. |
-| [notes.py](notes.py#L58) | `list_notes` | `session_id: str, request: Request, scope: str, query: str, include_inactive: bool, agent: str \| None` | `dict[str, object]` | List or search notes in one scope, with the Agent's independent pins. |
-| [notes.py](notes.py#L72) | `create_note` | `session_id: str, request: Request, payload: object, agent: str \| None` | `dict[str, object]` | Create one note in the explicitly requested scope. |
-| [notes.py](notes.py#L83) | `update_note` | `session_id: str, scope: str, note_id: str, request: Request, payload: object, agent: str \| None` | `dict[str, object]` | Update selected fields of one note with optimistic revision checking. |
-| [notes.py](notes.py#L95) | `delete_note` | `session_id: str, scope: str, note_id: str, request: Request, revision: int \| None, agent: str \| None` | `dict[str, object]` | Mark one note deleted after an optional revision check. |
-| [notes.py](notes.py#L105) | `note_index` | `session_id: str, request: Request, agent: str \| None` | `dict[str, object]` | Project Global defaults, Project overrides, Agent overrides and effective values. |
-| [notes.py](notes.py#L115) | `update_note_index` | `session_id: str, request: Request, payload: object, agent: str \| None, global_default: bool, project_default: bool` | `dict[str, object]` | Update one index policy layer; index toggles never grant note access. |
-| [notes.py](notes.py#L127) | `pin_note` | `session_id: str, scope: str, note_id: str, request: Request, agent: str, pinned: bool` | `dict[str, object]` | Pin or unpin one active note body for the explicitly selected Agent. |
+| [notes.py](notes.py#L58) | `list_notes` | `session_id: str, request: Request, scope: str, query: str, include_inactive: bool, agent: str \| None` | `dict[str, object]` | List or search notes in one scope, with current and all Agent pin targets. |
+| [notes.py](notes.py#L76) | `create_note` | `session_id: str, request: Request, payload: object, agent: str \| None` | `dict[str, object]` | Create one note in the explicitly requested scope. |
+| [notes.py](notes.py#L87) | `update_note` | `session_id: str, scope: str, note_id: str, request: Request, payload: object, agent: str \| None` | `dict[str, object]` | Update selected fields of one note with optimistic revision checking. |
+| [notes.py](notes.py#L99) | `delete_note` | `session_id: str, scope: str, note_id: str, request: Request, revision: int \| None, agent: str \| None` | `dict[str, object]` | Mark one note deleted after an optional revision check. |
+| [notes.py](notes.py#L109) | `note_index` | `session_id: str, request: Request, agent: str \| None` | `dict[str, object]` | Project Global defaults, Project overrides, Agent overrides and effective values. |
+| [notes.py](notes.py#L119) | `update_note_index` | `session_id: str, request: Request, payload: object, agent: str \| None, global_default: bool, project_default: bool` | `dict[str, object]` | Update one index policy layer; index toggles never grant note access. |
+| [notes.py](notes.py#L131) | `pin_note` | `session_id: str, scope: str, note_id: str, request: Request, agent: str, pinned: bool` | `dict[str, object]` | Pin or unpin one active note body for the explicitly selected Agent. |
 | [plugins.py](plugins.py#L35) | `_core` | `request: Request` | `AngelusCore` | Resolve the host's only plugin manager ownership graph. |
 | [plugins.py](plugins.py#L51) | `active_plugins` | `request: Request` | `dict[str, object]` | Return only currently active browser-loadable plugin packages. |
 | [plugins.py](plugins.py#L64) | `plugin_status` | `request: Request` | `dict[str, object]` | Return discovered, registered, inactive, and active plugin status. |
@@ -228,62 +235,73 @@ Session ownership is enforced before reading; these routes never create executio
 | [providers.py](providers.py#L24) | `list_providers` | `request: Request` | `dict[str, list[str]]` | Return providers available from the installed LLMFetcher handlers. |
 | [runs.py](runs.py#L22) | `_status_wire` | `snapshot: Any` | `dict[str, Any]` | Expose the stable React run projection from the kernel snapshot. |
 | [runs.py](runs.py#L55) | `RunRequest.require_input` | `None` | `'RunRequest'` | Implement `RunRequest.require_input`. |
-| [runs.py](runs.py#L88) | `_core` | `request: Request` | `AngelusCore` | Resolve the app-owned core without constructing a fallback instance. |
-| [runs.py](runs.py#L94) | `start_run` | `payload: RunRequest, request: Request` | `dict[str, Any]` | Start one attempt against the Session's configured coordinator. |
-| [runs.py](runs.py#L114) | `run_status` | `session_id: str, request: Request` | `dict[str, Any]` | Return current process state; manifest is the restart source. |
-| [runs.py](runs.py#L123) | `_stop` | `session_id: str, payload: StopRequest, request: Request, force: bool` | `dict[str, Any]` | Implement `_stop`. |
-| [runs.py](runs.py#L137) | `stop_run` | `session_id: str, payload: StopRequest, request: Request` | `dict[str, Any]` | Request graceful stop through the attempt's only controller. |
-| [runs.py](runs.py#L143) | `force_stop_run` | `session_id: str, payload: StopRequest, request: Request` | `dict[str, Any]` | Escalate the same request and close every registered live resource. |
-| [runs.py](runs.py#L149) | `control_run` | `session_id: str, payload: AgentControlRequest, request: Request` | `dict[str, object]` | Apply one control command to every Agent or one selected Agent. |
-| [session_console.py](session_console.py#L119) | `_service` | `request: Request` | `Any` | Resolve the installed console projection service. |
-| [session_console.py](session_console.py#L132) | `_call` | `fn: Any` | `Any` | Map console-domain failures raised by one deferred route action. |
-| [session_console.py](session_console.py#L147) | `agents` | `session_id: str, request: Request` | `Any` | Return safe metadata for all Session Agents. |
-| [session_console.py](session_console.py#L159) | `agent_tasks` | `session_id: str, agent_id: str, request: Request, execution_id: str \| None, limit: int, before: int` | `Any` | Implement `agent_tasks`. |
-| [session_console.py](session_console.py#L172) | `agent_task` | `session_id: str, agent_id: str, task_id: str, request: Request, execution_id: str \| None` | `Any` | Implement `agent_task`. |
-| [session_console.py](session_console.py#L181) | `graph` | `session_id: str, request: Request, execution_id: str \| None, execution_only: bool` | `Any` | Return the selected/latest execution graph for this Session. |
-| [session_console.py](session_console.py#L193) | `graph_events` | `session_id: str, request: Request, cursor: int, execution_id: str \| None, last_event_id: str \| None` | `StreamingResponse` | Replay and follow standardized RunGraph events for one execution. |
-| [session_console.py](session_console.py#L228) | `workflow` | `session_id: str, request: Request` | `Any` | Return the persisted, editable Session workflow blueprint. |
-| [session_console.py](session_console.py#L232) | `save_workflow` | `session_id: str, body: WorkflowPayload, request: Request, if_match: str \| None` | `Any` | Replace a complete idle workflow with optimistic concurrency. |
-| [session_console.py](session_console.py#L249) | `recover_graph` | `session_id: str, body: RecoveryRequest, request: Request` | `Any` | Create a new guided attempt from a verified RunGraph checkpoint. |
-| [session_console.py](session_console.py#L259) | `graph_info` | `session_id: str, request: Request` | `Any` | Return compact graph counts and editability. |
-| [session_console.py](session_console.py#L271) | `add_agent` | `session_id: str, body: AgentEdit, request: Request` | `Any` | Persist one worker and rebuild the idle graph. |
-| [session_console.py](session_console.py#L284) | `delete_agent` | `session_id: str, name: str, request: Request` | `Any` | Implement `delete_agent`. |
-| [session_console.py](session_console.py#L286) | `delete_agent_body` | `session_id: str, body: AgentEdit, request: Request` | `Any` | Implement `delete_agent_body`. |
-| [session_console.py](session_console.py#L288) | `add_connection` | `session_id: str, body: ConnectionEdit, request: Request` | `Any` | Implement `add_connection`. |
-| [session_console.py](session_console.py#L290) | `delete_connection` | `session_id: str, body: ConnectionEdit, request: Request` | `Any` | Implement `delete_connection`. |
-| [session_console.py](session_console.py#L292) | `mapper` | `session_id: str, body: MapperEdit, request: Request` | `Any` | Implement `mapper`. |
-| [session_console.py](session_console.py#L294) | `router_edit` | `session_id: str, body: RouterEdit, request: Request` | `Any` | Implement `router_edit`. |
-| [session_console.py](session_console.py#L296) | `plan` | `session_id: str, request: Request, agent: str \| None` | `Any` | Implement `plan`. |
-| [session_console.py](session_console.py#L300) | `replace_plan` | `session_id: str, body: PlanPayload, request: Request, agent: str` | `Any` | Implement `replace_plan`. |
-| [session_console.py](session_console.py#L305) | `update_plan_task` | `session_id: str, task_id: str, body: TaskStatusPayload, request: Request, agent: str` | `Any` | Implement `update_plan_task`. |
-| [session_console.py](session_console.py#L308) | `events` | `session_id: str, request: Request, execution_id: str \| None, before: int \| None, limit: int` | `Any` | Implement `events`. |
-| [session_console.py](session_console.py#L313) | `event_attempts` | `session_id: str, request: Request` | `Any` | Implement `event_attempts`. |
-| [session_console.py](session_console.py#L318) | `steers` | `session_id: str, request: Request, agent: str \| None` | `Any` | Implement `steers`. |
-| [session_console.py](session_console.py#L322) | `events_stream` | `session_id: str, request: Request, cursor: int, ephemeral_cursor: int \| None, last_event_id: str \| None` | `StreamingResponse` | Follow durable lifecycle facts so the browser renders live deltas. |
-| [session_console.py](session_console.py#L369) | `usage` | `session_id: str, request: Request` | `Any` | Implement `usage`. |
-| [session_console.py](session_console.py#L371) | `usage_series` | `session_id: str, request: Request` | `Any` | Implement `usage_series`. |
-| [session_console.py](session_console.py#L373) | `context` | `session_id: str, agent: str, request: Request, before: int \| None, limit: int` | `Any` | Return the newest context page or one older cursor page. |
-| [session_console.py](session_console.py#L390) | `archive_context` | `session_id: str, agent: str, request: Request, before: int \| None, limit: int` | `Any` | Return one archive-only page of one Agent's compacted-out context. |
-| [session_console.py](session_console.py#L408) | `export_context` | `session_id: str, agent: str, request: Request, before: int \| None, limit: int` | `dict[str, object]` | Export one bounded durable context page without reading all history. |
-| [session_console.py](session_console.py#L441) | `import_context` | `session_id: str, agent: str, request: Request, payload: object` | `Any` | Append a selected portable package to one idle Session Agent. |
-| [session_console.py](session_console.py#L468) | `context_graph` | `session_id: str, agent: str, request: Request` | `Any` | Implement `context_graph`. |
-| [session_console.py](session_console.py#L470) | `request_preview` | `session_id: str, agent: str, body: RequestPreviewInput, request: Request` | `Any` | Compose the next dispatch-ready model request without sending it. |
-| [session_console.py](session_console.py#L485) | `compaction_input` | `session_id: str, agent: str, request: Request` | `Any` | Implement `compaction_input`. |
-| [session_console.py](session_console.py#L488) | `agent_calls` | `session_id: str, agent: str, request: Request, limit: int, execution_id: str \| None` | `Any` | Return the journal-derived LLM call ledger for one Agent. |
-| [session_console.py](session_console.py#L507) | `_core_context_exchange` | `request: Request` | `Any` | Resolve the application-owned portable context exchange service. |
-| [session_console.py](session_console.py#L522) | `_package` | `value: ContextPackage` | `dict[str, object]` | Serialize one portable package without exposing executable tool data. |
-| [session_console.py](session_console.py#L537) | `compaction_history` | `session_id: str, agent: str, request: Request, before: int \| None, limit: int` | `Any` | Implement `compaction_history`. |
-| [session_console.py](session_console.py#L542) | `compaction_record` | `session_id: str, agent: str, compaction_id: str, request: Request` | `Any` | Implement `compaction_record`. |
-| [session_console.py](session_console.py#L546) | `trace_call` | `session_id: str, call_id: str, request: Request` | `Any` | Implement `trace_call`. |
-| [session_console.py](session_console.py#L550) | `trace_request` | `session_id: str, attempt_id: str, request: Request` | `Any` | Implement `trace_request`. |
-| [session_console.py](session_console.py#L554) | `trace_streams` | `session_id: str, request: Request, execution_id: str \| None` | `Any` | Implement `trace_streams`. |
-| [session_console.py](session_console.py#L558) | `trace_stream` | `session_id: str, stream_id: str, request: Request, after_byte: int, max_bytes: int` | `Any` | Implement `trace_stream`. |
+| [runs.py](runs.py#L98) | `_core` | `request: Request` | `AngelusCore` | Resolve the app-owned core without constructing a fallback instance. |
+| [runs.py](runs.py#L104) | `start_run` | `payload: RunRequest, request: Request` | `dict[str, Any]` | Start one attempt against the Session's configured coordinator. |
+| [runs.py](runs.py#L124) | `run_status` | `session_id: str, request: Request` | `dict[str, Any]` | Return current process state; manifest is the restart source. |
+| [runs.py](runs.py#L133) | `_stop` | `session_id: str, payload: StopRequest, request: Request, force: bool` | `dict[str, Any]` | Implement `_stop`. |
+| [runs.py](runs.py#L147) | `stop_run` | `session_id: str, payload: StopRequest, request: Request` | `dict[str, Any]` | Request graceful stop through the attempt's only controller. |
+| [runs.py](runs.py#L153) | `force_stop_run` | `session_id: str, payload: StopRequest, request: Request` | `dict[str, Any]` | Escalate the same request and close every registered live resource. |
+| [runs.py](runs.py#L158) | `_resolve_mcp_approval` | `request: Request, session_id: str, approval_id: str, payload: McpApprovalRequest` | `dict[str, Any]` | Validate and route one MCP approval decision to the live attempt. |
+| [runs.py](runs.py#L186) | `resolve_mcp_approval` | `session_id: str, payload: McpApprovalRequest, request: Request` | `dict[str, Any]` | Resolve one pending MCP approval for this Session's live attempt. |
+| [runs.py](runs.py#L194) | `resolve_mcp_approval_by_path` | `session_id: str, approval_id: str, payload: McpApprovalRequest, request: Request` | `dict[str, Any]` | Resolve one pending MCP approval addressed by path identifier. |
+| [runs.py](runs.py#L205) | `control_run` | `session_id: str, payload: AgentControlRequest, request: Request` | `dict[str, object]` | Apply one control command to every Agent or one selected Agent. |
+| [session_archive.py](session_archive.py#L28) | `_cleanup` | `path: Path` | `None` | Implement `_cleanup`. |
+| [session_archive.py](session_archive.py#L36) | `export_session_archive` | `session_id: str, request: Request` | `Response` | Download one portable ``.angelus-session`` archive. |
+| [session_archive.py](session_archive.py#L60) | `preview_session_import` | `request: Request` | `dict` | Accept a raw archive upload, validate it, and return import preview. |
+| [session_archive.py](session_archive.py#L98) | `commit_session_import` | `import_id: str, request: Request, payload: ImportCommitRequest \| None` | `dict` | Create one idle, unassigned local Session from a previewed archive. |
+| [session_archive.py](session_archive.py#L119) | `discard_session_import` | `import_id: str, request: Request` | `dict[str, bool]` | Discard an uncommitted staged archive. |
+| [session_console.py](session_console.py#L18) | `_tracked_stream` | `request: Request, session_id: str, generator: Iterator[str]` | `Iterator[str]` | Attach one SSE response to the current attempt for MCP approvals. |
+| [session_console.py](session_console.py#L136) | `_service` | `request: Request` | `Any` | Resolve the installed console projection service. |
+| [session_console.py](session_console.py#L149) | `_call` | `fn: Any` | `Any` | Map console-domain failures raised by one deferred route action. |
+| [session_console.py](session_console.py#L164) | `agents` | `session_id: str, request: Request` | `Any` | Return safe metadata for all Session Agents. |
+| [session_console.py](session_console.py#L176) | `agent_tasks` | `session_id: str, agent_id: str, request: Request, execution_id: str \| None, limit: int, before: int` | `Any` | Implement `agent_tasks`. |
+| [session_console.py](session_console.py#L189) | `agent_task` | `session_id: str, agent_id: str, task_id: str, request: Request, execution_id: str \| None` | `Any` | Implement `agent_task`. |
+| [session_console.py](session_console.py#L198) | `graph` | `session_id: str, request: Request, execution_id: str \| None, execution_only: bool` | `Any` | Return the selected/latest execution graph for this Session. |
+| [session_console.py](session_console.py#L210) | `graph_events` | `session_id: str, request: Request, cursor: int, execution_id: str \| None, last_event_id: str \| None` | `StreamingResponse` | Replay and follow standardized RunGraph events for one execution. |
+| [session_console.py](session_console.py#L245) | `workflow` | `session_id: str, request: Request` | `Any` | Return the persisted, editable Session workflow blueprint. |
+| [session_console.py](session_console.py#L249) | `save_workflow` | `session_id: str, body: WorkflowPayload, request: Request, if_match: str \| None` | `Any` | Replace a complete idle workflow with optimistic concurrency. |
+| [session_console.py](session_console.py#L266) | `recover_graph` | `session_id: str, body: RecoveryRequest, request: Request` | `Any` | Create a new guided attempt from a verified RunGraph checkpoint. |
+| [session_console.py](session_console.py#L276) | `graph_info` | `session_id: str, request: Request` | `Any` | Return compact graph counts and editability. |
+| [session_console.py](session_console.py#L288) | `add_agent` | `session_id: str, body: AgentEdit, request: Request` | `Any` | Persist one worker and rebuild the idle graph. |
+| [session_console.py](session_console.py#L301) | `delete_agent` | `session_id: str, name: str, request: Request` | `Any` | Implement `delete_agent`. |
+| [session_console.py](session_console.py#L303) | `delete_agent_body` | `session_id: str, body: AgentEdit, request: Request` | `Any` | Implement `delete_agent_body`. |
+| [session_console.py](session_console.py#L305) | `add_connection` | `session_id: str, body: ConnectionEdit, request: Request` | `Any` | Implement `add_connection`. |
+| [session_console.py](session_console.py#L307) | `delete_connection` | `session_id: str, body: ConnectionEdit, request: Request` | `Any` | Implement `delete_connection`. |
+| [session_console.py](session_console.py#L309) | `mapper` | `session_id: str, body: MapperEdit, request: Request` | `Any` | Implement `mapper`. |
+| [session_console.py](session_console.py#L311) | `router_edit` | `session_id: str, body: RouterEdit, request: Request` | `Any` | Implement `router_edit`. |
+| [session_console.py](session_console.py#L313) | `plan` | `session_id: str, request: Request, agent: str \| None` | `Any` | Implement `plan`. |
+| [session_console.py](session_console.py#L317) | `replace_plan` | `session_id: str, body: PlanPayload, request: Request, agent: str` | `Any` | Implement `replace_plan`. |
+| [session_console.py](session_console.py#L322) | `update_plan_task` | `session_id: str, task_id: str, body: TaskStatusPayload, request: Request, agent: str` | `Any` | Implement `update_plan_task`. |
+| [session_console.py](session_console.py#L325) | `events` | `session_id: str, request: Request, execution_id: str \| None, before: int \| None, limit: int` | `Any` | Implement `events`. |
+| [session_console.py](session_console.py#L330) | `event_attempts` | `session_id: str, request: Request` | `Any` | Implement `event_attempts`. |
+| [session_console.py](session_console.py#L335) | `steers` | `session_id: str, request: Request, agent: str \| None` | `Any` | Implement `steers`. |
+| [session_console.py](session_console.py#L339) | `events_stream` | `session_id: str, request: Request, cursor: int, ephemeral_cursor: int \| None, last_event_id: str \| None` | `StreamingResponse` | Follow durable lifecycle facts so the browser renders live deltas. |
+| [session_console.py](session_console.py#L387) | `_combined_event_frame` | `channel: str, cursor: object, event: object` | `str` | Encode one combined-channel SSE frame. |
+| [session_console.py](session_console.py#L403) | `events_combined` | `session_id: str, request: Request, graph_cursor: int, event_cursor: int, ephemeral_cursor: int \| None, execution_id: str \| None, last_event_id: str \| None` | `StreamingResponse` | Follow graph and lifecycle events over one SSE connection. |
+| [session_console.py](session_console.py#L550) | `usage` | `session_id: str, request: Request` | `Any` | Implement `usage`. |
+| [session_console.py](session_console.py#L552) | `usage_series` | `session_id: str, request: Request` | `Any` | Implement `usage_series`. |
+| [session_console.py](session_console.py#L554) | `context` | `session_id: str, agent: str, request: Request, before: int \| None, limit: int` | `Any` | Return the newest context page or one older cursor page. |
+| [session_console.py](session_console.py#L571) | `archive_context` | `session_id: str, agent: str, request: Request, before: int \| None, limit: int` | `Any` | Return one archive-only page of one Agent's compacted-out context. |
+| [session_console.py](session_console.py#L589) | `export_context` | `session_id: str, agent: str, request: Request, before: int \| None, limit: int` | `dict[str, object]` | Export one bounded durable context page without reading all history. |
+| [session_console.py](session_console.py#L622) | `import_context` | `session_id: str, agent: str, request: Request, payload: object` | `Any` | Append a selected portable package to one idle Session Agent. |
+| [session_console.py](session_console.py#L649) | `context_graph` | `session_id: str, agent: str, request: Request` | `Any` | Implement `context_graph`. |
+| [session_console.py](session_console.py#L651) | `request_preview` | `session_id: str, agent: str, body: RequestPreviewInput, request: Request` | `Any` | Compose the next dispatch-ready model request without sending it. |
+| [session_console.py](session_console.py#L666) | `compaction_input` | `session_id: str, agent: str, request: Request` | `Any` | Implement `compaction_input`. |
+| [session_console.py](session_console.py#L669) | `agent_calls` | `session_id: str, agent: str, request: Request, limit: int, execution_id: str \| None` | `Any` | Return the journal-derived LLM call ledger for one Agent. |
+| [session_console.py](session_console.py#L688) | `_core_context_exchange` | `request: Request` | `Any` | Resolve the application-owned portable context exchange service. |
+| [session_console.py](session_console.py#L703) | `_package` | `value: ContextPackage` | `dict[str, object]` | Serialize one portable package without exposing executable tool data. |
+| [session_console.py](session_console.py#L718) | `compaction_history` | `session_id: str, agent: str, request: Request, before: int \| None, limit: int` | `Any` | Implement `compaction_history`. |
+| [session_console.py](session_console.py#L723) | `compaction_record` | `session_id: str, agent: str, compaction_id: str, request: Request` | `Any` | Implement `compaction_record`. |
+| [session_console.py](session_console.py#L727) | `trace_call` | `session_id: str, call_id: str, request: Request` | `Any` | Implement `trace_call`. |
+| [session_console.py](session_console.py#L731) | `trace_request` | `session_id: str, attempt_id: str, request: Request` | `Any` | Implement `trace_request`. |
+| [session_console.py](session_console.py#L735) | `trace_streams` | `session_id: str, request: Request, execution_id: str \| None` | `Any` | Implement `trace_streams`. |
+| [session_console.py](session_console.py#L739) | `trace_stream` | `session_id: str, stream_id: str, request: Request, after_byte: int, max_bytes: int` | `Any` | Implement `trace_stream`. |
 | [sessions.py](sessions.py#L29) | `_session_status` | `snapshot: Any` | `str` | Implement `_session_status`. |
 | [sessions.py](sessions.py#L68) | `_core` | `request: Request` | `AngelusCore` | Resolve the app-owned core without manufacturing application state. |
 | [sessions.py](sessions.py#L73) | `_open_directory` | `path: Path` | `None` | Ask the host desktop to open an existing directory. |
 | [sessions.py](sessions.py#L100) | `list_sessions` | `request: Request` | `dict[str, list[dict[str, Any]]]` | List durable workspace identities, not process-local execution state. |
 | [sessions.py](sessions.py#L121) | `list_workspaces` | `request: Request` | `dict[str, list[dict[str, Any]]]` | Compatibility alias during the session/workspace naming migration. |
-| [sessions.py](sessions.py#L132) | `create_session` | `payload: CreateSessionRequest, request: Request` | `dict[str, Any]` | Create an empty session; Agent and graph configuration come afterwards. |
+| [sessions.py](sessions.py#L132) | `create_session` | `payload: CreateSessionRequest, request: Request` | `dict[str, Any]` | Create an empty session; omitted project_id leaves it ungrouped. |
 | [sessions.py](sessions.py#L153) | `create_workspace` | `payload: CreateSessionRequest, request: Request` | `dict[str, Any]` | Compatibility alias for clients that still call a workspace a workspace. |
 | [sessions.py](sessions.py#L159) | `open_session_folder` | `session_id: str, request: Request` | `dict[str, str]` | Open the session project directory in the host file manager. |
 | [sessions.py](sessions.py#L174) | `delete_session` | `session_id: str, payload: DeleteSessionRequest, request: Request` | `dict[str, str]` | Delete one confirmed Session after its active execution has stopped. |
@@ -330,18 +348,20 @@ Session ownership is enforced before reading; these routes never create executio
 | [runs.py](runs.py#L36) | `RunImageReference` | `attachment_id: str, media_type: Literal['image/png', 'image/jpeg', 'image/webp', 'image/gif'], detail: Literal['auto', 'low', 'high']` | `BaseModel` | An existing Session image, never arbitrary paths or remote URLs. |
 | [runs.py](runs.py#L45) | `RunRequest` | `session_id: str, message: str, images: list[RunImageReference], target_agent: str \| None, connector_id: str \| None` | `BaseModel` | HTTP input for one configured Session execution. |
 | [runs.py](runs.py#L61) | `StopRequest` | `reason: str` | `BaseModel` | HTTP input for either graceful or forced stop. |
-| [runs.py](runs.py#L68) | `AgentControlRequest` | `agent_id: str, action: str, message: str, reason: str, images: list[RunImageReference]` | `object` | Typed input for an all-Agent or targeted runtime command. |
-| [session_console.py](session_console.py#L21) | `AgentEdit` | `name: str, system_prompt: str` | `object` | Typed input for an idle graph worker edit. |
-| [session_console.py](session_console.py#L32) | `ConnectionEdit` | `source: str, target: str` | `object` | Typed input for a directed dependency mutation. |
-| [session_console.py](session_console.py#L43) | `MapperEdit` | `agent: str, mode: str` | `object` | Typed input for a declarative input mapper. |
-| [session_console.py](session_console.py#L54) | `RouterEdit` | `agent: str, targets: list[str]` | `object` | Typed input for a declarative dynamic router. |
-| [session_console.py](session_console.py#L66) | `RequestPreviewInput` | `message: str, context_handler: str \| None` | `object` | Typed input for one no-send next-request composition. |
-| [session_console.py](session_console.py#L81) | `RecoveryRequest` | `execution_id: str \| None` | `object` | Optional source execution selected for safe guided recovery. |
-| [session_console.py](session_console.py#L87) | `WorkflowNode` | `id: str, system_prompt: str` | `BaseModel` | Stable identity and instructions of one persisted Agent. |
-| [session_console.py](session_console.py#L94) | `WorkflowEdge` | `source: str, target: str` | `BaseModel` | One declared dependency, never a runtime delegation. |
-| [session_console.py](session_console.py#L101) | `WorkflowPayload` | `nodes: list[WorkflowNode], edges: list[WorkflowEdge], mappers: dict[str, str], routers: dict[str, list[str]]` | `BaseModel` | One complete draft; plans and credentials are not editable here. |
-| [session_console.py](session_console.py#L110) | `PlanPayload` | `goal: str, summary: str, tasks: list[dict[str, object]]` | `BaseModel` | Provide `PlanPayload` behavior. |
-| [session_console.py](session_console.py#L116) | `TaskStatusPayload` | `status: str` | `BaseModel` | Provide `TaskStatusPayload` behavior. |
+| [runs.py](runs.py#L67) | `McpApprovalRequest` | `approval_id: str \| None, decision: Literal['allow', 'reject'], remember: bool, content: dict[str, str] \| None` | `BaseModel` | HTTP input resolving one pending MCP sampling/elicitation approval. |
+| [runs.py](runs.py#L78) | `AgentControlRequest` | `agent_id: str, action: str, message: str, reason: str, images: list[RunImageReference]` | `object` | Typed input for an all-Agent or targeted runtime command. |
+| [session_archive.py](session_archive.py#L22) | `ImportCommitRequest` | `name: str \| None` | `BaseModel` | Optional display-name override when committing a previewed archive. |
+| [session_console.py](session_console.py#L38) | `AgentEdit` | `name: str, system_prompt: str` | `object` | Typed input for an idle graph worker edit. |
+| [session_console.py](session_console.py#L49) | `ConnectionEdit` | `source: str, target: str` | `object` | Typed input for a directed dependency mutation. |
+| [session_console.py](session_console.py#L60) | `MapperEdit` | `agent: str, mode: str` | `object` | Typed input for a declarative input mapper. |
+| [session_console.py](session_console.py#L71) | `RouterEdit` | `agent: str, targets: list[str]` | `object` | Typed input for a declarative dynamic router. |
+| [session_console.py](session_console.py#L83) | `RequestPreviewInput` | `message: str, context_handler: str \| None` | `object` | Typed input for one no-send next-request composition. |
+| [session_console.py](session_console.py#L98) | `RecoveryRequest` | `execution_id: str \| None` | `object` | Optional source execution selected for safe guided recovery. |
+| [session_console.py](session_console.py#L104) | `WorkflowNode` | `id: str, system_prompt: str` | `BaseModel` | Stable identity and instructions of one persisted Agent. |
+| [session_console.py](session_console.py#L111) | `WorkflowEdge` | `source: str, target: str` | `BaseModel` | One declared dependency, never a runtime delegation. |
+| [session_console.py](session_console.py#L118) | `WorkflowPayload` | `nodes: list[WorkflowNode], edges: list[WorkflowEdge], mappers: dict[str, str], routers: dict[str, list[str]]` | `BaseModel` | One complete draft; plans and credentials are not editable here. |
+| [session_console.py](session_console.py#L127) | `PlanPayload` | `goal: str, summary: str, tasks: list[dict[str, object]]` | `BaseModel` | Provide `PlanPayload` behavior. |
+| [session_console.py](session_console.py#L133) | `TaskStatusPayload` | `status: str` | `BaseModel` | Provide `TaskStatusPayload` behavior. |
 | [sessions.py](sessions.py#L34) | `CreateSessionRequest` | `session_id: str \| None, name: str, project_path: str \| None, project_id: str \| None` | `BaseModel` | HTTP input for an empty logical Session and its workspace. |
 | [sessions.py](sessions.py#L43) | `DeleteSessionRequest` | `confirmation: str` | `BaseModel` | Explicit confirmation for an irreversible session-data deletion. |
 | [sessions.py](sessions.py#L49) | `RenameSessionRequest` | `name: str` | `BaseModel` | HTTP input for changing one Session's display name only. |

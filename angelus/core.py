@@ -16,7 +16,7 @@ from .modules.execution_module import SigintSupervisor
 from .modules.execution_module.reconcile import reconcile_interrupted_attempts
 from .modules.workspace_module import WorkspaceCatalog
 from .modules.conversation_module import ConversationStore
-from .modules.application_module import ExecutionService, SessionService, SettingsService, SwarmGraphService
+from .modules.application_module import ExecutionService, SessionArchiveService, SessionService, SettingsService, SwarmGraphService
 from .modules.application_module.project_service import ProjectAccess, ProjectService
 from .modules.application_module.context_provider import workspace_context_registration
 from .modules.context_module import ContextProviderRegistry
@@ -200,6 +200,7 @@ class AngelusCore:
         # Application use cases: adapters call these rather than mutating a
         # store or Session aggregate directly.
         self.session_service = SessionService(self)
+        self.session_archive = SessionArchiveService(self)
         self.project_service = ProjectService(self, access=self.project_access)
         self.swarm_graph = SwarmGraphService(self)
         self.execution_service = ExecutionService(self)

@@ -2,6 +2,16 @@
 
 本文只保留尚未完成、部分完成、待验收及明确暂缓的任务。已全部完成的条目移除，历史实现与验证记录可查 Git、专项设计及审查文档。`[ ]` 表示该条目仍需处理；完成代码不自动代表通过用户验收。讨论建议不自动视为已确认需求，排序不代表立即实施授权。取消的需求保留取消原因，避免重新安排。
 
+## Execution 存储瘦身（P1–P3 已实现，待用户验收）
+
+- [x] 收敛 run-graph checkpoint 触发并由运行时保留当前+上一代；快照改为紧凑自包含格式，省略重复 tasks 并由 Trace v2 重建；tool-results ≥64 KiB 透明 gzip 压缩，Session memory/归档兼容；新增默认 dry-run 的 `scripts/compact_execution_storage.py`。定向回归通过，真实 Session 未自动迁移。见[设计与实施记录](.modular/execution-storage-slimming-design.md)。
+- [ ] 用户验收 projection/recovery/任务 API 与归档读取行为，并决定是否对真实 Session 执行离线清理（`--apply` 需明确授权）。
+
+## Session 原生导入/导出（2026-12-18）
+
+- [x] 实现 Angelus 原生 `.angelus-session` 归档导出、预览、导入与丢弃：SQLite backup 快照、manifest 校验和、凭据字段脱敏、ZIP 路径/符号链接/加密/超限校验、ID 冲突引用与 run-graph 哈希链重写、失败回滚；接入侧栏导入入口、Session 菜单导出与预览对话框。临时数据回归（12 项）与真实 Chromium 验收通过，未修改真实会话。
+- [ ] 用户验收导入/导出入口、预览摘要与冲突提示、运行中导出拒绝反馈、取消/Escape 丢弃暂存，以及窄屏对话框体验。见[设计与验证](docs/plans/2026-12-18-session-archive.md)。
+
 ## 前端 i18n覆盖率审计与设置页显示（2026-12-18）
 
 - [x] 完成主工作台 i18n覆盖率审计：新增 `scripts/check_i18n_coverage.py`与生成报告 `frontend/static/i18n-coverage.js`；当前覆盖率 **37.3%**（512/1371条界面文案），词典 zh-CN/en均为523/523（100%），无缺失 key或空值；未接入硬编码859处（模板191、JS668）。详细说明见 [i18n覆盖率审计与后续计划](.modular/i18n-coverage-audit.md)。
@@ -144,12 +154,14 @@
 已确认取消旧 trace schema 兼容。[新版设计](.modular/trace-storage-schema-design.md)及[十一表 DDL](.modular/trace-storage-schema.sql)已形成，运行时已接入并完成本地回归；真实会话未改动。
 
 - [x] 完成 Trace v1 用户验收：新执行、多 Agent、重试/停止、刷新恢复、请求复制和调用面板。自动回归、空间基准、trace_buffer/trace_ingest 类型注解及 docstring 已完成。
+- [x] 完成 Trace v2 设计与实现：前缀共享 `request_nodes`、短标量 metadata、`events.fingerprint` 列及 schema 清理；仅新库生效、`user_version=2`，显式拒绝 v1。使用临时目录通过定向回归、相关回归和合成基准；真实会话未改动，未提交。
+    - [ ] 用户验收 Trace v2（[设计稿](.modular/trace-storage-v2-design.md)）及 worktree 提交；真实会话副本空间收益待独立验证。
 
 ## Projects（项目组）/ Pinned（置顶）与侧栏重做（2026-12-17）
 
 用户已确认[专项计划](.modular/projects-pinned-navigation-design.md)。项目组是会话归属与数据访问边界；置顶是项目组/会话的导航引用，和“固定给 Agent”的笔记注入分开。PP-01～PP-06已实施，PP-07待做；仅使用临时数据验证，未迁移真实会话。
 
-- [x] PP-01：设计项目组/会话归属/导航置顶的 schema 与事务契约；明确默认项目、已有会话初始归属及工作目录语义，完成架构验证。
+- [x] PP-01：设计项目组/会话归属/导航置顶的 schema 与事务契约；明确新会话未分组、已有会话初始归属及工作目录语义，完成架构验证。
 - [x] PP-02：后端持久化项目元信息与唯一会话归属；原子创建、归档及删除约束，拒绝运行中跨项目移动。
 - [x] PP-03：统一项目隔离校验，覆盖历史检索、附件取用、handoff、上下文交换、Agent 工具与索引注入；旧 grants 不能绕过项目边界。
 - [x] PP-04：新增 Project 笔记，形成 Agent/Session/Project/Global 四层；分别控制资源访问、索引注入和正文固定，明确 Global 公共库的显式授权。

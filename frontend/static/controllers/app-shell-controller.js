@@ -7,13 +7,13 @@
 import { $, escapeHtml } from "../components/dom.js?v=dom-selectors-1";
 import { createExternalAgentHubView } from "../components/external-agent-hub-view.js?v=context-exchange-1";
 import { createInspectorController } from "./inspector-controller.js?v=inspector-init-1";
-import { createNavigationPanel } from "../components/navigation-panel.js?v=nav-panel-4";
+import { createNavigationPanel } from "../components/navigation-panel.js?v=nav-panel-5";
 import { createNotesView } from "../components/notes-view.js?v=notes-7";
-import { createSessionController } from "./session-controller.js?v=projects-8";
-import { UNASSIGNED_GROUP, groupKeyForSession } from "../state/workspace-model.js?v=projects-2";
-import { createSession as createSessionRequest, deleteSession as deleteSessionRequest } from "../runtime/session-api.js?v=project-membership-2";
+import { createSessionController } from "./session-controller.js?v=session-archive-1";
+import { UNASSIGNED_GROUP, groupKeyForSession } from "../state/workspace-model.js?v=projects-3";
+import { createSession as createSessionRequest, deleteSession as deleteSessionRequest, exportSession as exportSessionRequest, previewSessionImport, commitSessionImport, discardSessionImport } from "../runtime/session-api.js?v=session-archive-2";
 import { openSessionWorkspace as openSessionWorkspaceRequest, pickWorkspaceDirectory as pickWorkspaceDirectoryRequest } from "../runtime/settings-api.js";
-import { hydrateIcons } from "../ui/icons.js?v=icon-8";
+import { hydrateIcons } from "../ui/icons.js?v=icon-9";
 import { refreshShellLabels } from "../ui/shell.js?v=shell-panel-4";
 import { initPlugins } from "../plugins.js?v=plugin-tab-6";
 import { t } from "../i18n.js";
@@ -131,6 +131,10 @@ export function createAppShell({
  workspace: workspaceController,
  onSplitSession: (id) => onSplitSession?.(id),
  onRenameSession: (id, name) => openRenameSessionDialog(id, name),
+ onExportSession: (id, name) => exportSession(id, name).catch((error) => {
+ setStatus(t("session.exportFailed", { detail: error.message }), "error");
+ traceLog("导出会话失败", error.message);
+ }),
  statusFor: (session) => runtimeStatuses.get(session.id) || session.status || "idle",
  getElements: () => ({ select: $("workspace"), recent: $("recent-sessions"), pinned: $("pinned-items") }),
  hydrateIcons,
@@ -251,7 +255,8 @@ export function createAppShell({
  const pane = activePane();
  try {
  const selectedPath = projectPath || null;
- const session = await createSessionRequest({ name, projectPath: selectedPath, projectId: projectId || null });
+ const targetProjectId = projectId === UNASSIGNED_GROUP ? null : (projectId || null);
+ const session = await createSessionRequest({ name, projectPath: selectedPath, projectId: targetProjectId });
  if (pane) {
  await pane.loadWorkspaces?.(session.id);
  await pane.switchSession?.(session.id);
@@ -311,8 +316,9 @@ export function createAppShell({
  const allProjects = workspaceController.getProjects();
  const active = allProjects.filter((project) => !project.archived_at);
  const options = active.length ? active : allProjects;
- select.innerHTML = options.map((project) => `<option value="${escapeHtml(project.id)}">${escapeHtml(project.name)}（${escapeHtml(project.id)}）</option>`).join("");
- select.value = workspaceController.getDefaultNewSessionProjectId() || "";
+ const unassigned = `<option value="${UNASSIGNED_GROUP}">${escapeHtml(t("nav.unassigned"))}</option>`;
+ select.innerHTML = unassigned + options.map((project) => `<option value="${escapeHtml(project.id)}">${escapeHtml(project.name)}（${escapeHtml(project.id)}）</option>`).join("");
+ select.value = workspaceController.getDefaultNewSessionProjectId() || UNASSIGNED_GROUP;
  }
  function moveSessionGroupLabel(groupId) {
  if (groupId === UNASSIGNED_GROUP) return t("nav.unassigned");
@@ -360,8 +366,188 @@ export function createAppShell({
  openSidebarEditor("move-session-editor", "move-session-target");
  }
 
+ async function exportSession(targetId, sessionName = "") {
+ if (!targetId) return;
+ const { blob, filename } = await exportSessionRequest(targetId);
+ const url = URL.createObjectURL(blob);
+ try {
+ const anchor = document.createElement("a");
+ anchor.href = url;
+ anchor.download = filename;
+ document.body.appendChild(anchor);
+ anchor.click();
+ anchor.remove();
+ } finally {
+ setTimeout(() => URL.revokeObjectURL(url), 1000);
+ }
+ const message = t("session.exported", { name: sessionName || targetId });
+ setStatus(message);
+ traceLog("会话已导出", sessionName || targetId);
+ }
+
+ let importPreview = null;
+ let importPreviewToken = 0;
+
+ function formatByteSize(value) {
+ const bytes = Number(value || 0);
+ if (bytes < 1024) return `${bytes} B`;
+ if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+ return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+ }
+
+ function importWarningLabel(code) {
+ const labels = {
+ "external_workspace_omitted": t("session.importWarningWorkspaceOmitted"),
+ "legacy_trace_layout": t("session.importWarningLegacyTrace"),
+ "session_preferences_unreadable": t("session.importWarningPreferences"),
+ "preferences_credentials_redacted": t("session.importWarningPreferencesRedacted"),
+ };
+ if (labels[code]) return labels[code];
+ if (code.startsWith("symlink_or_unsupported_omitted:") || code.startsWith("unsafe_path_omitted:") || code.startsWith("unreadable_file_omitted:")) {
+ return t("session.importWarningOmittedFile");
+ }
+ return code;
+ }
+
+ function renderImportPreview() {
+ const preview = $("import-session-preview"), summary = $("import-session-summary"), warnings = $("import-session-warnings"), submit = $("import-session-submit");
+ if (!preview || !summary || !warnings || !importPreview) return;
+ const data = importPreview;
+ const counts = data.summary || data.counts || {};
+ const target = data.target || {};
+ const summaryRows = [
+ [t("session.importSummarySource"), data.source_session_id || "—"],
+ [t("session.importSummaryTarget"), target.session_id || data.target_session_id || "—"],
+ [t("session.importSummaryFiles"), t("session.importSummaryFilesValue", { files: Number(counts.files || 0), size: formatByteSize(counts.uncompressed_bytes || 0) })],
+ [t("session.importSummaryAgents"), Array.isArray(counts.agents) && counts.agents.length ? counts.agents.join(", ") : t("session.importSummaryNone")],
+ [t("session.importSummaryExecutions"), String(Array.isArray(counts.executions) ? counts.executions.length : Number(counts.executions || 0))],
+ [t("session.importSummaryAttachments"), t("session.importSummaryAttachmentsValue", { images: Number(counts.images || 0), workspace: Number(counts.workspace_files || 0) })],
+ [t("session.importSummaryTrace"), counts.has_trace ? t("session.importSummaryTraceIncluded") : t("session.importSummaryNone")],
+ [t("session.importSummaryRedactions"), String(Number(counts.redactions || 0))],
+ ];
+ summary.innerHTML = summaryRows.map(([label, value]) => `<div><dt>${escapeHtml(label)}</dt><dd>${escapeHtml(String(value))}</dd></div>`).join("");
+ const notes = [];
+ if (target.conflict || data.conflict) notes.push(t("session.importSummaryConflict"));
+ if (!data.manifest?.workspace_included) notes.push(t("session.importSummaryWorkspaceOmitted"));
+ const warningList = Array.isArray(data.warnings) ? data.warnings : [];
+ warningList.forEach((code) => { const label = importWarningLabel(String(code)); if (label && !notes.includes(label)) notes.push(label); });
+ warnings.textContent = notes.join(" ");
+ warnings.hidden = notes.length === 0;
+ preview.hidden = false;
+ if (submit) submit.disabled = false;
+ }
+
+ function resetImportDialog() {
+ importPreviewToken += 1;
+ importPreview = null;
+ const dialog = $("import-session-dialog");
+ if (dialog) delete dialog.dataset.importId;
+ ["import-session-file", "import-session-name"].forEach((id) => { const input = $(id); if (input) input.value = ""; });
+ const preview = $("import-session-preview"), feedback = $("import-session-feedback"), submit = $("import-session-submit");
+ if (preview) preview.hidden = true;
+ if (feedback) feedback.textContent = "";
+ if (submit) { submit.disabled = true; submit.textContent = t("session.importSubmit"); }
+ }
+
+ function openImportSessionDialog() {
+ const dialog = $("import-session-dialog");
+ if (!dialog) return;
+ resetImportDialog();
+ dialog.showModal();
+ $("import-session-file")?.focus();
+ }
+
+ async function closeImportDialog(discard = true) {
+ const dialog = $("import-session-dialog");
+ const importId = importPreview?.import_id || dialog?.dataset.importId || "";
+ importPreviewToken += 1;
+ importPreview = null;
+ if (discard && importId) {
+ try { await discardSessionImport(importId); } catch (error) { traceLog("丢弃导入暂存失败", error.message); }
+ }
+ resetImportDialog();
+ if (dialog?.open) dialog.close();
+ }
+
+ async function previewImportFile(file) {
+ const feedback = $("import-session-feedback"), preview = $("import-session-preview"), submit = $("import-session-submit"), nameInput = $("import-session-name");
+ const previousId = importPreview?.import_id;
+ const token = ++importPreviewToken;
+ importPreview = null;
+ if (previousId) {
+ try { await discardSessionImport(previousId); } catch (error) { traceLog("丢弃导入暂存失败", error.message); }
+ }
+ if (token !== importPreviewToken) return;
+ if (preview) preview.hidden = true;
+ if (submit) submit.disabled = true;
+ if (feedback) feedback.textContent = t("session.importPreviewing");
+ try {
+ const payload = await previewSessionImport(file);
+ if (token !== importPreviewToken) {
+ await discardSessionImport(payload.import_id);
+ return;
+ }
+ importPreview = payload;
+ if (nameInput) nameInput.value = payload.name || "";
+ const dialog = $("import-session-dialog");
+ if (dialog) dialog.dataset.importId = payload.import_id || "";
+ if (feedback) feedback.textContent = "";
+ renderImportPreview();
+ } catch (error) {
+ if (token !== importPreviewToken) return;
+ if (feedback) feedback.textContent = t("session.importPreviewFailed", { detail: error.message });
+ }
+ }
+
+ async function submitImportSession(event) {
+ event?.preventDefault();
+ if (!importPreview) return;
+ const dialog = $("import-session-dialog"), submit = $("import-session-submit"), feedback = $("import-session-feedback"), nameInput = $("import-session-name");
+ const name = nameInput?.value.trim() || "";
+ if (!name) {
+ if (feedback) feedback.textContent = t("session.importNameRequired");
+ nameInput?.focus();
+ return;
+ }
+ const importId = importPreview.import_id;
+ if (submit) { submit.disabled = true; submit.textContent = t("session.importPending"); }
+ if (feedback) feedback.textContent = t("session.importPending");
+ try {
+ const result = await commitSessionImport(importId, name);
+ importPreview = null;
+ importPreviewToken += 1;
+ if (dialog) delete dialog.dataset.importId;
+ resetImportDialog();
+ if (dialog?.open) dialog.close();
+ await workspaceController.refresh(result.id);
+ const pane = activePane();
+ if (pane) {
+ await pane.loadWorkspaces?.(result.id);
+ await pane.switchSession?.(result.id);
+ }
+ sessionController.render();
+ const message = t("session.imported", { name: result.name || result.id });
+ setStatus(message);
+ traceLog("已导入会话", result.name || result.id);
+ } catch (error) {
+ importPreview = null;
+ importPreviewToken += 1;
+ if (dialog) delete dialog.dataset.importId;
+ const preview = $("import-session-preview"), fileInput = $("import-session-file"), submitButton = $("import-session-submit");
+ if (preview) preview.hidden = true;
+ if (fileInput) fileInput.value = "";
+ if (submitButton) submitButton.disabled = true;
+ if (feedback) feedback.textContent = t("session.importFailed", { detail: error.message });
+ setStatus(t("session.importFailed", { detail: error.message }), "error");
+ traceLog("导入会话失败", error.message);
+ } finally {
+ if (submit) { submit.disabled = true; submit.textContent = t("session.importSubmit"); }
+ }
+ }
+
  function localeChanged() {
  refreshShellLabels();
+ if (importPreview) renderImportPreview();
  if ($("agent-search")) {
  $("agent-search").placeholder = t("agentNav.search");
  $("agent-search").previousElementSibling.textContent = t("agentNav.search");
@@ -395,6 +581,14 @@ export function createAppShell({
  openSidebarEditor("new-session-editor", "new-session-name");
  });
  $("cancel-new-session")?.addEventListener("click", closeSidebarEditor);
+ $("import-session")?.addEventListener("click", () => openImportSessionDialog());
+ $("cancel-import-session")?.addEventListener("click", () => { void closeImportDialog(true); });
+ $("import-session-dialog")?.addEventListener("cancel", (event) => { event.preventDefault(); void closeImportDialog(true); });
+ $("import-session-file")?.addEventListener("change", (event) => {
+ const file = event.target.files?.[0];
+ if (file) void previewImportFile(file);
+ });
+ $("import-session-form")?.addEventListener("submit", (event) => { void submitImportSession(event); });
  $("choose-session-directory")?.addEventListener("click", async () => {
  const editor = $("new-session-editor"), feedback = $("new-session-feedback");
  if (editorBusy) return;
@@ -414,7 +608,7 @@ export function createAppShell({
  const name = input?.value.trim();
  if (!name) { input?.focus(); return; }
  const projectPath = $("new-session-path")?.value.trim() || "";
- const projectId = $("new-session-project")?.value || null;
+ const projectId = $("new-session-project")?.value || UNASSIGNED_GROUP;
  feedback.textContent = t("sidebarEditor.creating");
  setEditorBusy(editor, true);
  try {
@@ -569,6 +763,8 @@ export function createAppShell({
  renderEmptySessions: () => sessionController.renderEmpty(),
  filterRecentSessions,
  deleteSession,
+ exportSession,
+ openImportSessionDialog,
  createAndSwitchSession,
  setSessionRuntimeStatus,
  getSessionRuntimeStatus,

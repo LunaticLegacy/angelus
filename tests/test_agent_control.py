@@ -54,6 +54,27 @@ class AgentControlTests(unittest.TestCase):
         self.assertEqual(worker.drain_steers(), ["Use primary sources."])
         self.assertEqual(new_worker.drain_steers(), [])
 
+    def test_invoke_delegates_only_for_a_bound_concrete_agent(self) -> None:
+        """Live invocation validates scope and requires an attached scheduler."""
+        control = SessionRunControl(ExecutionController())
+        control.for_agent("worker")
+        calls: list[tuple[str, str]] = []
+        control.bind_invoker(lambda agent, message: calls.append((agent, message)) or True)
+
+        self.assertEqual(control.invoke("worker", "唤醒并处理"), ("worker",))
+        self.assertEqual(calls, [("worker", "唤醒并处理")])
+
+        with self.assertRaises(ValueError):
+            control.invoke("all", "广播")
+        with self.assertRaises(KeyError):
+            control.invoke("missing", "未知")
+        control.bind_invoker(lambda _agent, _message: False)
+        with self.assertRaises(RuntimeError):
+            control.invoke("worker", "收尾竞争")
+        control.unbind_invoker()
+        with self.assertRaises(RuntimeError):
+            control.invoke("worker", "无活跃运行")
+
     def test_targeted_force_stop_cancels_only_target_resources(self) -> None:
         """Invoke only the selected Agent's registered resource canceller."""
         control = SessionRunControl(ExecutionController())

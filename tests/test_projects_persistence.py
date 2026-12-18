@@ -16,8 +16,6 @@ from angelus.api import include_api_routes
 from angelus.core import AngelusCore
 from angelus.modules.note_module.store import NoteStore
 from angelus.modules.workspace_module import (
-    DEFAULT_PROJECT_ID,
-    DEFAULT_PROJECT_NAME,
     ProjectAccessError,
     ProjectConflictError,
     ProjectError,
@@ -43,20 +41,20 @@ def _note_pin_scopes(state_path: Path) -> list[str]:
 class ProjectCatalogTests(unittest.TestCase):
     """Backend project metadata, single ownership and navigation pins."""
 
-    def test_new_session_creates_default_project_in_the_same_commit(self) -> None:
-        """A session without project_id lands in the durable default project."""
+    def test_new_session_defaults_to_unassigned_in_the_same_commit(self) -> None:
+        """A session without project_id commits as unassigned without creating a project."""
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             core = _core(root)
             workspace = core.session_service.create("alpha", "Alpha")
 
-            self.assertEqual(workspace.project_id, DEFAULT_PROJECT_ID)
-            self.assertEqual(core.workspaces.get_project(DEFAULT_PROJECT_ID).name, DEFAULT_PROJECT_NAME)
+            self.assertIsNone(workspace.project_id)
+            self.assertEqual(core.project_service.list_projects(), ())
             document = _catalog(root)
             self.assertEqual(document["schema_version"],2)
-            self.assertEqual([item["project_id"] for item in document["projects"]], [DEFAULT_PROJECT_ID])
-            self.assertEqual([item["project_id"] for item in document["workspaces"]], [DEFAULT_PROJECT_ID])
-            self.assertEqual(_core(root).workspaces.get("alpha").project_id, DEFAULT_PROJECT_ID)
+            self.assertEqual(document["projects"], [])
+            self.assertEqual([item["project_id"] for item in document["workspaces"]], [None])
+            self.assertIsNone(_core(root).workspaces.get("alpha").project_id)
 
     def test_explicit_project_must_exist_and_be_active(self) -> None:
         """Unknown or archived project IDs never receive a new Session."""
@@ -103,19 +101,21 @@ class ProjectCatalogTests(unittest.TestCase):
             with self.assertRaises(KeyError):
                 core.project_service.rename_project("missing", "x")
 
-    def test_default_and_non_empty_projects_cannot_be_deleted(self) -> None:
-        """Deletion is limited to empty, explicitly confirmed, non-default projects."""
+    def test_empty_projects_can_be_deleted_but_non_empty_projects_cannot(self) -> None:
+        """Deletion is limited to empty, explicitly confirmed projects."""
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             core = _core(root)
             core.session_service.create("alpha", "Alpha")
+            core.project_service.create_project("Personal", "personal")
+            core.project_service.archive_project("personal")
+            core.project_service.delete_project("personal", confirmation="personal")
+            with self.assertRaises(KeyError):
+                core.workspaces.get_project("personal")
+
             core.project_service.create_project("Work", "work")
             core.session_service.create("beta", "Beta", None, "work")
 
-            with self.assertRaises(ProjectError):
-                core.project_service.archive_project(DEFAULT_PROJECT_ID)
-            with self.assertRaises(ProjectError):
-                core.project_service.delete_project(DEFAULT_PROJECT_ID, confirmation=DEFAULT_PROJECT_ID)
             with self.assertRaises(ProjectConflictError):
                 core.project_service.delete_project("work", confirmation="work")
             with self.assertRaises(ProjectError):
@@ -154,7 +154,7 @@ class ProjectCatalogTests(unittest.TestCase):
             finally:
                 gate.set()
                 session.execution.wait(5)
-            self.assertEqual(core.workspaces.get("alpha").project_id, DEFAULT_PROJECT_ID)
+            self.assertIsNone(core.workspaces.get("alpha").project_id)
 
             moved = core.project_service.move_session("alpha", "work")
             self.assertEqual(moved.project_id, "work")
@@ -171,6 +171,8 @@ class ProjectCatalogTests(unittest.TestCase):
             root = Path(directory)
             core = _core(root)
             core.session_service.create("alpha", "Alpha")
+            core.project_service.create_project("First", "first")
+            core.project_service.move_session("alpha", "first")
             core.project_service.create_project("Work", "work")
             core.project_service.set_pin("session", "alpha")
             before = core.workspaces.get("alpha")
@@ -205,7 +207,7 @@ class ProjectCatalogTests(unittest.TestCase):
                 gate.set()
                 session.execution.wait(5)
 
-            core.project_service.move_session("alpha", DEFAULT_PROJECT_ID)
+            core.project_service.move_session("alpha", "first")
             core.project_service.delete_project("work", confirmation="work")
             with self.assertRaises(KeyError):
                 core.workspaces.get_project("work")
@@ -224,7 +226,9 @@ class ProjectCatalogTests(unittest.TestCase):
                 core.project_service.move_session("alpha", "missing")
             with self.assertRaises(KeyError):
                 core.project_service.move_session("ghost", "work")
-            self.assertEqual(core.workspaces.get("alpha").project_id, DEFAULT_PROJECT_ID)
+            self.assertIsNone(core.workspaces.get("alpha").project_id)
+            core.project_service.unarchive_project("work")
+            self.assertEqual(core.project_service.move_session("alpha", "work").project_id, "work")
 
     def test_navigation_pins_are_ordered_idempotent_and_cleaned_with_targets(self) -> None:
         """Pins reference existing targets only and dense positions are preserved."""
@@ -329,29 +333,31 @@ class ProjectApiTests(unittest.TestCase):
                 self.assertEqual(listed.json()["sessions"][0]["project_id"], "work")
 
                 default_session = client.post("/api/sessions", json={"session_id": "beta", "name": "Beta"})
-                self.assertEqual(default_session.json()["project_id"], DEFAULT_PROJECT_ID)
+                self.assertEqual(default_session.status_code,201, default_session.text)
+                self.assertIsNone(default_session.json()["project_id"])
 
-                moved = client.patch("/api/sessions/alpha/project", json={"project_id": DEFAULT_PROJECT_ID})
+                client.post("/api/projects", json={"name": "Other", "project_id": "other"})
+                moved = client.patch("/api/sessions/alpha/project", json={"project_id": "other"})
                 self.assertEqual(moved.status_code,200, moved.text)
-                self.assertEqual(moved.json()["project_id"], DEFAULT_PROJECT_ID)
+                self.assertEqual(moved.json()["project_id"], "other")
                 unassigned = client.patch("/api/sessions/alpha/project", json={"project_id": None})
                 self.assertEqual(unassigned.status_code,200, unassigned.text)
                 self.assertIsNone(unassigned.json()["project_id"])
                 listed_unassigned = client.get("/api/sessions").json()["sessions"]
                 self.assertIsNone([item for item in listed_unassigned if item["id"] == "alpha"][0]["project_id"])
-                restored = client.patch("/api/sessions/alpha/project", json={"project_id": DEFAULT_PROJECT_ID})
+                restored = client.patch("/api/sessions/alpha/project", json={"project_id": "other"})
                 self.assertEqual(restored.status_code,200, restored.text)
                 missing_field = client.patch("/api/sessions/alpha/project", json={})
                 self.assertEqual(missing_field.status_code,422, missing_field.text)
                 blank_target = client.patch("/api/sessions/alpha/project", json={"project_id": ""})
                 self.assertEqual(blank_target.status_code,422, blank_target.text)
-                extra_field = client.patch("/api/sessions/alpha/project", json={"project_id": DEFAULT_PROJECT_ID, "extra":1})
+                extra_field = client.patch("/api/sessions/alpha/project", json={"project_id": "other", "extra":1})
                 self.assertEqual(extra_field.status_code,422, extra_field.text)
                 client.post("/api/projects", json={"name": "Archived", "project_id": "archived"})
                 client.post("/api/projects/archived/archive", json={})
                 archived_target = client.patch("/api/sessions/alpha/project", json={"project_id": "archived"})
                 self.assertEqual(archived_target.status_code,422, archived_target.text)
-                missing = client.patch("/api/sessions/missing/project", json={"project_id": DEFAULT_PROJECT_ID})
+                missing = client.patch("/api/sessions/missing/project", json={"project_id": "other"})
                 self.assertEqual(missing.status_code,404, missing.text)
                 unknown_project = client.patch("/api/sessions/alpha/project", json={"project_id": "nope"})
                 self.assertEqual(unknown_project.status_code,422, unknown_project.text)
@@ -359,15 +365,15 @@ class ProjectApiTests(unittest.TestCase):
                 deleted = client.request("DELETE", "/api/projects/work", json={"confirmation": "work"})
                 self.assertEqual(deleted.status_code,200, deleted.text)
 
-                pin = client.post("/api/navigation/pins", json={"target_type": "project", "target_id": DEFAULT_PROJECT_ID, "pinned": True})
+                pin = client.post("/api/navigation/pins", json={"target_type": "project", "target_id": "other", "pinned": True})
                 self.assertEqual(pin.status_code,200, pin.text)
-                self.assertEqual([item["target_id"] for item in pin.json()["pins"]], [DEFAULT_PROJECT_ID])
+                self.assertEqual([item["target_id"] for item in pin.json()["pins"]], ["other"])
                 session_pin = client.post("/api/navigation/pins", json={"target_type": "session", "target_id": "alpha", "pinned": True})
-                self.assertEqual([item["target_id"] for item in session_pin.json()["pins"]], [DEFAULT_PROJECT_ID, "alpha"])
+                self.assertEqual([item["target_id"] for item in session_pin.json()["pins"]], ["other", "alpha"])
 
                 reordered = client.put("/api/navigation/pins/order", json={"items": [
                     {"target_type": "session", "target_id": "alpha"},
-                    {"target_type": "project", "target_id": DEFAULT_PROJECT_ID},
+                    {"target_type": "project", "target_id": "other"},
                 ]})
                 self.assertEqual(reordered.status_code,200, reordered.text)
                 self.assertEqual([item["position"] for item in reordered.json()["pins"]], [0,1])

@@ -20,7 +20,7 @@ import { createRunStreamController } from "./run-stream-controller.js?v=combined
 import { createRunController } from "./run-controller.js?v=mcp-approval-1";
 import { createAgentStateController } from "./agent-state-controller.js";
 import { createEventStream, EVENT_STREAM_CLOSED } from "../runtime/backend-bridge.js";
-import { listMessages, uploadSessionImage, uploadSessionArtifact } from "../runtime/session-api.js?v=project-membership-2";
+import { listMessages, uploadSessionImage, uploadSessionArtifact } from "../runtime/session-api.js?v=session-archive-2";
 import { loadRunProfile, saveRunProfile } from "../runtime/settings-api.js";
 import { getAgents, getGraph, getGraphOptional, getWorkflow, getPlan, getTrace, getUsage, previewContext, getTraceStreams, getTraceStream } from "../runtime/inspector-api.js?v=trace-1";
 import { getRunStatus } from "../runtime/run-api.js?v=mcp-approval-1";
@@ -341,6 +341,7 @@ export function createSessionPane({
  }
  renderPlanAgentPicker();
  updateStopAvailability();
+ refreshSteerMode();
  shell.onViewChange?.();
  if (isActivePane() && navigationPanel?.getView?.() === "agent") navigationPanel.refresh();
  }
@@ -380,7 +381,10 @@ export function createSessionPane({
  if (running) {
  resizeComposer();
  setSteerStatus(t("runtime.steering"));
+ refreshSteerMode();
  input?.focus();
+ } else {
+ steerHintText = t("runtime.steering");
  }
  const chat = composedEl("chat");
  const guidance = composedEl("run-guidance");
@@ -391,6 +395,7 @@ export function createSessionPane({
  panel.className = "run-guidance";
  panel.innerHTML = "<strong>Agent正在执行</strong><span>可在右侧查看工具调用与用量。</span><span>停止会在当前模型与工具步骤完成后生效。</span><span>强行停止会中断当前模型请求，并立即终止已注册的 Shell工具进程。</span><span>切换工作空间不会中断后台任务，结果会保存在原会话。</span><span>运行中可直接在输入框发送调整指令，Agent会在安全的轮次边界应用。</span>";
  chat.append(panel);
+ chatView.scrollToLatestIfFollowing?.();
  }
  if (!running) guidance?.remove();
  }
@@ -398,6 +403,35 @@ export function createSessionPane({
  const receipt = await runController.control({ agent_id: selectedAgent, action: "steer", message, reason: "user_steer" });
  const target = selectedAgent === "all" ? "全部活跃 Agent" : selectedAgent;
  setSteerStatus(`已发送给 ${target}（${(receipt.target_agents || []).length}个目标）`, "applied");
+ }
+ async function sendInvoke(message) {
+ const target = selectedAgent;
+ await runController.control({ agent_id: target, action: "invoke", message, reason: "user_invoke" });
+ setSteerStatus(`已唤醒 ${target}，等待调度`, "applied");
+ }
+ function targetControlMode() {
+ if (!runActive) return "start";
+ if (selectedAgent === "all") return "steer";
+ const state = agentStateView(selectedAgent).canonical;
+ return ["running", "queued"].includes(state) ? "steer" : "invoke";
+ }
+ function refreshSteerMode() {
+ if (!runActive) return;
+ const mode = targetControlMode();
+ const invoking = mode === "invoke";
+ const composer = composedEl("composer"), input = composedEl("message"), hint = composedEl("steer-hint");
+ steerHintText = invoking
+ ? `当前选中 ${selectedAgent} 空闲 — 发送会在本次运行中唤醒它`
+ : t("runtime.steering");
+ composer?.classList.toggle("steer-mode", !invoking);
+ if (hint) hint.hidden = false;
+ if (input) input.placeholder = invoking ? "发送消息唤醒当前 Agent…" : t("runtime.adjustPlaceholder");
+ const status = composedEl("steer-status");
+ if (status && !status.classList.contains("error") && !status.classList.contains("applied")) status.textContent = steerHintText;
+ }
+ async function sendActiveMessage(message) {
+ if (targetControlMode() === "invoke") return sendInvoke(message);
+ return sendSteer(message);
  }
 
  function liveTools(data) {
@@ -482,6 +516,7 @@ export function createSessionPane({
  if (!currentAgents.some((agent) => agent.id === agentId)) agentId = "all";
  selectedAgent = agentId;
  renderAgentSelector(currentAgents);
+ refreshSteerMode();
  try { await rehydrateSelectedView({ reloadAgents: true }); }
  catch (error) { trace("Agent会话加载失败", error.message); }
  shell.onAgentChange?.(selectedAgent);
@@ -881,13 +916,34 @@ export function createSessionPane({
  setWorkspaceIndicator(targetSession, "running");
  if (targetSession === sessionId) {
  streamController.reset();
- setRunning(true); setStatus("正在执行", "running"); chatView.append({ role: "user", content: message, images });
+ chatView.append({ role: "user", content: message, images });
+ setRunning(true); setStatus("正在执行", "running");
  connectRunGraphEvents(); connectLifecycleEvents(); loadAgents().catch((error) => trace("Agent列表刷新失败", error.message));
  }
  return true;
  } catch (error) {
+ const detail = String(error?.message || "");
+ if (targetSession === sessionId && detail.includes("already has a live attempt")) {
+ await restoreRunState();
+ if (runActive) {
+ try {
+ await sendActiveMessage(message);
+ streamController.reset();
+ chatView.append({ role: "user", content: message, images });
+ setRunning(true);
+ setStatus("正在执行", "running");
+ loadAgents().catch((loadError) => trace("Agent列表刷新失败", loadError.message));
+ return true;
+ } catch (routeError) {
+ trace("接管活跃运行失败", routeError.message, null);
+ appendRunErrorBlock("发送失败，草稿已保留", routeError.message);
+ setSteerStatus(`发送失败：${routeError.message}`, "error");
+ return false;
+ }
+ }
+ }
  if (targetSession === sessionId) {
- const message = error.message === "Model is required" ? "尚未配置可用模型。请打开设置→连接器，选择或新建连接器后再运行。" : error.message;
+ const message = detail === "Model is required" ? "尚未配置可用模型。请打开设置→连接器，选择或新建连接器后再运行。" : detail;
  trace("请求失败", message, null);
  appendRunErrorBlock("发送失败，草稿已保留", message);
  setStatus("请求失败", "error");
@@ -1419,7 +1475,17 @@ export function createSessionPane({
  const draft = snapshot || { sessionId: fileSnapshot?.sessionId || sessionId, message: input?.value || "", images: [] };
  let accepted = false;
  try {
- if (runActive) { await sendSteer(draft.message); accepted = true; }
+ if (runActive) {
+   try { await sendActiveMessage(draft.message); accepted = true; }
+   catch (error) {
+     const detail = String(error?.message || "");
+     if (detail.includes("no active Agent control boundary") || detail.includes("run is finishing")) {
+       await restoreRunState();
+       if (!runActive) accepted = await start(draft.message, draft.images, draft.sessionId, files);
+       else throw error;
+     } else throw error;
+   }
+ }
  else {
  const parsed = draft.images.length || files.length ? null : parseSlashCommand(draft.message);
  if (parsed) { dispatchSlashCommand(parsed); accepted = true; }

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any
@@ -130,3 +131,18 @@ class RunGraph:
             "stop_reason": self.stop_reason,
             "checkpoint": self.checkpoint,
         }
+
+
+def compact_checkpoint_snapshot(payload: Mapping[str, object], *, omit_tasks: bool = True) -> dict[str, object]:
+    """Return the self-contained persisted snapshot shape.
+
+    The manifest remains the sole checkpoint pointer and the Trace store is the
+    task-fact authority, so snapshots need neither the previous checkpoint chain
+    nor a repeated copy of task reports.
+    """
+    snapshot = dict(payload)
+    snapshot["checkpoint"] = None
+    if omit_tasks:
+        snapshot["tasks"] = []
+        snapshot["tasks_omitted"] = True
+    return snapshot

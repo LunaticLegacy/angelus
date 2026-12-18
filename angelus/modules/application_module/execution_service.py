@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import threading
+import time
 from collections.abc import Iterator
 from dataclasses import asdict, dataclass
 from typing import TYPE_CHECKING, Any
@@ -9,7 +11,7 @@ from uuid import uuid4
 
 from ..execution_module import ExecutionAttempt, ExecutionSnapshot, ExecutionState
 from ..attachment_module.store import MAX_IMAGES_PER_RUN, MAX_IMAGES_TOTAL_BYTES
-from ..run_graph_module import RunGraphProjector
+from ..run_graph_module import RunGraphProjector, compact_checkpoint_snapshot
 from llmfetcher.swarm_module import AgentFailure
 from llmfetcher.agent import AgentRunStopped
 from llmfetcher.multimodal import UserMessage
@@ -32,6 +34,65 @@ class _JournalBinding:
     """
 
     attempt: ExecutionAttempt[object] | None = None
+
+
+_GRAPH_CHECKPOINT_EVENTS = frozenset({
+    "graph:identities",
+    "dynamic:add_agent",
+    "dynamic:remove_agent",
+    "dynamic:connect",
+    "dynamic:disconnect",
+    "dynamic:set_mapper",
+    "dynamic:set_router",
+    "task:dispatched",
+    "task:redispatched",
+    "task:reported",
+    "task:finalized",
+    "task:report_missing",
+    "agent:submitted",
+    "agent:start",
+    "agent:complete",
+    "agent:completed",
+    "agent:failed",
+    "agent:error",
+    "agent:stopped",
+    "agent:termination",
+    "agent:completion_requested",
+})
+
+
+class _GraphCheckpointCadence:
+    """Decide when a RunGraph snapshot is worth committing.
+
+    The first context checkpoint is always a recoverable snapshot.  Later
+    graph snapshots follow structural/lifecycle facts, with event-count and
+    wall-clock fallbacks that bound replay after activity-only rounds.
+    """
+
+    def __init__(self, *, event_threshold: int = 200, seconds_threshold: float = 60.0) -> None:
+        self.event_threshold = event_threshold
+        self.seconds_threshold = seconds_threshold
+        self.context_safe = False
+        self.last_seq = 0
+        self.last_at: float | None = None
+
+    def should_commit(self, event_type: str, sequence: int, now: float) -> bool:
+        """Return whether this persisted event warrants a new snapshot."""
+        if not self.context_safe:
+            return event_type == "agent:context_checkpoint"
+        if sequence <= self.last_seq:
+            return False
+        if event_type in _GRAPH_CHECKPOINT_EVENTS:
+            return True
+        if sequence - self.last_seq >= self.event_threshold:
+            return True
+        return self.last_at is not None and now - self.last_at >= self.seconds_threshold
+
+    def committed(self, sequence: int, now: float, *, context_safe: bool = False) -> None:
+        """Record a successful snapshot commit."""
+        self.context_safe = self.context_safe or context_safe
+        self.last_seq = max(self.last_seq, sequence)
+        self.last_at = now
 
 
 def _identity_facts(session: object) -> list[dict[str, object]]:
@@ -163,6 +224,9 @@ class ExecutionService:
         # scheduler starts, so even a very fast root Agent cannot outrun the
         # durable trace subscription.
         binding = _JournalBinding()
+        cadence = _GraphCheckpointCadence()
+        checkpoint_lock = threading.Lock()
+
         def _journal_hook(event: Any) -> None:
             """Journal one swarm event and commit a safe graph generation.
 
@@ -195,7 +259,7 @@ class ExecutionService:
                 persist_task_history(session)
             if event.event_type in {'agent:model_response', 'agent:model_failed', 'agent:internal_response', 'agent:internal_failed', 'agent:retry'}:
                 attempt.flush_trace()
-            attempt.journal.append(
+            journaled = attempt.journal.append(
                 event.event_type or "swarm_event", data, agent=event.agent_name,
                 message=event.message, usage=usage if isinstance(usage, dict) else {},
                 duration_ms=data.get("duration_ms") or data.get("model_duration_ms"),
@@ -213,11 +277,22 @@ class ExecutionService:
                     report_status = str(data.get("status", ""))
                     plan_status = "completed" if event.event_type == "task:reported" and report_status == "completed" else "blocked"
                     session.console.update_assignment_status(assignment_id, plan_status)
-            if event.event_type == "agent:context_checkpoint":
+            event_type = str(event.event_type or "")
+            sequence = int(journaled.get("seq", attempt.journal.cursor)) if isinstance(journaled, dict) else attempt.journal.cursor
+            with checkpoint_lock:
+                now = time.monotonic()
+                if not cadence.should_commit(event_type, sequence, now):
+                    return
                 live_graph = self._core.swarm_graph.live_view(session_id)
                 if live_graph is None:
                     return
-                round_value = data.get("round")
+                first_context = not cadence.context_safe and event_type == "agent:context_checkpoint"
+                if first_context:
+                    reason = f"{event.agent_name}:round:{data.get('round')}"
+                elif event_type in _GRAPH_CHECKPOINT_EVENTS:
+                    reason = f"{event.agent_name}:{event_type}"
+                else:
+                    reason = f"{event.agent_name}:fallback"
                 run_graph = RunGraphProjector().project(
                     session_id,
                     attempt.root.parent.parent,
@@ -234,10 +309,11 @@ class ExecutionService:
                 }
                 attempt.commit_checkpoint(
                     uuid4().hex,
-                    reason=f"{event.agent_name}:round:{round_value}",
-                    run_graph=run_graph,
+                    reason=reason,
+                    run_graph=compact_checkpoint_snapshot(run_graph),
                     recovery=recovery_descriptor,
                 )
+                cadence.committed(attempt.journal.cursor, time.monotonic(), context_safe=first_context)
         def journal_hook(event):
             from llmfetcher.events import TracePersistenceError
             try:
@@ -306,6 +382,9 @@ class ExecutionService:
                     if node.get("kind") == "agent" and isinstance(agent_name, str):
                         run_control.for_agent(agent_name)
             session.run_control = run_control
+            invoker = getattr(session.swarm, "invoke_agent", None)
+            if callable(invoker):
+                run_control.bind_invoker(invoker)
             try:
                 user_input = UserMessage(text=message, images=image_refs) if image_refs else message
                 run_kwargs: dict[str, object] = {"control": run_control}
@@ -338,6 +417,7 @@ class ExecutionService:
             finally:
                 from .task_history_service import persist_task_history
                 persist_task_history(session)
+                run_control.unbind_invoker()
                 _remove_journal_hook(session.swarm, journal_hook)
                 session.run_control = None
 
@@ -456,8 +536,9 @@ class ExecutionService:
         Args:
             session_id: Session owning the current execution attempt.
             agent_id: ``all`` or one live graph Agent identity.
-            action: ``steer``, ``stop``, or ``force_stop``.
-            message: Required steering instruction; ignored by stop actions.
+            action: ``steer``, ``invoke``, ``stop``, or ``force_stop``.
+            message: Required instruction for ``steer``/``invoke``; ignored
+                by stop actions.
             reason: Journal-safe explanation for a stop request.
 
         Returns:
@@ -476,7 +557,13 @@ class ExecutionService:
         control = session.run_control
         if snapshot is None or snapshot.state not in {ExecutionState.RUNNING, ExecutionState.STOPPING, ExecutionState.FORCE_STOPPING} or control is None:
             raise RuntimeError("Session has no active Agent control boundary")
-        if action == "steer":
+        if action == "invoke":
+            if snapshot.state != ExecutionState.RUNNING:
+                raise RuntimeError("Session is stopping; cannot invoke another Agent")
+            targets = control.invoke(agent_id, message)
+            steer_id = None
+            queued = True
+        elif action == "steer":
             steering = control.steer(agent_id, message)
             targets = steering.target_agents
             steer_id = steering.steer_id
@@ -491,7 +578,7 @@ class ExecutionService:
             session.runtime_agents_dirty = True
             queued = False
         else:
-            raise ValueError("action must be steer, stop, or force_stop")
+            raise ValueError("action must be steer, invoke, stop, or force_stop")
         session.execution.attempt.journal.append(
             "agent:control",
             {"agent_id": agent_id, "action": action, "target_agents": list(targets), "reason": reason,

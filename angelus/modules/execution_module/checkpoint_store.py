@@ -13,15 +13,23 @@ from typing import Any
 from .journal import ExecutionJournal
 
 
-def _write_json_atomically(path: Path, payload: dict[str, Any]) -> str:
+def _json_bytes(payload: dict[str, Any], *, compact: bool = False) -> bytes:
+    """Encode one JSON document with the checkpoint writer's canonical shape."""
+    if compact:
+        return json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    return json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True).encode("utf-8")
+
+
+def _write_json_atomically(path: Path, payload: dict[str, Any], *, compact: bool = False) -> str:
     """Durably replace one JSON document and return its SHA-256 digest.
 
     The digest is calculated from the exact committed bytes and recorded by a
     checkpoint manifest, allowing a recovery reader to reject torn/corrupt
-    generations without consulting process memory.
+    generations without consulting process memory.  Run-graph snapshots pass
+    ``compact=True``; manifests and other human-facing JSON keep indentation.
     """
     path.parent.mkdir(parents=True, exist_ok=True)
-    encoded = json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True).encode("utf-8")
+    encoded = _json_bytes(payload, compact=compact)
     descriptor, temporary_name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=path.parent)
     try:
         with os.fdopen(descriptor, "wb") as handle:
@@ -42,6 +50,34 @@ def _write_json_atomically(path: Path, payload: dict[str, Any]) -> str:
         except FileNotFoundError:
             pass
         raise
+
+
+def _prune_run_graphs(attempt_root: Path, *, keep: set[Path | None]) -> None:
+    """Delete superseded run-graph generations after a manifest commit.
+
+    The current file and the previous manifest's file are retained so a reader
+    that loaded the old manifest can still finish opening its snapshot.  Only
+    regular ``*.json`` files inside ``run-graph/`` are removed; cleanup errors
+    never invalidate the committed manifest.
+    """
+    graph_dir = attempt_root / "run-graph"
+    if not graph_dir.is_dir() or graph_dir.is_symlink():
+        return
+    retained = {path.resolve() for path in keep if path is not None}
+    try:
+        candidates = list(graph_dir.glob("*.json"))
+    except OSError:
+        return
+    for candidate in candidates:
+        if candidate.is_symlink() or not candidate.is_file():
+            continue
+        try:
+            resolved = candidate.resolve()
+            if resolved in retained or resolved.parent != graph_dir.resolve():
+                continue
+            candidate.unlink()
+        except OSError:
+            continue
 
 
 class CheckpointStore:
@@ -83,12 +119,30 @@ class CheckpointStore:
         Returns:
             Updated manifest containing the journal-committed checkpoint ref.
         """
+        try:
+            existing = json.loads(self.manifest_path.read_text(encoding="utf-8"))
+            previous_manifest = dict(existing) if isinstance(existing, dict) else {}
+        except (OSError, json.JSONDecodeError):
+            previous_manifest = {}
+        previous_graph: Path | None = None
+        previous_checkpoint = previous_manifest.get("checkpoint")
+        previous_ref = previous_checkpoint.get("run_graph") if isinstance(previous_checkpoint, dict) else None
+        previous_relative = previous_ref.get("path") if isinstance(previous_ref, dict) else None
+        if isinstance(previous_relative, str) and previous_relative:
+            candidate = (self.attempt_root / previous_relative).resolve()
+            graph_root = (self.attempt_root / "run-graph").resolve()
+            if candidate.parent == graph_root and candidate.is_file() and not candidate.is_symlink():
+                previous_graph = candidate
         run_graph_ref: dict[str, str] | None = None
+        graph_path: Path | None = None
         if run_graph is not None:
-            path = self.attempt_root / "run-graph" / f"{generation}.json"
+            graph_path = self.attempt_root / "run-graph" / f"{generation}.json"
+            snapshot = dict(run_graph)
+            # Snapshots are self-contained; the manifest is the sole pointer.
+            snapshot["checkpoint"] = None
             run_graph_ref = {
-                "path": str(path.relative_to(self.attempt_root)),
-                "sha256": _write_json_atomically(path, run_graph),
+                "path": str(graph_path.relative_to(self.attempt_root)),
+                "sha256": _write_json_atomically(graph_path, snapshot, compact=True),
             }
         checkpoint = {
             "generation": generation,
@@ -100,15 +154,13 @@ class CheckpointStore:
         if recovery is not None:
             checkpoint["recovery"] = recovery
         committed = self.journal.append("checkpoint_committed", checkpoint)
-        try:
-            existing = json.loads(self.manifest_path.read_text(encoding="utf-8"))
-            manifest = dict(existing) if isinstance(existing, dict) else {}
-        except (OSError, json.JSONDecodeError):
-            manifest = {}
+        manifest = dict(previous_manifest)
         manifest.update({
             "schema_version": 1,
             "execution_id": self.journal.execution_id,
             "checkpoint": {**checkpoint, "committed_event_id": committed["event_id"], "event_offset": committed["offset"]},
         })
         _write_json_atomically(self.manifest_path, manifest)
+        if graph_path is not None:
+            _prune_run_graphs(self.attempt_root, keep={graph_path, previous_graph})
         return manifest

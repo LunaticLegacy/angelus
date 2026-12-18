@@ -653,5 +653,50 @@ class SelectedAgentStopTests(unittest.TestCase):
                     self.assertNotIn("execution_failed", event_types)
 
 
+class LiveAgentInvokeControlTests(unittest.TestCase):
+    """Live user invocation stays inside the single active attempt."""
+
+    def test_control_invoke_routes_through_bound_swarm(self) -> None:
+        """The service binds the live swarm callback and journals invoke."""
+
+        class InvokableSwarm(_BlockingSwarm):
+            def __init__(self) -> None:
+                super().__init__()
+                self.invoked: list[tuple[str, str]] = []
+
+            def invoke_agent(self, agent_name: str, message: object) -> bool:
+                self.invoked.append((agent_name, str(message)))
+                return True
+
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            core = AngelusCore(state_root=root / "state")
+            core.session_service.create("demo", "Demo", root)
+            session = core.sessions.get("demo")
+            swarm = InvokableSwarm()
+            session.swarm = swarm  # type: ignore[assignment]
+            session.agents = [object()]  # type: ignore[list-item]
+            core.session_service.ensure_coordinator = lambda *args, **kwargs: None
+
+            core.execution_service.start("demo", "hello")
+            try:
+                self.assertTrue(swarm.entered.wait(2))
+                receipt = core.execution_service.control(
+                    "demo", "coordinator", "invoke", "处理另一项工作", "user_invoke"
+                )
+                self.assertEqual(receipt.action, "invoke")
+                self.assertEqual(receipt.target_agents, ("coordinator",))
+                self.assertEqual(swarm.invoked, [("coordinator", "处理另一项工作")])
+            finally:
+                swarm.release.set()
+                self.assertTrue(session.execution.wait(3))
+
+            self.assertEqual(session.execution.snapshot().state, ExecutionState.COMPLETED)
+            attempt = session.execution.attempt
+            assert attempt is not None
+            controls = [event for event in attempt.journal.events() if event["type"] == "agent:control"]
+            self.assertEqual(controls[-1]["data"]["action"], "invoke")
+
+
 if __name__ == "__main__":
     unittest.main()

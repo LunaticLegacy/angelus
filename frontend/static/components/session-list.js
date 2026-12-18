@@ -1,15 +1,13 @@
 import { t } from "../i18n.js";
 import { escapeHtml } from "./dom.js";
-import { isSessionMovable } from "../state/workspace-model.js?v=projects-2";
-
-const UNASSIGNED_PROJECT = "__unassigned__";
+import { UNASSIGNED_GROUP, isSessionMovable } from "../state/workspace-model.js?v=projects-3";
 
 /** Render persistent pins, the project tree and the active Session Agent list. */
 export function renderSessionList({
     select, recent, pinned,
     sessions, projects, pins, selectedId, currentProjectId, expandedProjects,
     onSelect, onOpen, onDelete,
-    onSelectProject, onToggleProject, onPin, onReorderPins, onOpenProjectNotes, onDeleteProject, onMoveSession, onRenameSession, onSplitSession,
+    onSelectProject, onToggleProject, onPin, onReorderPins, onOpenProjectNotes, onDeleteProject, onMoveSession, onRenameSession, onSplitSession, onExportSession,
     hydrateIcons,
  statusFor = (session) => session.status || "idle",
 }) {
@@ -35,7 +33,7 @@ export function renderSessionList({
         sessions: [],
     }]));
     for (const session of sessions) {
-        const key = session.project_id ?? UNASSIGNED_PROJECT;
+        const key = session.project_id ?? UNASSIGNED_GROUP;
         if (!groupsById.has(key)) {
             groupsById.set(key, {
                 id: key,
@@ -114,6 +112,12 @@ export function renderSessionList({
             onMoveSession?.(button.dataset.sessionMove, button.dataset.sessionName);
         });
     });
+    recent.querySelectorAll("[data-session-export]").forEach((button) => {
+        button.addEventListener("click", (event) => {
+            event.stopPropagation();
+            onExportSession?.(button.dataset.sessionExport, button.dataset.sessionName);
+        });
+    });
     recent.querySelectorAll("[data-project-toggle]").forEach((button) => {
         button.addEventListener("click", (event) => {
             event.stopPropagation();
@@ -160,11 +164,8 @@ function projectMarkup(group, { selectedId, currentProjectId, expanded, pinnedSe
         .map((session) => sessionMarkup(session, selectedId, group, pinnedSessionIds.has(session.id), statusFor(session)))
         .join("");
     const hasSessions = group.sessions.length >0;
-    const isDefault = group.id === "personal";
-    const deleteDisabled = isDefault || hasSessions;
-    const deleteLabel = isDefault
-        ? t("nav.deleteDefaultProject")
-        : hasSessions ? t("nav.deleteProjectDisabled") : t("nav.deleteProject");
+    const deleteDisabled = hasSessions;
+    const deleteLabel = hasSessions ? t("nav.deleteProjectDisabled") : t("nav.deleteProject");
     const pinButton = group.kind === "project"
         ? `<button class="pin-toggle ${pinned ? "is-pinned" : ""}" type="button" data-pin-type="project" data-pin-id="${escapeHtml(group.id)}" data-pin-toggle aria-pressed="${pinned}" title="${escapeHtml(pinned ? t("nav.unpin") : t("nav.pin"))}" aria-label="${escapeHtml(pinned ? t("nav.unpin") : t("nav.pin"))}" data-icon="star"></button>`
         : "";
@@ -187,6 +188,7 @@ function sessionMarkup(session, selectedId, group, pinned, statusValue) {
       <button type="button" role="menuitem" data-session-rename="${id}" data-session-name="${name}" data-icon="edit">${label("session.rename")}</button>
       <button type="button" role="menuitem" data-session-move="${id}" data-session-name="${name}" ${moveDisabled ? "disabled" : ""} title="${moveLabel}" aria-label="${moveLabel}" data-icon="move">${label("session.move")}</button>
       <button type="button" role="menuitem" data-session-open="${id}" data-icon="external">${label("session.openDirectory")}</button>
+      <button type="button" role="menuitem" data-session-export="${id}" data-session-name="${name}" data-icon="download">${label("session.exportAction")}</button>
       <button type="button" role="menuitem" class="danger" data-session-delete="${id}" data-session-name="${name}" data-icon="trash">${label("session.deleteAction")}</button>
     </div></div>`;
     return `<article class="recent-session ${active}" data-session-id="${id}" data-status="${status}" data-session-name="${name}" data-project-name="${projectName}"><div class="recent-session-header">${active ? `<button class="session-expand" type="button" data-session-expand aria-controls="session-agent-nav" aria-expanded="true" aria-label="${escapeHtml(t("agentNav.toggle"))}">⌄</button>` : ""}<button class="recent-session-select" type="button" data-session-select="${id}" title="${name}"><span>${name}</span></button>${actions}</div>${active ? '<nav id="session-agent-nav" class="session-agent-nav" aria-label="' + label("agentNav.navigation") + '"><label class="session-agent-search"><span class="sr-only">' + label("agentNav.search") + '</span><input id="agent-search" type="search" placeholder="' + label("agentNav.search") + '" aria-controls="agent-row" autocomplete="off" /></label><div id="agent-row" class="session-agent-list"></div></nav>' : ""}</article>`;
