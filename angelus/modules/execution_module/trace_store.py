@@ -16,9 +16,10 @@ from typing import Any, Iterator
 
 from llmfetcher.llm_types.json import JsonValue
 
-from .trace_codec import JSON, TEXT, MAX_CONTENT, canonical
+from .trace_codec import JSON, TEXT, MAX_CONTENT, canonical, request_node_id
 
 TERMINAL = ('completed', 'stopped', 'failed', 'interrupted')
+SCHEMA_VERSION = 2
 
 
 class TraceStore:
@@ -54,6 +55,8 @@ class TraceStore:
                             if statement.strip() not in ('BEGIN IMMEDIATE;','COMMIT;'):
                                 db.execute(statement)
                             statement=''
+                if db.execute('PRAGMA user_version').fetchone()[0] != SCHEMA_VERSION:
+                    raise ValueError('unsupported trace database version')
                 db.commit()
             from .checkpoint_store import _write_json_atomically
             _write_json_atomically(entry, {'format': 'angelus.trace', 'format_version': 1,
@@ -66,7 +69,7 @@ class TraceStore:
         self.session_id = metadata['session_id']
         self.available = True
         with self.connection() as db:
-            if db.execute('PRAGMA user_version').fetchone()[0] != 1:
+            if db.execute('PRAGMA user_version').fetchone()[0] != SCHEMA_VERSION:
                 raise ValueError('unsupported trace database version')
 
     @contextmanager
@@ -159,11 +162,11 @@ class TraceStore:
         import uuid
         event_id = event_id or uuid.uuid4().hex
         # Canonical payload digest guards idempotent retries, never implicit str.
-        fingerprint = hashlib.sha256(canonical([event_type, data, agent, message, usage, duration_ms])).hexdigest()
+        fingerprint = hashlib.sha256(canonical([event_type, data, agent, message, usage, duration_ms])).digest()
         with self.connection(write=True) as db:
             prior = db.execute('SELECT * FROM events WHERE event_id=?', (event_id,)).fetchone()
             if prior:
-                if prior['execution_id'] != execution_id or json.loads(prior['metadata_json']).get('_fingerprint') != fingerprint:
+                if prior['execution_id'] != execution_id or bytes(prior['fingerprint']) != fingerprint:
                     raise ValueError('trace event identity conflict')
                 return self._event(db, prior, hydrate=True)
             row = db.execute('SELECT * FROM executions WHERE execution_id=?', (execution_id,)).fetchone()
@@ -173,18 +176,20 @@ class TraceStore:
                 raise ValueError('cannot append to terminal trace execution')
             seq = row['last_event_seq'] + 1
             links, small, bodies = ingest(self, db, execution_id, event_type, data, agent, usage, duration_ms)
-            small['_fingerprint'] = fingerprint
             encoded = canonical(small)
             if len(encoded) > 8192:
                 bodies['_metadata'] = small
-                small = {'_fingerprint': fingerprint}
+                small = {}
             if len(message.encode('utf-8')) > 512:
                 bodies['_message'] = message
                 message = ''
-            db.execute('INSERT INTO events VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',
-                (execution_id,seq,event_id,event_type,time.time(),agent or None,
+            db.execute(
+                'INSERT INTO events(execution_id,seq,event_id,fingerprint,type,timestamp,agent_id,'
+                'invocation_id,call_id,attempt_id,tool_id,message,metadata_json) '
+                'VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',
+                (execution_id,seq,event_id,fingerprint,event_type,time.time(),agent or None,
                  links.get('invocation_id'),links.get('call_id'),links.get('attempt_id'),links.get('tool_id'),
-                 message,canonical(small).decode(),))
+                 message,canonical(small).decode()))
             for slot, value in bodies.items():
                 content_id = self.put(db, value, TEXT if isinstance(value,str) else JSON)
                 db.execute('INSERT INTO event_contents VALUES(?,?,?,?,?)', (execution_id,seq,slot,0,content_id))
@@ -195,14 +200,13 @@ class TraceStore:
     def _event(self, db: sqlite3.Connection, row: sqlite3.Row, *, hydrate: bool = False) -> dict[str, Any]:
         """Rebuild an event envelope; hydrate large fields only when explicitly requested."""
         data = json.loads(row['metadata_json'])
-        data.pop('_fingerprint', None)
         data.update({key:row[key] for key in ('invocation_id','call_id','attempt_id','tool_id') if row[key] is not None})
         message = row['message']
         if hydrate:
             for ref in db.execute('SELECT slot,content_id FROM event_contents WHERE execution_id=? AND event_seq=? ORDER BY slot,ordinal', (row['execution_id'],row['seq'])):
                 value = self.get(db, ref['content_id'])
                 if ref['slot'] == '_metadata':
-                    data.update(value); data.pop('_fingerprint',None)
+                    data.update(value)
                 elif ref['slot'] == '_message':
                     message = value
                 else:
@@ -248,8 +252,40 @@ class TraceStore:
         with self.connection() as db:
             return self._request(db, attempt_id)
 
+    def _request_section(self, db: sqlite3.Connection, head_id: str | None, count: int, section: str) -> list[Any]:
+        """Walk one request-node chain from its head and verify every link."""
+        if head_id is None:
+            if count != 0:
+                raise ValueError('trace request chain integrity failure')
+            return []
+        if count <= 0:
+            raise ValueError('trace request chain integrity failure')
+        rows = db.execute(
+            'WITH RECURSIVE chain(node_id,parent_id,section,content_id,depth) AS ('
+            ' SELECT node_id,parent_id,section,content_id,depth FROM request_nodes WHERE node_id=?'
+            ' UNION ALL'
+            ' SELECT n.node_id,n.parent_id,n.section,n.content_id,n.depth FROM request_nodes n'
+            ' JOIN chain c ON n.node_id=c.parent_id WHERE n.depth=c.depth-1'
+            ') SELECT node_id,parent_id,section,content_id,depth FROM chain ORDER BY depth ASC',
+            (head_id,),
+        ).fetchall()
+        if len(rows) != count or [row['depth'] for row in rows] != list(range(1, count + 1)):
+            raise ValueError('trace request chain integrity failure')
+        parent: str | None = None
+        values: list[Any] = []
+        for row in rows:
+            if row['section'] != section or row['parent_id'] != parent:
+                raise ValueError('trace request chain integrity failure')
+            if request_node_id(section, row['parent_id'], row['content_id']) != row['node_id']:
+                raise ValueError('trace request chain integrity failure')
+            values.append(self.get(db, row['content_id']))
+            parent = row['node_id']
+        if parent != head_id:
+            raise ValueError('trace request chain integrity failure')
+        return values
+
     def _request(self, db: sqlite3.Connection, attempt_id: str) -> dict[str, Any]:
-        """Read request items in ordinal order and verify the reconstructed request hash."""
+        """Reconstruct request sections from prefix chains and verify the request hash."""
         row = db.execute('SELECT * FROM call_attempts WHERE attempt_id=?', (attempt_id,)).fetchone()
         if row is None:
             raise KeyError('unknown trace attempt')
@@ -258,8 +294,9 @@ class TraceStore:
             if not isinstance(body, dict):
                 raise ValueError('trace request parameters must be a JSON object')
             for section in ('messages','tools'):
-                refs = db.execute('SELECT * FROM request_items WHERE attempt_id=? AND section=? ORDER BY ordinal',(attempt_id,section)).fetchall()
-                body[section] = [self.get(db,ref['content_id']) for ref in refs]
+                body[section] = self._request_section(
+                    db, row[f'{section}_head_id'], row[f'{section}_count'], section
+                )
             if hashlib.sha256(canonical(body)).hexdigest() != row['request_sha256']:
                 raise ValueError('trace request integrity failure')
         return {'attempt_id':attempt_id,'format':row['request_format'], 'completeness':row['request_completeness'],'request':body}
@@ -285,8 +322,7 @@ class TraceStore:
                     attempt['usage']=self.get(db,attempt['usage_id'])
                     attempt['parameters']=self.get(db,attempt['parameters_id']) or {}
                     attempt['tool_names']=[t[0] for t in db.execute('SELECT tool_name FROM tool_calls WHERE attempt_id=? ORDER BY ordinal',(attempt['attempt_id'],)) if t[0]]
-                    counts=db.execute('SELECT section,COUNT(*) FROM request_items WHERE attempt_id=? GROUP BY section',(attempt['attempt_id'],)).fetchall()
-                    attempt['counts']={r[0]:r[1] for r in counts}
+                    attempt['counts']={section:attempt[f'{section}_count'] for section in ('messages','tools') if attempt[f'{section}_count']}
                     index=db.execute("SELECT metadata_json FROM events WHERE execution_id=? AND attempt_id=? AND type='agent:remote_request' ORDER BY seq LIMIT 1",(execution_id,attempt['attempt_id'])).fetchone()
                     attempt['request_index']=json.loads(index[0]).get('request',{}) if index else {}
                 values.append(value)

@@ -144,6 +144,8 @@
 已确认取消旧 trace schema 兼容。[新版设计](.modular/trace-storage-schema-design.md)及[十一表 DDL](.modular/trace-storage-schema.sql)已形成，运行时已接入并完成本地回归；真实会话未改动。
 
 - [x] 完成 Trace v1 用户验收：新执行、多 Agent、重试/停止、刷新恢复、请求复制和调用面板。自动回归、空间基准、trace_buffer/trace_ingest 类型注解及 docstring 已完成。
+- [x] 完成 Trace v2 设计与实现：前缀共享 `request_nodes`、短标量 metadata、`events.fingerprint` 列及 schema 清理；仅新库生效、`user_version=2`，显式拒绝 v1。使用临时目录通过定向回归、相关回归和合成基准；真实会话未改动，未提交。
+    - [ ] 用户验收 Trace v2（[设计稿](.modular/trace-storage-v2-design.md)）及 worktree 提交；真实会话副本空间收益待独立验证。
 
 ## Projects（项目组）/ Pinned（置顶）与侧栏重做（2026-12-17）
 

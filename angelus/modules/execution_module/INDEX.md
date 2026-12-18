@@ -43,19 +43,19 @@ A root AgentRunStopped records execution_stopped even when only the Agent-local
 controller was stopped. Other exceptions remain failures unless globally stopped.
 
 
-## Trace v1 存储契约（2026-12-17）
+## Trace v2 存储契约
 
 | 文件 | 职责 |
 |---|---|
-| trace_store.py | Session trace.json / trace.sqlite3；短事务、去重块、事件 seq、请求有序引用和流范围读取。 |
-| trace_ingest.py | 事件到 invocation/call/attempt/tool 生命周期的映射，TraceWriter 窄接口；不提交调用者事务。 |
-| trace_codec.py | 媒体类型、规范 JSON 与内容大小契约；独立叶依赖。 |
-| trace_schema.sql | 仅新库的十一表运行时 DDL；随 wheel 打包。 |
+| trace_store.py | Session trace.json / trace.sqlite3；短事务、去重块、事件 seq、前缀共享请求链和流范围读取。 |
+| trace_ingest.py | 事件到 invocation/call/attempt/tool 生命周期的映射，TraceWriter 窄接口；请求节点链与事件元数据/正文拆分；不提交调用者事务。 |
+| trace_codec.py | 媒体类型、规范 JSON、请求节点摘要与内容大小契约；独立叶依赖。 |
+| trace_schema.sql | 仅新库的 Trace v2 十一表运行时 DDL（`user_version=2`）；随 wheel 打包。 |
 | trace_buffer.py | 类型化 StreamHead；250ms/32KiB 合并批次、1MiB 片段边界、错误保留与终态 flush。 |
 | journal.py / journal_tail.py | 基于 TraceStore 的领域兼容接口，游标为 SQL seq；不读写 NDJSON。 |
 
-旧格式不迁移、不回退。缓冲器通过 open_stream/append_chunk 调用存储，无直接 SQL。
-SQL/哈希/请求和失败恢复验证见 test_trace_store.py；字节流并发与定时器见 test_trace_stream_buffer.py。
+v1 数据库不迁移、不回退并显式报不支持；v2 仅用于新库。缓冲器通过 open_stream/append_chunk 调用存储，无直接 SQL。
+SQL/哈希/请求链和失败恢复验证见 test_trace_store.py；字节流并发与定时器见 test_trace_stream_buffer.py。
 
 <!-- BEGIN GENERATED SYMBOL MAP -->
 
@@ -97,34 +97,38 @@ SQL/哈希/请求和失败恢复验证见 test_trace_store.py；字节流并发�
 | [trace_buffer.py](trace_buffer.py#L160) | `TraceBuffer.flush` | `None` | `None` | Commit every pending byte or raise the retained/store write failure. |
 | [trace_buffer.py](trace_buffer.py#L171) | `TraceBuffer.close` | `None` | `None` | Flush the tail and stop the timer; repeated successful closes are safe. |
 | [trace_buffer.py](trace_buffer.py#L188) | `TraceBuffer._run` | `None` | `None` | Flush on the timer until stopped or the first store error is retained. |
-| [trace_codec.py](trace_codec.py#L11) | `canonical` | `value: object` | `bytes` | Encode compact UTF-8 JSON with ordered arrays and sorted object keys. |
-| [trace_ingest.py](trace_ingest.py#L27) | `TraceWriter.put` | `db: sqlite3.Connection, value: object, media_type: str` | `str` | Store immutable content and return its media-aware hash identity. |
-| [trace_ingest.py](trace_ingest.py#L33) | `TraceWriter.get` | `db: sqlite3.Connection, identity: str \| None` | `JsonValue` | Decode verified content; a missing identity denotes unknown data. |
-| [trace_ingest.py](trace_ingest.py#L37) | `TraceWriter.seal_stream` | `db: sqlite3.Connection, stream_id: str, state: Literal['completed', 'interrupted']` | `str` | Seal committed bytes and return the immutable text body identity. |
-| [trace_ingest.py](trace_ingest.py#L53) | `_identity` | `data: JsonObject, field: str` | `str \| None` | Read an optional nonempty identity without coercing unknown JSON values. |
-| [trace_ingest.py](trace_ingest.py#L62) | `_object` | `value: JsonValue, field: str` | `JsonObject` | Validate a structured event object before using its keys as trace facts. |
-| [trace_ingest.py](trace_ingest.py#L68) | `_objects` | `value: JsonValue, field: str` | `list[JsonObject]` | Validate an ordered JSON-object array without dropping invalid elements. |
-| [trace_ingest.py](trace_ingest.py#L74) | `ingest` | `store: TraceWriter, db: sqlite3.Connection, execution: str, etype: str, data: JsonObject \| None, agent: str, usage: dict[str, int] \| None, duration: float \| None` | `tuple[TraceLinks, JsonObject, JsonObject]` | Apply an observed fact and split its event index from large content. |
-| [trace_ingest.py](trace_ingest.py#L243) | `finish_attempt` | `store: TraceWriter, db: sqlite3.Connection, attempt: str, state: AttemptTerminalState, data: JsonObject` | `None` | Settle one dispatch and its streams inside the current write transaction. |
-| [trace_store.py](trace_store.py#L73) | `TraceStore.connection` | `write: bool` | `Iterator[sqlite3.Connection]` | Open a short read snapshot or serialized write transaction; always close it. |
-| [trace_store.py](trace_store.py#L90) | `TraceStore.put` | `db: sqlite3.Connection, value: object, media_type: str` | `str` | Deduplicate canonical content without mutating existing blocks; return its hash. |
-| [trace_store.py](trace_store.py#L110) | `TraceStore._raw` | `row: sqlite3.Row` | `bytes` | Decode bounded content and verify codec length and media-aware SHA-256. |
-| [trace_store.py](trace_store.py#L126) | `TraceStore.get` | `db: sqlite3.Connection, identity: str \| None` | `JsonValue` | Read verified JSON/text, preserving None as unknown rather than empty text. |
-| [trace_store.py](trace_store.py#L136) | `TraceStore.register_execution` | `execution_id: str, attempt_number: int` | `None` | Register a new preparing execution without resetting an existing lifecycle. |
-| [trace_store.py](trace_store.py#L142) | `TraceStore.has_execution` | `execution_id: str` | `bool` | Check registration without creating a store or synthesizing missing history. |
-| [trace_store.py](trace_store.py#L148) | `TraceStore.last_seq` | `execution_id: str` | `int` | Return the committed per-execution sequence; an absent execution has zero facts. |
-| [trace_store.py](trace_store.py#L156) | `TraceStore.append` | `execution_id: str, event_type: str, data: dict[str, Any], agent: str, message: str, usage: dict[str, int] \| None, duration_ms: float \| None, event_id: str \| None` | `dict[str, Any]` | Commit mapped entities, content references and one idempotent event atomically. |
-| [trace_store.py](trace_store.py#L195) | `TraceStore._event` | `db: sqlite3.Connection, row: sqlite3.Row, hydrate: bool` | `dict[str, Any]` | Rebuild an event envelope; hydrate large fields only when explicitly requested. |
-| [trace_store.py](trace_store.py#L231) | `TraceStore.events` | `execution_id: str, after: int, before: int \| None, limit: int, reverse: bool, hydrate: bool, types: tuple[str, ...] \| None` | `list[dict[str, Any]]` | Seek bounded indexed seq ranges in one snapshot; before is exclusive. |
-| [trace_store.py](trace_store.py#L246) | `TraceStore.request` | `attempt_id: str` | `dict[str, Any]` | Reconstruct an ordered provider-neutral dispatch and its capture completeness. |
-| [trace_store.py](trace_store.py#L251) | `TraceStore._request` | `db: sqlite3.Connection, attempt_id: str` | `dict[str, Any]` | Read request items in ordinal order and verify the reconstructed request hash. |
-| [trace_store.py](trace_store.py#L267) | `TraceStore.call_rows` | `execution_id: str, agent: str \| None, before: tuple[int, int] \| None, limit: int` | `list[dict[str, Any]]` | Read lightweight call pages in stable invocation/call registration order. |
-| [trace_store.py](trace_store.py#L295) | `TraceStore.call_detail` | `call_id: str` | `dict[str, Any]` | Load attempts, tools and historical content for one selected logical call. |
-| [trace_store.py](trace_store.py#L315) | `TraceStore.open_stream` | `execution_id: str, attempt_id: str, channel: str, tool_id: str \| None` | `str` | Commit a stream header before publishing its first live delta. |
-| [trace_store.py](trace_store.py#L346) | `TraceStore.append_chunk` | `stream_id: str, raw: bytes, expected_revision: int` | `None` | Commit one contiguous UTF-8 batch only if the open head revision matches. |
-| [trace_store.py](trace_store.py#L358) | `TraceStore.seal_stream` | `db: sqlite3.Connection, stream_id: str, state: str` | `str` | Atomically replace committed chunks with one immutable body; preserve offsets. |
-| [trace_store.py](trace_store.py#L373) | `TraceStore.stream` | `stream_id: str, after_byte: int, max_bytes: int` | `dict[str, Any]` | Read a bounded UTF-8 range from open chunks or a sealed body in one snapshot. |
-| [trace_store.py](trace_store.py#L398) | `TraceStore.stream_headers` | `execution_id: str` | `list[dict[str, Any]]` | List stream ownership and durable progress without decoding stream bodies. |
+| [trace_codec.py](trace_codec.py#L13) | `request_node_id` | `section: str, parent_id: str \| None, content_id: str` | `str` | Return the content-addressed identity of one request-prefix node. |
+| [trace_codec.py](trace_codec.py#L26) | `canonical` | `value: object` | `bytes` | Encode compact UTF-8 JSON with ordered arrays and sorted object keys. |
+| [trace_ingest.py](trace_ingest.py#L26) | `TraceWriter.put` | `db: sqlite3.Connection, value: object, media_type: str` | `str` | Store immutable content and return its media-aware hash identity. |
+| [trace_ingest.py](trace_ingest.py#L32) | `TraceWriter.get` | `db: sqlite3.Connection, identity: str \| None` | `JsonValue` | Decode verified content; a missing identity denotes unknown data. |
+| [trace_ingest.py](trace_ingest.py#L36) | `TraceWriter.seal_stream` | `db: sqlite3.Connection, stream_id: str, state: Literal['completed', 'interrupted']` | `str` | Seal committed bytes and return the immutable text body identity. |
+| [trace_ingest.py](trace_ingest.py#L52) | `_identity` | `data: JsonObject, field: str` | `str \| None` | Read an optional nonempty identity without coercing unknown JSON values. |
+| [trace_ingest.py](trace_ingest.py#L61) | `_object` | `value: JsonValue, field: str` | `JsonObject` | Validate a structured event object before using its keys as trace facts. |
+| [trace_ingest.py](trace_ingest.py#L67) | `_objects` | `value: JsonValue, field: str` | `list[JsonObject]` | Validate an ordered JSON-object array without dropping invalid elements. |
+| [trace_ingest.py](trace_ingest.py#L73) | `_short_scalar` | `value: JsonValue` | `bool` | Return whether a JSON scalar fits the 256-byte metadata budget. |
+| [trace_ingest.py](trace_ingest.py#L84) | `_request_chain` | `db: sqlite3.Connection, store: TraceWriter, section: str, items: list[JsonObject]` | `tuple[str \| None, int]` | Persist one prefix-sharing request chain and return its head and length. |
+| [trace_ingest.py](trace_ingest.py#L106) | `ingest` | `store: TraceWriter, db: sqlite3.Connection, execution: str, etype: str, data: JsonObject \| None, agent: str, usage: dict[str, int] \| None, duration: float \| None` | `tuple[TraceLinks, JsonObject, JsonObject]` | Apply an observed fact and split its event index from large content. |
+| [trace_ingest.py](trace_ingest.py#L295) | `finish_attempt` | `store: TraceWriter, db: sqlite3.Connection, attempt: str, state: AttemptTerminalState, data: JsonObject` | `None` | Settle one dispatch and its streams inside the current write transaction. |
+| [trace_store.py](trace_store.py#L76) | `TraceStore.connection` | `write: bool` | `Iterator[sqlite3.Connection]` | Open a short read snapshot or serialized write transaction; always close it. |
+| [trace_store.py](trace_store.py#L93) | `TraceStore.put` | `db: sqlite3.Connection, value: object, media_type: str` | `str` | Deduplicate canonical content without mutating existing blocks; return its hash. |
+| [trace_store.py](trace_store.py#L113) | `TraceStore._raw` | `row: sqlite3.Row` | `bytes` | Decode bounded content and verify codec length and media-aware SHA-256. |
+| [trace_store.py](trace_store.py#L129) | `TraceStore.get` | `db: sqlite3.Connection, identity: str \| None` | `JsonValue` | Read verified JSON/text, preserving None as unknown rather than empty text. |
+| [trace_store.py](trace_store.py#L139) | `TraceStore.register_execution` | `execution_id: str, attempt_number: int` | `None` | Register a new preparing execution without resetting an existing lifecycle. |
+| [trace_store.py](trace_store.py#L145) | `TraceStore.has_execution` | `execution_id: str` | `bool` | Check registration without creating a store or synthesizing missing history. |
+| [trace_store.py](trace_store.py#L151) | `TraceStore.last_seq` | `execution_id: str` | `int` | Return the committed per-execution sequence; an absent execution has zero facts. |
+| [trace_store.py](trace_store.py#L159) | `TraceStore.append` | `execution_id: str, event_type: str, data: dict[str, Any], agent: str, message: str, usage: dict[str, int] \| None, duration_ms: float \| None, event_id: str \| None` | `dict[str, Any]` | Commit mapped entities, content references and one idempotent event atomically. |
+| [trace_store.py](trace_store.py#L200) | `TraceStore._event` | `db: sqlite3.Connection, row: sqlite3.Row, hydrate: bool` | `dict[str, Any]` | Rebuild an event envelope; hydrate large fields only when explicitly requested. |
+| [trace_store.py](trace_store.py#L235) | `TraceStore.events` | `execution_id: str, after: int, before: int \| None, limit: int, reverse: bool, hydrate: bool, types: tuple[str, ...] \| None` | `list[dict[str, Any]]` | Seek bounded indexed seq ranges in one snapshot; before is exclusive. |
+| [trace_store.py](trace_store.py#L250) | `TraceStore.request` | `attempt_id: str` | `dict[str, Any]` | Reconstruct an ordered provider-neutral dispatch and its capture completeness. |
+| [trace_store.py](trace_store.py#L255) | `TraceStore._request_section` | `db: sqlite3.Connection, head_id: str \| None, count: int, section: str` | `list[Any]` | Walk one request-node chain from its head and verify every link. |
+| [trace_store.py](trace_store.py#L287) | `TraceStore._request` | `db: sqlite3.Connection, attempt_id: str` | `dict[str, Any]` | Reconstruct request sections from prefix chains and verify the request hash. |
+| [trace_store.py](trace_store.py#L304) | `TraceStore.call_rows` | `execution_id: str, agent: str \| None, before: tuple[int, int] \| None, limit: int` | `list[dict[str, Any]]` | Read lightweight call pages in stable invocation/call registration order. |
+| [trace_store.py](trace_store.py#L331) | `TraceStore.call_detail` | `call_id: str` | `dict[str, Any]` | Load attempts, tools and historical content for one selected logical call. |
+| [trace_store.py](trace_store.py#L351) | `TraceStore.open_stream` | `execution_id: str, attempt_id: str, channel: str, tool_id: str \| None` | `str` | Commit a stream header before publishing its first live delta. |
+| [trace_store.py](trace_store.py#L382) | `TraceStore.append_chunk` | `stream_id: str, raw: bytes, expected_revision: int` | `None` | Commit one contiguous UTF-8 batch only if the open head revision matches. |
+| [trace_store.py](trace_store.py#L394) | `TraceStore.seal_stream` | `db: sqlite3.Connection, stream_id: str, state: str` | `str` | Atomically replace committed chunks with one immutable body; preserve offsets. |
+| [trace_store.py](trace_store.py#L409) | `TraceStore.stream` | `stream_id: str, after_byte: int, max_bytes: int` | `dict[str, Any]` | Read a bounded UTF-8 range from open chunks or a sealed body in one snapshot. |
+| [trace_store.py](trace_store.py#L434) | `TraceStore.stream_headers` | `execution_id: str` | `list[dict[str, Any]]` | List stream ownership and durable progress without decoding stream bodies. |
 
 ## Class Map
 
@@ -139,8 +143,8 @@ SQL/哈希/请求和失败恢复验证见 test_trace_store.py；字节流并发�
 | [state.py](state.py#L68) | `ExecutionSnapshot` | `session_id: str, execution_id: str \| None, attempt: int, state: ExecutionState, started_at: float \| None, finished_at: float \| None, error: str \| None` | `object` | Immutable process-local projection of one attempt lifecycle. |
 | [trace_buffer.py](trace_buffer.py#L25) | `_StreamHead` | `stream_id: str, live_bytes: int, revision: int` | `object` | Local stream identity, published byte position and committed revision. |
 | [trace_buffer.py](trace_buffer.py#L37) | `TraceBuffer` | `store: TraceStore, execution_id: str, flush_interval: float, flush_at: int` | `object` | Serialize per-stream batches with timer flushes and synchronous backpressure. |
-| [trace_ingest.py](trace_ingest.py#L20) | `TraceWriter` | `None` | `Protocol` | Storage operations used inside ingestion's caller-owned transaction. |
-| [trace_ingest.py](trace_ingest.py#L45) | `TraceLinks` | `invocation_id: str, call_id: str, attempt_id: str, tool_id: str` | `TypedDict` | Canonical entity identities attached to one durable event row. |
-| [trace_store.py](trace_store.py#L24) | `TraceStore` | `root: Path, session_id: str \| None, create: bool` | `object` | One Session's trace; opening a reader never creates or migrates data. |
+| [trace_ingest.py](trace_ingest.py#L19) | `TraceWriter` | `None` | `Protocol` | Storage operations used inside ingestion's caller-owned transaction. |
+| [trace_ingest.py](trace_ingest.py#L44) | `TraceLinks` | `invocation_id: str, call_id: str, attempt_id: str, tool_id: str` | `TypedDict` | Canonical entity identities attached to one durable event row. |
+| [trace_store.py](trace_store.py#L25) | `TraceStore` | `root: Path, session_id: str \| None, create: bool` | `object` | One Session's trace; opening a reader never creates or migrates data. |
 
 <!-- END GENERATED SYMBOL MAP -->

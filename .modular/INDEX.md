@@ -20,6 +20,8 @@
 | [projects-pinned-schema-design.md](projects-pinned-schema-design.md) | PP-01：Project/唯一会话归属/导航置顶的存储 schema、接口、事务与隔离契约；设计核对与架构检查 PASS；PP-01～PP-06已实施（nullable会话移动与临时导航面板已补浏览器验收），PP-07待做。 |
 | [trace-storage-schema-design.md](trace-storage-schema-design.md) | Trace v1：会话级 SQLite、去重内容、有序请求引用、合并流及提交恢复语义；已接入并验证，待用户验收，无旧格式兼容。 |
 | [trace-storage-schema.sql](trace-storage-schema.sql) | Trace v1 十一表设计 DDL；运行时副本在 execution_module/trace_schema.sql，非迁移。 |
+| [trace-storage-v2-design.md](trace-storage-v2-design.md) | Trace v2：前缀共享请求节点、事件标量元数据内联、fingerprint列与空间目标；已接入运行时并通过定向回归与合成基准，仅新库、显式拒绝 v1，待用户验收。 |
+| [trace-storage-v2-schema.sql](trace-storage-v2-schema.sql) | Trace v2 十一表运行时 DDL（与 execution_module/trace_schema.sql 同步）；仅新库、`user_version=2`，显式拒绝 v1。 |
 | [context-storage-schema-design.md](context-storage-schema-design.md) | 摘要/压缩历史同库 schema、JSON 入口、事务与故障语义；存储/压缩/只读 API 已实施并验证，待用户验收。 |
 | [context-storage-schema.sql](context-storage-schema.sql) | 七表 DDL 参考；运行时静态 schema 在 llmfetcher/context_handlers/durable.py，不是迁移脚本。 |
 | [architecture.yaml](architecture.yaml) | 架构依赖约束及设计补充说明。 |

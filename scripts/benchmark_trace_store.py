@@ -51,12 +51,15 @@ def main():
         with store.connection() as db:
             blocks=db.execute('SELECT COUNT(*) FROM content_blocks').fetchone()[0]
             events=db.execute('SELECT COUNT(*) FROM events').fetchone()[0]
+            nodes=db.execute('SELECT COUNT(*) FROM request_nodes').fetchone()[0]
+            event_contents=db.execute('SELECT COUNT(*) FROM event_contents').fetchone()[0]
             chunks=db.execute('SELECT COUNT(*) FROM stream_chunks').fetchone()[0]
             assert not db.execute('PRAGMA foreign_key_check').fetchall()
         size=sum(path.stat().st_size for path in root.iterdir() if path.is_file())
         print(json.dumps({'fixture':'80 rounds, repeated growing history, 8000 streamed deltas, tool results',
-                          'legacy_envelopes_bytes':legacy_bytes,'trace_v1_all_files_bytes':size,
+                          'legacy_envelopes_bytes':legacy_bytes,'trace_v2_all_files_bytes':size,
                           'reduction_percent':round(100*(1-size/legacy_bytes),2),'elapsed_seconds':round(elapsed,3),
-                          'content_blocks':blocks,'events':events,'remaining_stream_chunks':chunks},ensure_ascii=False))
+                          'content_blocks':blocks,'events':events,'request_nodes':nodes,
+                          'event_contents':event_contents,'remaining_stream_chunks':chunks},ensure_ascii=False))
 
 if __name__=='__main__':main()

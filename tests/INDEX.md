@@ -98,8 +98,8 @@ test_all_agent_history.py verifies 20-per-Agent overview, dynamic persisted work
 message identity and the independent 200-entry single-Agent history cursor.
 
 
-Trace v1: test_trace_store.py covers dedup, stable IDs, request order, transactional errors,
-stream byte/CAS/seal invariants, restart prefixes, real-Agent fake-model tools and failed commits.
+Trace v2: test_trace_store.py covers dedup, stable IDs, request-prefix nodes and counts, scalar metadata,
+transactional errors, stream byte/CAS/seal invariants, restart prefixes, real-Agent fake-model tools and failed commits.
 trace_fixtures.py builds fresh SQLite facts; obsolete file-rotation/per-delta NDJSON assertions
 were replaced by normalized call/detail, sequence pagination and isolated batch tests.
 

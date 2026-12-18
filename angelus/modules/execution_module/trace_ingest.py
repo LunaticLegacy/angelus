@@ -1,4 +1,4 @@
-"""Translate observed execution facts into trace-v1 entities atomically.
+"""Translate observed execution facts into trace-v2 entities atomically.
 
 TraceStore owns transactions and event commits; this adapter owns the mapping
 from typed event fields to invocation/call/attempt/tool state. It never infers
@@ -12,9 +12,8 @@ import sqlite3
 import time
 from typing import Literal, Protocol, TypedDict, cast
 from llmfetcher.llm_types.json import JsonObject, JsonValue
-from .trace_codec import JSON, TEXT, canonical
+from .trace_codec import JSON, TEXT, canonical, request_node_id
 
-SMALL: frozenset[str] = frozenset('archived_messages retained_messages index round rounds kind state status mode reason previous_state generation revision task_id plan_task_id assignment_id name target action requested_at retry_index attempt duration_ms model_duration_ms tool_call_count output_len count origin created_by dispatched_by reply_to participation registration_source creation_source context_path compaction_id context_size compress_threshold ratio compaction_input_characters execution_id source_execution_id source_attempt source_state checkpoint_generation strategy safe_boundary unfinished_node_policy workflow_revision'.split())
 LINKS: tuple[str, ...] = ('invocation_id', 'trace_call_id', 'trace_attempt_id')
 
 class TraceWriter(Protocol):
@@ -70,6 +69,39 @@ def _objects(value: JsonValue, field: str) -> list[JsonObject]:
     if not isinstance(value, list) or any((not isinstance(item, dict) for item in value)):
         raise ValueError(f'{field} must contain JSON objects')
     return cast(list[JsonObject], value)
+
+def _short_scalar(value: JsonValue) -> bool:
+    """Return whether a JSON scalar fits the 256-byte metadata budget."""
+    if value is None or isinstance(value, bool):
+        return True
+    if isinstance(value, (str, int, float)):
+        try:
+            return len(canonical(value)) <= 256
+        except (TypeError, ValueError):
+            return False
+    return False
+
+def _request_chain(db: sqlite3.Connection, store: TraceWriter, section: str, items: list[JsonObject]) -> tuple[str | None, int]:
+    """Persist one prefix-sharing request chain and return its head and length."""
+    parent: str | None = None
+    depth = 0
+    for item in items:
+        content_id = store.put(db, item)
+        depth += 1
+        node_id = request_node_id(section, parent, content_id)
+        existing = db.execute(
+            'SELECT section,parent_id,content_id,depth FROM request_nodes WHERE node_id=?',
+            (node_id,),
+        ).fetchone()
+        if existing is None:
+            db.execute(
+                'INSERT INTO request_nodes(node_id,section,parent_id,content_id,depth) VALUES(?,?,?,?,?)',
+                (node_id, section, parent, content_id, depth),
+            )
+        elif (existing['section'], existing['parent_id'], existing['content_id'], existing['depth']) != (section, parent, content_id, depth):
+            raise ValueError('trace request node conflict')
+        parent = node_id
+    return parent, depth
 
 def ingest(store: TraceWriter, db: sqlite3.Connection, execution: str, etype: str, data: JsonObject | None, agent: str, usage: dict[str, int] | None, duration: float | None) -> tuple[TraceLinks, JsonObject, JsonObject]:
     """Apply an observed fact and split its event index from large content.
@@ -140,12 +172,16 @@ def ingest(store: TraceWriter, db: sqlite3.Connection, execution: str, etype: st
             parameters = None
             digest = None
             completeness = 'unavailable'
+            messages_head: str | None = None
+            tools_head: str | None = None
+            messages_count = 0
+            tools_count = 0
             if snapshot is not None:
                 if not isinstance(snapshot, dict) or not isinstance(snapshot.get('messages'), list) or (not isinstance(snapshot.get('tools'), list)):
                     raise ValueError('invalid trace request snapshot')
                 snapshot = copy.deepcopy(snapshot)
                 request_messages = _objects(snapshot['messages'], 'request messages')
-                _objects(snapshot['tools'], 'request tools')
+                request_tools = _objects(snapshot['tools'], 'request tools')
                 completeness = 'complete'
                 for message in request_messages:
                     content = message.get('content') if isinstance(message, dict) else None
@@ -157,12 +193,20 @@ def ingest(store: TraceWriter, db: sqlite3.Connection, execution: str, etype: st
                                     completeness = 'partial'
                 digest = hashlib.sha256(canonical(snapshot)).hexdigest()
                 parameters = store.put(db, {k: v for k, v in snapshot.items() if k not in ('messages', 'tools')})
-            db.execute('INSERT INTO call_attempts(attempt_id,execution_id,call_id,ordinal,provider,backend_name,model,request_format,parameters_id,request_sha256,state,started_at,request_completeness) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)', (attempt, execution, call, ordinal, _identity(backend, 'provider') or 'unknown', _identity(backend, 'name') or 'unknown', (snapshot or {}).get('model') or backend.get('model', 'unknown'), 'llmfetcher.dispatch.v1', parameters, digest, 'inflight', now, completeness))
-            if snapshot:
-                for section in ('messages', 'tools'):
-                    for index, item in enumerate(_objects(snapshot[section], section)):
-                        block = store.put(db, item)
-                        db.execute('INSERT INTO request_items(attempt_id,section,ordinal,content_id,completeness) VALUES(?,?,?,?,?)', (attempt, section, index, block, completeness))
+                messages_head, messages_count = _request_chain(db, store, 'messages', request_messages)
+                tools_head, tools_count = _request_chain(db, store, 'tools', request_tools)
+            db.execute(
+                'INSERT INTO call_attempts(attempt_id,execution_id,call_id,ordinal,provider,backend_name,'
+                'model,request_format,parameters_id,request_sha256,state,started_at,request_completeness,'
+                'messages_head_id,tools_head_id,messages_count,tools_count) '
+                'VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+                (attempt, execution, call, ordinal,
+                 _identity(backend, 'provider') or 'unknown',
+                 _identity(backend, 'name') or 'unknown',
+                 (snapshot or {}).get('model') or backend.get('model', 'unknown'),
+                 'llmfetcher.dispatch.v1', parameters, digest, 'inflight', now, completeness,
+                 messages_head, tools_head, messages_count, tools_count),
+            )
         elif found['execution_id'] != execution or found['call_id'] != call:
             raise ValueError('attempt ownership mismatch')
         links['attempt_id'] = attempt
@@ -227,15 +271,23 @@ def ingest(store: TraceWriter, db: sqlite3.Connection, execution: str, etype: st
             continue
         if key in ('args', 'arguments', 'result') and links.get('tool_id'):
             continue
-        if key in SMALL and (value is None or isinstance(value, (str, int, float, bool))) and (len(canonical(value)) < 1024):
+        if _short_scalar(value):
             small[key] = value
         else:
             bodies[key] = value
     if etype == 'agent:remote_request' and isinstance(data.get('request'), dict):
         request = _object(data['request'], 'request index')
-        small['request'] = {key: request[key] for key in ('request_id', 'round', 'model', 'stream', 'message_count', 'input_characters', 'estimated_input_tokens', 'input_sha256', 'tool_count', 'temperature', 'max_tokens') if key in request}
+        summary = {key: request[key] for key in ('request_id', 'round', 'model', 'stream', 'message_count', 'input_characters', 'estimated_input_tokens', 'input_sha256', 'tool_count', 'temperature', 'max_tokens') if key in request}
+        if len(canonical(summary)) <= 1024:
+            small['request'] = summary
+        else:
+            bodies['request'] = summary
     if usage and (not attempt):
-        small['usage'] = {key: value for key, value in usage.items()}
+        summary = {key: value for key, value in usage.items()}
+        if len(canonical(summary)) <= 1024:
+            small['usage'] = summary
+        else:
+            bodies['usage'] = summary
     if duration is not None:
         small['duration_ms'] = duration
     return (links, small, bodies)
