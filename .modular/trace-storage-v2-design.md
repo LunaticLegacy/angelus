@@ -161,7 +161,7 @@ CREATE TABLE request_nodes (
 ## 6. 兼容性与可选的离线压缩
 
 - v1数据库（包括当前约220 MiB的会话 trace）在 v2代码下视为不支持，保持原文件不动。
-- 不自动迁移。若用户需要保留旧 v1会话历史，可另做明确授权的离线工具 `scripts/compact_trace_v1_to_v2.py`：只读 v1、在临时文件写入 v2（重建前缀链并重新生成 metadata/索引），校验全部请求哈希后原子替换；该工具不属于 v2运行时启动流程，不默认执行。
+- 不自动迁移。保留旧 v1会话历史使用显式离线工具 `scripts/compact_trace_v1_to_v2.py`：只读 v1、在临时文件写入 v2（重建前缀链、迁移事件 fingerprint 并保留事件正文），校验全部内容与请求哈希后默认输出新文件，只有传入 `--in-place` 才原子替换；该工具不属于 v2运行时启动流程，不默认执行。
 - `trace.json`的 `format_version`是否保持1由实施时统一决定；数据库 schema版本以 `PRAGMA user_version=2`为权威。
 
 ## 7. 空间与性能目标
@@ -194,7 +194,7 @@ CREATE TABLE request_nodes (
 
 ## 9. 实施决策与结果
 
-1. v2 对 v1 数据库**显式不支持**：`PRAGMA user_version != 2` 报错，不读取、不迁移、不回退、不自动转换；离线压缩脚本不纳入本次实现。
+1. v2 对 v1 数据库**显式不支持**：`PRAGMA user_version != 2` 报错，不读取、不迁移、不回退、不自动转换；同时提供显式离线工具 `scripts/compact_trace_v1_to_v2.py`，用于经用户确认后转换旧 v1会话。
 2. `events_by_agent` 已确认无读取依赖并删除；保留 `events_by_type` 与 `event_id` 唯一约束。
 3. 小对象默认进入 body；仅保留 `agent:remote_request` 的 request 摘要与 `usage` 摘要白名单（canonical ≤1024 bytes），超限回退 body。
 4. `trace.json` 的 `format_version` 保持 1；数据库 schema 版本以 `PRAGMA user_version=2` 为权威。
