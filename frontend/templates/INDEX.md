@@ -56,6 +56,9 @@ sidebar blocks are hidden while collapsed. `#navigation-panel-backdrop` and
 `#navigation-panel` mount beside the rail as temporary overlays that do not
 reflow `main.main-panel`, with a near-full-width narrow-screen sheet.
 
+## Session archive shell
+`#import-session` opens `#import-session-dialog` with a file input, editable name, hidden preview summary/warnings and commit button. Each rendered Session menu carries `data-session-export`; `app-shell-controller` binds the import form and refreshes the Session list after a committed import.
+
 ## Session Agent navigation
 The Agent selector is mounted inside the active recent-session row by session-list;
 there is no permanent Agent strip in the template. `agent-location` is the compact

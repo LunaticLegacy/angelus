@@ -2,6 +2,16 @@
 
 本文只保留尚未完成、部分完成、待验收及明确暂缓的任务。已全部完成的条目移除，历史实现与验证记录可查 Git、专项设计及审查文档。`[ ]` 表示该条目仍需处理；完成代码不自动代表通过用户验收。讨论建议不自动视为已确认需求，排序不代表立即实施授权。取消的需求保留取消原因，避免重新安排。
 
+## Execution 存储瘦身（P1–P3 已实现，待用户验收）
+
+- [x] 收敛 run-graph checkpoint 触发并由运行时保留当前+上一代；快照改为紧凑自包含格式，省略重复 tasks 并由 Trace v2 重建；tool-results ≥64 KiB 透明 gzip 压缩，Session memory/归档兼容；新增默认 dry-run 的 `scripts/compact_execution_storage.py`。定向回归通过，真实 Session 未自动迁移。见[设计与实施记录](.modular/execution-storage-slimming-design.md)。
+- [ ] 用户验收 projection/recovery/任务 API 与归档读取行为，并决定是否对真实 Session 执行离线清理（`--apply` 需明确授权）。
+
+## Session 原生导入/导出（2026-12-18）
+
+- [x] 实现 Angelus 原生 `.angelus-session` 归档导出、预览、导入与丢弃：SQLite backup 快照、manifest 校验和、凭据字段脱敏、ZIP 路径/符号链接/加密/超限校验、ID 冲突引用与 run-graph 哈希链重写、失败回滚；接入侧栏导入入口、Session 菜单导出与预览对话框。临时数据回归（12 项）与真实 Chromium 验收通过，未修改真实会话。
+- [ ] 用户验收导入/导出入口、预览摘要与冲突提示、运行中导出拒绝反馈、取消/Escape 丢弃暂存，以及窄屏对话框体验。见[设计与验证](docs/plans/2026-12-18-session-archive.md)。
+
 ## 前端 i18n覆盖率审计与设置页显示（2026-12-18）
 
 - [x] 完成主工作台 i18n覆盖率审计：新增 `scripts/check_i18n_coverage.py`与生成报告 `frontend/static/i18n-coverage.js`；当前覆盖率 **37.3%**（512/1371条界面文案），词典 zh-CN/en均为523/523（100%），无缺失 key或空值；未接入硬编码859处（模板191、JS668）。详细说明见 [i18n覆盖率审计与后续计划](.modular/i18n-coverage-audit.md)。

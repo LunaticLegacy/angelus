@@ -9,6 +9,12 @@ dual-pane Chromium check keeps that old component and an API without
 `renameSession` cached while checking new startup, attachment isolation and reload
 restoration.
 
+Session archive (2026-12-18): `session-list` adds an Export session item to each
+Session action menu and `app-shell-controller` owns import dialog preview,
+commit, replacement/reject cleanup and download; `runtime/session-api.js` exposes
+the four archive transport calls. `icons.js` adds download/upload glyphs and
+template/controller/API cache versions advance together.
+
 Session navigation (2026-12-18): `session-list` owns a native top-layer `…`
 menu for six Session actions. `SessionPane` owns its Agent filter and emits a
 Session/Agent split intent without changing the source filter. Pane manager

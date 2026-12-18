@@ -92,3 +92,5 @@
 - [项目组会话归属移动设计与验证](plans/2026-12-17-project-membership-move.md)：nullable move契约、workspace状态所有权重构、移动会话对话框、浏览器验收与回归记录。
 
 - [56px收缩态导航栏与临时导航面板设计与验证](plans/2026-12-17-sidebar-navigation.md)：PP-06导航rail、共用面板、焦点/Esc、窄屏、禁用原因与临时数据浏览器验收。
+
+- [Angelus 原生 Session 导入/导出设计与验证](plans/2026-12-18-session-archive.md)：`.angelus-session` 归档契约、SQLite 快照、凭据脱敏、预览/提交/丢弃、ID 冲突重写、失败回滚、Chromium 验收与回归记录。

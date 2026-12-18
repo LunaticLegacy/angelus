@@ -26,6 +26,7 @@ real API credentials or mutate the repository's `.angelus-state` directory.
 | `test_image_tool_provider.py` | `view_image` authorization/roles, native `ImageToolResult` reference, confined project import and byte isolation. |
 | `test_native_vision_payload.py` | End-to-end native vision payload: real Session attachment store resolver drives real OpenAI/Anthropic handlers into a fake SDK transport, proving wire bytes exist only at dispatch and request snapshots/text-only turns stay byte-free. |
 | `test_plugin_manager.py` | Strict plugin manifest discovery, settings/theme lifecycle, namespaced POFP/GZCTF tool publication, and declarative transient-panel action dispatch. |
+| `test_session_archive.py` | Native `.angelus-session` export manifest/checksums/redaction/SQLite snapshots, external-workspace omission, preview read-only, free/conflicting ID import with reference and run-graph hash rewriting, rollback, ZIP safety/limits and HTTP status contract. |
 
 Run from repository root:
 
