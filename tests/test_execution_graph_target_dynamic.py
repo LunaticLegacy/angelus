@@ -189,6 +189,85 @@ class TargetTurnDynamicDispatchTests(unittest.TestCase):
         self.assertIn("worker", outputs)
         self.assertEqual(1, len(worker.messages))
 
+    def test_invoke_wakes_idle_agent_during_targeted_run(self) -> None:
+        """A live user invocation runs another Agent without a second attempt."""
+        graph = ExecutionGraph(max_concurrency_agents=2)
+        coordinator_entered = threading.Event()
+        coordinator_release = threading.Event()
+        worker_entered = threading.Event()
+        worker_release = threading.Event()
+        coordinator = _CountingAgent(
+            "coordinator",
+            lambda: (coordinator_entered.set(), coordinator_release.wait(3)),
+        )
+        worker = _CountingAgent(
+            "worker",
+            lambda: (worker_entered.set(), worker_release.wait(3)),
+        )
+        successor = _CountingAgent("successor")
+        graph.add_agent("coordinator", coordinator)
+        graph.add_agent("worker", worker)
+        graph.add_agent("successor", successor)
+        graph.add_connection("worker", "successor")
+
+        outputs: dict[str, object] = {}
+        runner = threading.Thread(
+            target=lambda: outputs.update(graph.run("开始", target_agent="coordinator"))
+        )
+        runner.start()
+        try:
+            self.assertTrue(coordinator_entered.wait(2))
+            self.assertTrue(graph.invoke_agent("worker", "独立任务"))
+            self.assertTrue(worker_entered.wait(2))
+            self.assertEqual(["独立任务"], worker.messages)
+        finally:
+            coordinator_release.set()
+            worker_release.set()
+            runner.join(4)
+
+        self.assertFalse(runner.is_alive())
+        self.assertEqual({"coordinator", "worker"}, set(outputs))
+        self.assertEqual([], successor.messages)
+
+    def test_invoke_waits_for_concurrency_slot(self) -> None:
+        """Injected user turns obey max_concurrency_agents."""
+        graph = ExecutionGraph(max_concurrency_agents=1)
+        coordinator_entered = threading.Event()
+        coordinator_release = threading.Event()
+        worker_entered = threading.Event()
+        coordinator = _CountingAgent(
+            "coordinator",
+            lambda: (coordinator_entered.set(), coordinator_release.wait(3)),
+        )
+        worker = _CountingAgent("worker", lambda: worker_entered.set())
+        graph.add_agent("coordinator", coordinator)
+        graph.add_agent("worker", worker)
+
+        runner = threading.Thread(
+            target=lambda: graph.run("开始", target_agent="coordinator")
+        )
+        runner.start()
+        try:
+            self.assertTrue(coordinator_entered.wait(2))
+            self.assertTrue(graph.invoke_agent("worker", "排队任务"))
+            self.assertFalse(worker_entered.wait(0.15))
+        finally:
+            coordinator_release.set()
+        try:
+            self.assertTrue(worker_entered.wait(2))
+        finally:
+            runner.join(4)
+
+        self.assertFalse(runner.is_alive())
+        self.assertEqual(["排队任务"], worker.messages)
+
+    def test_invoke_rejected_after_scheduler_closes(self) -> None:
+        """A late wake-up cannot be accepted after the live attempt ends."""
+        graph = ExecutionGraph()
+        graph.add_agent("coordinator", _CountingAgent("coordinator"))
+        graph.run("你好", target_agent="coordinator")
+        self.assertFalse(graph.invoke_agent("coordinator", "太晚了"))
+
     def test_target_turn_returns_while_stop_arrives_from_other_thread(
         self,
     ) -> None:

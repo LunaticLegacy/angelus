@@ -80,8 +80,8 @@ class AgentControlRequest:
 
     Args:
         agent_id: ``all`` for broadcast or one concrete live Agent identity.
-        action: ``steer``, ``stop``, or ``force_stop``.
-        message: Required non-empty instruction for ``steer``.
+        action: ``steer``, ``invoke``, ``stop``, or ``force_stop``.
+        message: Required non-empty instruction for ``steer`` or ``invoke``.
         reason: Journal-safe reason for stop actions.
         images: Image references a client mistakenly attached to a steering
             command. Steering stays text-only this iteration, so a non-empty

@@ -306,6 +306,9 @@ class ExecutionService:
                     if node.get("kind") == "agent" and isinstance(agent_name, str):
                         run_control.for_agent(agent_name)
             session.run_control = run_control
+            invoker = getattr(session.swarm, "invoke_agent", None)
+            if callable(invoker):
+                run_control.bind_invoker(invoker)
             try:
                 user_input = UserMessage(text=message, images=image_refs) if image_refs else message
                 run_kwargs: dict[str, object] = {"control": run_control}
@@ -338,6 +341,7 @@ class ExecutionService:
             finally:
                 from .task_history_service import persist_task_history
                 persist_task_history(session)
+                run_control.unbind_invoker()
                 _remove_journal_hook(session.swarm, journal_hook)
                 session.run_control = None
 
@@ -456,8 +460,9 @@ class ExecutionService:
         Args:
             session_id: Session owning the current execution attempt.
             agent_id: ``all`` or one live graph Agent identity.
-            action: ``steer``, ``stop``, or ``force_stop``.
-            message: Required steering instruction; ignored by stop actions.
+            action: ``steer``, ``invoke``, ``stop``, or ``force_stop``.
+            message: Required instruction for ``steer``/``invoke``; ignored
+                by stop actions.
             reason: Journal-safe explanation for a stop request.
 
         Returns:
@@ -476,7 +481,13 @@ class ExecutionService:
         control = session.run_control
         if snapshot is None or snapshot.state not in {ExecutionState.RUNNING, ExecutionState.STOPPING, ExecutionState.FORCE_STOPPING} or control is None:
             raise RuntimeError("Session has no active Agent control boundary")
-        if action == "steer":
+        if action == "invoke":
+            if snapshot.state != ExecutionState.RUNNING:
+                raise RuntimeError("Session is stopping; cannot invoke another Agent")
+            targets = control.invoke(agent_id, message)
+            steer_id = None
+            queued = True
+        elif action == "steer":
             steering = control.steer(agent_id, message)
             targets = steering.target_agents
             steer_id = steering.steer_id
@@ -491,7 +502,7 @@ class ExecutionService:
             session.runtime_agents_dirty = True
             queued = False
         else:
-            raise ValueError("action must be steer, stop, or force_stop")
+            raise ValueError("action must be steer, invoke, stop, or force_stop")
         session.execution.attempt.journal.append(
             "agent:control",
             {"agent_id": agent_id, "action": action, "target_agents": list(targets), "reason": reason,
