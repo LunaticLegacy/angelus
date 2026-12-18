@@ -86,7 +86,8 @@ class NoteScopeTests(unittest.TestCase):
         with TemporaryDirectory() as directory:
             root = Path(directory)
             core = AngelusCore(state_root=root / 'state')
-            core.session_service.create('demo', 'Demo', root)
+            core.project_service.create_project('Demo Project', 'demo-project')
+            core.session_service.create('demo', 'Demo', root, 'demo-project')
             app = FastAPI()
             include_api_routes(app, core)
             with TestClient(app) as client:
