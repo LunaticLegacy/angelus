@@ -2,6 +2,10 @@
 
 本文只保留尚未完成、部分完成、待验收及明确暂缓的任务。已全部完成的条目移除，历史实现与验证记录可查 Git、专项设计及审查文档。`[ ]` 表示该条目仍需处理；完成代码不自动代表通过用户验收。讨论建议不自动视为已确认需求，排序不代表立即实施授权。取消的需求保留取消原因，避免重新安排。
 
+## Trace 文件头覆盖来源（2026-12-18）
+
+- [ ] 追查 angelus-dogfood-v2 的 trace.sqlite3 文件头偏移 5～28 被覆盖的来源，区分应用、依赖及其他进程写入。用户停服并授权后已备份原库、恢复 24 字节并完成全部内容校验；Agent 投影返回 13 个 Agent。数据恢复不代表根因闭环，不自动重跑失败的收费请求。见[恢复记录](.modular/trace-recovery-20261218.md)。
+
 ## Execution 存储瘦身（P1–P3 已实现，待用户验收）
 
 - [x] 收敛 run-graph checkpoint 触发并由运行时保留当前+上一代；快照改为紧凑自包含格式，省略重复 tasks 并由 Trace v2 重建；tool-results ≥64 KiB 透明 gzip 压缩，Session memory/归档兼容；新增默认 dry-run 的 `scripts/compact_execution_storage.py`。定向回归通过，真实 Session 未自动迁移。见[设计与实施记录](.modular/execution-storage-slimming-design.md)。
@@ -40,7 +44,7 @@
 
 ## 新会话首次运行冒烟（2026-12-17）
 
-- [ ] 验收 angelus-dogfood-v2 的首次运行及失败后重试：修复 per-run connector 在运行图构建时丢失、失败后指纹缓存保留空图的问题；新增临时 HTTP 冒烟，覆盖 coordinator / 全部选择，不自动重跑真实模型请求。见[修复记录](.modular/session-materialization-fix.md)。
+- [x] 验收 angelus-dogfood-v2 的首次运行及失败后重试：修复 per-run connector 在运行图构建时丢失、失败后指纹缓存保留空图的问题；新增临时 HTTP 冒烟，覆盖 coordinator / 全部选择，不自动重跑真实模型请求。见[修复记录](.modular/session-materialization-fix.md)。
 
 ## 当前修复（2026-12-16）
 
@@ -156,6 +160,7 @@
 - [x] 完成 Trace v1 用户验收：新执行、多 Agent、重试/停止、刷新恢复、请求复制和调用面板。自动回归、空间基准、trace_buffer/trace_ingest 类型注解及 docstring 已完成。
 - [x] 完成 Trace v2 设计与实现：前缀共享 `request_nodes`、短标量 metadata、`events.fingerprint` 列及 schema 清理；仅新库生效、`user_version=2`，显式拒绝 v1。使用临时目录通过定向回归、相关回归和合成基准；真实会话未改动，未提交。
     - [ ] 用户验收 Trace v2（[设计稿](.modular/trace-storage-v2-design.md)）及 worktree 提交；真实会话副本空间收益待独立验证。
+- [ ] 但当前 Trace 占用磁盘空间仍旧极大，需要进一步设计。
 
 ## Projects（项目组）/ Pinned（置顶）与侧栏重做（2026-12-17）
 
@@ -173,4 +178,4 @@
 
 ## 前端模块缓存热修复（2026-12-17）
 
-- [ ] 验收普通刷新后前端可启动：moveSessionProject 已存在，但 workspace-controller 引用了旧缓存的无版本 session-api.js。已统一 app/controller 的 API 模块版本，更新控制器及 loader 入口版本；预热旧模块缓存的真实浏览器回归通过，含项目归属移动及刷新持久化。
+- [x] 验收普通刷新后前端可启动：moveSessionProject 已存在，但 workspace-controller 引用了旧缓存的无版本 session-api.js。已统一 app/controller 的 API 模块版本，更新控制器及 loader 入口版本；预热旧模块缓存的真实浏览器回归通过，含项目归属移动及刷新持久化。

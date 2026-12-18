@@ -5,6 +5,7 @@
 
 | 文件 | 语义与状态 |
 |---|---|
+| [trace-recovery-20261218.md](trace-recovery-20261218.md) | dogfood-v2 的 v1 trace 文件头恢复：原库备份、24 字节修复、全部内容校验及 Agent 重放通过；覆盖来源待查。 |
 | [i18n-coverage-audit.md](i18n-coverage-audit.md) |前端 i18n覆盖率审计、未完成明细与 P1–P3迁移计划；设置→语言覆盖率卡片与生成脚本已实现，待用户验收。 |
 | [sidebar-inline-editors.md](sidebar-inline-editors.md) | 三项导航操作改用侧栏内联表单；保留输入、固定目标、取消/错误及收缩态恢复，临时 Chromium 验证通过，待用户验收。 |
 | [session-actions-agent-split.md](session-actions-agent-split.md) | 会话操作弹出菜单、Session/Agent 分屏、独立恢复；含顶部身份、另一屏查看态及聊天区滚动按钮定位；临时 Chromium 回归通过，待用户验收。 |
