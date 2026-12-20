@@ -172,6 +172,18 @@ angelus session create demo "Demo Session" /path/to/your/project
 angelus session list
 ```
 
+### 终端工作台（TUI）
+
+不想开浏览器时，可以在终端里使用同一个工作台（可选依赖）：
+
+```bash
+python -m pip install "angelus[tui]"
+angelus tui                                 # 附着到 127.0.0.1:8765，或自启内嵌后端
+angelus tui --attach http://127.0.0.1:8765  # 附着到已运行的 angelus web
+```
+
+布局、键位与命令组见 [docs/tui.md](docs/tui.md)。
+
 ### 第一次运行，做什么
 
 1. 打开 **设置 → 连接器**：填写 provider（OpenAI 兼容 / Anthropic / LiteLLM 等）、模型、API URL、API Key，保存为连接器；可先测试连接或查询可用模型。点击「用于当前会话」后才会写入该会话的绑定。

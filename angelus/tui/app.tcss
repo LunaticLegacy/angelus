@@ -1,0 +1,454 @@
+/* Angelus TUI — dark workbench theme (S1 Workbench + overlays). */
+
+Screen {
+    layout: vertical;
+    background: $background;
+    color: $text;
+}
+
+/* ------------------------------------------------------------------ top bar */
+#top-bar {
+    height: 1;
+    background: $panel;
+    color: $text;
+    padding: 0 1;
+    text-wrap: nowrap;
+    text-overflow: ellipsis;
+}
+
+/* --------------------------------------------------------------- main panes */
+#main {
+    height: 1fr;
+}
+
+#session-rail {
+    width: 30;
+    border: round $border;
+    border-title-color: $text-muted;
+    padding: 0 1;
+}
+
+#session-rail:focus {
+    border: round $accent;
+    border-title-color: $accent;
+}
+
+#rail-scroll {
+    height: 1fr;
+    scrollbar-size-vertical: 1;
+}
+
+#rail-rows {
+    width: 100%;
+}
+
+#chat-pane, #timeline-pane {
+    width: 1fr;
+    border: round $border;
+    border-title-color: $text-muted;
+    padding: 0 1;
+}
+
+#chat-pane:focus-within, #timeline-pane:focus-within {
+    border: round $accent;
+    border-title-color: $accent;
+}
+
+/* The event timeline is the secondary Activity view: hidden unless toggled. */
+#timeline-pane {
+    display: none;
+}
+
+Screen.activity-mode #chat-pane {
+    display: none;
+}
+
+Screen.activity-mode #timeline-pane {
+    display: block;
+}
+
+#chat-filter, #timeline-filter {
+    height: 1;
+    border: none;
+    padding: 0;
+    margin-bottom: 1;
+    background: transparent;
+    color: $text-muted;
+}
+
+#chat-filter:focus, #timeline-filter:focus {
+    border: none;
+    background: $boost;
+    color: $text;
+}
+
+#chat-scroll, #timeline-scroll {
+    height: 1fr;
+    scrollbar-size-vertical: 1;
+}
+
+#chat-rows, #timeline-rows {
+    width: 100%;
+}
+
+#inspector-pane {
+    width: 46;
+    border: round $border;
+    border-title-color: $text-muted;
+    padding: 0 1;
+}
+
+#inspector-pane:focus {
+    border: round $accent;
+    border-title-color: $accent;
+}
+
+#inspector-tabs {
+    height: 1;
+    margin-bottom: 1;
+}
+
+.tab-button {
+    width: auto;
+    height: 1;
+    padding: 0 1;
+    margin-right: 1;
+    color: $text-muted;
+}
+
+.tab-button.-active {
+    color: $text;
+    background: $accent;
+    text-style: bold;
+}
+
+#inspector-scroll {
+    height: 1fr;
+    scrollbar-size-vertical: 1;
+}
+
+#inspector-body {
+    width: 100%;
+}
+
+/* ----------------------------------------------------------------- composer */
+#composer {
+    height: auto;
+    max-height: 10;
+    border-top: solid $border;
+    background: $surface;
+    padding: 0 1;
+}
+
+#composer:focus-within {
+    border-top: solid $accent;
+}
+
+#composer-input {
+    height: 1;
+    max-height: 8;
+    border: none;
+    padding: 0;
+    background: transparent;
+    color: $text;
+    scrollbar-size-vertical: 1;
+}
+
+#composer-input:focus {
+    border: none;
+    background: transparent;
+}
+
+#composer-hint {
+    height: 1;
+    color: $text-muted;
+}
+
+#composer-hint.-running {
+    color: $warning;
+    text-style: bold;
+}
+
+/* Modal mode emphasis on the workbench. */
+Screen.visual-mode #session-rail,
+Screen.visual-mode #chat-pane,
+Screen.visual-mode #timeline-pane {
+    border: round $warning;
+}
+
+Screen.insert-mode #composer {
+    border-top: solid $accent;
+}
+
+Screen.search-mode #chat-filter,
+Screen.search-mode #timeline-filter {
+    background: $boost;
+    color: $text;
+}
+
+/* ------------------------------------------------------------- command line */
+#command-line {
+    height: auto;
+    background: $panel;
+    padding: 0 1;
+}
+
+#command-completions {
+    height: auto;
+    max-height: 6;
+    background: $surface;
+    color: $text-muted;
+    padding: 0 1;
+}
+
+#command-row {
+    height: 1;
+}
+
+#command-prompt {
+    width: 2;
+    height: 1;
+    color: $accent;
+    text-style: bold;
+}
+
+#command-input {
+    width: 1fr;
+    height: 1;
+    border: none;
+    padding: 0;
+    background: transparent;
+    color: $text;
+}
+
+#command-input:focus {
+    border: none;
+    background: transparent;
+}
+
+/* --------------------------------------------------------------- bottom bar */
+#bottom-bar {
+    height: 1;
+    background: $panel;
+    padding: 0 1;
+}
+
+#bottom-bar Static {
+    height: 1;
+}
+
+#key-hints {
+    width: 1fr;
+    color: $text-muted;
+    text-wrap: nowrap;
+    text-overflow: ellipsis;
+}
+
+#toast {
+    width: auto;
+    padding-left: 2;
+    text-wrap: nowrap;
+}
+
+/* ---------------------------------------------------- responsive + zooming */
+Screen.narrow #inspector-pane {
+    display: none;
+}
+
+Screen.minimal #session-rail {
+    display: none;
+}
+
+Screen.minimal #inspector-pane {
+    display: none;
+}
+
+Screen.zoomed #session-rail {
+    display: none;
+}
+
+Screen.zoomed #inspector-pane {
+    display: none;
+}
+
+Screen.rail-hidden #session-rail {
+    display: none;
+}
+
+/* --------------------------------------------------------------------- help */
+HelpScreen {
+    align: center middle;
+    background: $background 70%;
+}
+
+#help-scroll {
+    width: 92%;
+    max-width: 120;
+    height: 88%;
+    background: $surface;
+    border: round $accent;
+    padding: 1 2;
+}
+
+#help-body {
+    width: 100%;
+}
+
+/* -------------------------------------------------------------- new session */
+NewSessionScreen {
+    align: center middle;
+    background: $background 60%;
+}
+
+#new-session-container {
+    width: 60;
+    height: auto;
+    background: $surface;
+    border: round $accent;
+    padding: 1 2;
+}
+
+#new-session-title {
+    height: 1;
+    text-style: bold;
+    margin-bottom: 1;
+}
+
+#new-session-input {
+    height: 1;
+    border: none;
+    padding: 0;
+    background: $boost;
+}
+
+#new-session-input:focus {
+    border: none;
+}
+
+#new-session-hint {
+    height: 1;
+    margin-top: 1;
+    color: $text-muted;
+}
+
+/* ------------------------------------------------------------- approval queue */
+ApprovalOverlay {
+    align: center middle;
+    background: $background 70%;
+}
+
+#approval-container {
+    width: 78%;
+    max-width: 100;
+    height: auto;
+    max-height: 80%;
+    background: $surface;
+    border: round $warning;
+    padding: 1 2;
+}
+
+#approval-container:focus {
+    border: round $warning;
+}
+
+#approval-title {
+    height: 1;
+    text-style: bold;
+    color: $warning;
+    margin-bottom: 1;
+}
+
+#approval-body {
+    height: auto;
+    margin-bottom: 1;
+}
+
+#approval-fields {
+    height: auto;
+    color: $text;
+}
+
+#approval-field-input {
+    height: 1;
+    border: none;
+    padding: 0;
+    background: $boost;
+}
+
+#approval-field-input:focus {
+    border: none;
+    background: $boost;
+}
+
+#approval-hint {
+    height: auto;
+    margin-top: 1;
+    color: $text-muted;
+}
+
+/* --------------------------------------------------------------- confirmation */
+ConfirmScreen {
+    align: center middle;
+    background: $background 65%;
+}
+
+#confirm-container {
+    width: 58;
+    height: auto;
+    background: $surface;
+    border: round $warning;
+    padding: 1 2;
+}
+
+#confirm-title {
+    height: 1;
+    text-style: bold;
+    color: $warning;
+    margin-bottom: 1;
+}
+
+#confirm-message {
+    height: auto;
+    margin-bottom: 1;
+}
+
+#confirm-hint {
+    height: 1;
+    color: $text-muted;
+}
+
+/* --------------------------------------------------------------- item detail */
+ItemDetailScreen {
+    align: center middle;
+    background: $background 70%;
+}
+
+#detail-container {
+    width: 86%;
+    max-width: 120;
+    height: 86%;
+    background: $surface;
+    border: round $accent;
+    padding: 1 2;
+}
+
+#detail-title {
+    height: 1;
+    text-style: bold;
+    margin-bottom: 1;
+}
+
+#detail-scroll {
+    height: 1fr;
+    scrollbar-size-vertical: 1;
+}
+
+#detail-body {
+    width: 100%;
+}
+
+#detail-hint {
+    height: 1;
+    margin-top: 1;
+    color: $text-muted;
+}

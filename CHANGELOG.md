@@ -3,6 +3,12 @@
 本文件记录 Angelus 的面向用户发行说明，采用
 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 的结构。
 
+## [Unreleased]
+
+### Added
+
+- **终端工作台（TUI）M1 + Vim modal 交互 + MCP 审批**：新增 `angelus tui` 日常主工作台（可选依赖组 `angelus[tui]`，包含 `textual>=8.0` 与 `httpx>=0.27`；UI 文案为英文）。通过既有 HTTP/SSE API 附着已运行的 `angelus web`（`--attach`）或内嵌拉起 Uvicorn 线程；不直接耦合 `AngelusCore`。S1 四区布局：顶部状态条（项目/会话/运行状态/耗时/tokens/待授权/连接状态）、会话栏（移动/切换/Visual 复制）、**聊天记录主视图**（用户/助手消息、工具调用摘要、状态/错误/授权/Steer 通知行，文本与 Agent 过滤、跟随最新）、Inspector 标签占位（Plan/Agents/Trace/Usage/Notes）、Composer（多行输入、发送、运行中 Steer、`/` 斜杠指令与 `//` 字面转义）、底部动态键位条与 toast；完整事件时间线降为次要 Activity 视图，使用 `[` / `]`（或 `:events`/`:chat`）在 Chat 与 Activity 之间切换。助手消息支持 Markdown 渲染（标题、强调、行内/围栏代码、列表、引用、链接、表格），运行中通过 `events/combined` 临时生命周期通道的 `agent:stream_delta` 实时显示流式内容与推理并标记 `streaming…`，结束后以持久消息替换；每次新执行重置事件/临时/图游标并结算本地发送回显。交互采用真正的 Vim modal 模型：默认 Normal（无 leader、Space 不绑定），`i`/`a` 进入 Composer Insert，`Esc`/`Ctrl+[` 回到 Normal 并保留草稿；Insert 中 `Enter` 发送/Steer，`Ctrl+J`/`Shift+Enter` 换行；Normal 支持 `j/k`、计数、`gg`/`G`、`Ctrl+D/U/F/B`、`v` Visual、`y` 复制、`/` `?` 搜索、`n`/`N`、`Ctrl+w h/j/k/l/w/o`、`[` / `]` 标签切换、`Ctrl+C` 优雅停止、`F1` 帮助、`:` ex 命令。底部常驻命令栏（`:` / `F10`，同一行承载 `/` / `?` 搜索）覆盖 9 个命令组（Go / Session / Run / View / Context / Graph / Settings / Data / Help），带 `requires` 状态徽标、补全与历史；`:force-stop` 需确认弹层。新增 MCP `sampling` / `elicitation` 审批流程：TUI 监听 `mcp_approval_requested` 自动打开队列浮层，显示服务端/Agent/capability/剩余 300 秒/采样 max_tokens 或 elicitation 字段，支持 `y` 允许一次、`a` 记住（仅 sampling）、`n` 拒绝、`j/k` 队列切换、`Tab` 字段切换、`i` 编辑（支持中文 IME）和 `Esc` 收起保留待审批；同时提供 `:approvals`、`:approve <id> [--remember]`、`:reject <id>`，通过 `POST /api/runs/{session_id}/mcp-approvals/{id}` 提交并处理 404/409 过期与重试。启动采用异步模型：Workbench 首屏不等待 bootstrap，嵌入宿主启动期间显示 `starting host…` 并支持重试/超时/致命错误与退出清理；会话切换并行 hydrate 并丢弃过期响应，状态轮询和 UI 动作不阻塞输入。WSL / Windows Terminal 下关闭 Textual 的 Kitty 键盘协议，保留 `Ctrl+Space` 输入法中英文切换。在 Composer 中键入 `:exit` / `:quit`（以及 `/quit` / `/exit`）可直接退出，不再作为普通消息发送给模型。新增 `docs/tui.md` 与 TUI 测试套件（`test_tui_mode.py`、`test_tui_state.py`、`test_tui_client.py`、`test_tui_cli.py`、`test_tui_app.py`、`test_tui_approval_state.py`、`test_tui_approval_widget.py`）。
+
 ## [0.7.0] - 2026-12-18
 
 ### Added

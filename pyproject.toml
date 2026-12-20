@@ -22,6 +22,10 @@ dependencies = [
 test = [
     "pytest>=8",
 ]
+tui = [
+    "textual>=8.0",
+    "httpx>=0.27",
+]
 
 [project.scripts]
 angelus = "angelus.cli:main"
@@ -32,6 +36,7 @@ include = ["angelus*", "frontend*"]
 
 [tool.setuptools.package-data]
 "angelus.modules.execution_module" = ["trace_schema.sql"]
+"angelus.tui" = ["*.tcss"]
 frontend = ["templates/*", "static/*", "static/**/*", "dist/*", "dist/**/*"]
 
 [tool.setuptools.dynamic]

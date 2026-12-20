@@ -13,6 +13,7 @@
 | `semantic-map.md` | 架构、模块 API、类层级与函数职责的代码语义参考。 |
 | `current-code-architecture-mermaid.md` | 基于当前工作树的 Mermaid 架构、依赖、类/方法/字段、函数和全局变量语义图；明确现行与未挂载路径。 |
 | `session-console-backend-design.md` | 右侧任务控制台的后端优先设计、Session 所有权边界与 API 契约。 |
+| `tui.md` | 终端工作台（TUI）：可选依赖安装、`angelus tui` 的 `--attach` 与内嵌宿主启动、Vim modal 交互（Normal/Insert/Visual/Command/Search/Overlay）、Chat 主视图 + Activity 事件时间线、`:approvals` / `:approve` / `:reject` 与 MCP approval overlay、布局键位、9 个命令组、`angelus/tui/*` 架构边界与 M2–M7 路线图。 |
 | `post-persistence-render-gaps.md` | 持久化结束后「新增信息渲染」的分层定位说明（durable offset 未落盘、前端结束路径不一致、`_pending_resume` 被 load 清掉）；仅定位，未改码。 |
 | `context-stats-unification-spec.md` | 上下文长度统计统一口径、字段契约与迁移验收规格。 |
 | `context-stats-change-notes.md` | 上下文统计统一工作的实现变更与验证记录。 |
@@ -34,6 +35,7 @@
 - **代码架构与职责** → `semantic-map.md`
 - **当前可运行控制面架构（Mermaid）** → `current-code-architecture-mermaid.md`
 - **任务控制台后端迁移** → `session-console-backend-design.md`
+- **终端工作台（TUI）安装、启动、键位与命令面板** → `tui.md`
 - **持久化后渲染 / 事件流对账** → `post-persistence-render-gaps.md`
 - **图记忆与归档上下文** → `graph_context_design.md`
 - **设计取舍** → `decisions.md`

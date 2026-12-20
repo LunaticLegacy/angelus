@@ -171,6 +171,18 @@ angelus session create demo "Demo Session" /path/to/your/project
 angelus session list
 ```
 
+### Terminal workbench (TUI)
+
+Prefer the terminal? The same workbench is available as an optional extra:
+
+```bash
+python -m pip install "angelus[tui]"
+angelus tui                                 # attach to 127.0.0.1:8765, or start an embedded host
+angelus tui --attach http://127.0.0.1:8765  # attach to a running angelus web
+```
+
+See [docs/tui.md](docs/tui.md) for layout, keymap, and command groups.
+
 ### First run
 
 1. Open **Settings → Connectors** and enter a provider (OpenAI-compatible, Anthropic, LiteLLM, and others), model, API URL, and API key; save it as a connector. You can test the connection or query available models first. The session binding is written only after clicking “Use for this session”.
