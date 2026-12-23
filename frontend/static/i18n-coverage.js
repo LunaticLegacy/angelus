@@ -3,31 +3,31 @@ export default {
   "schema": 1,
   "generatedBy": "scripts/check_i18n_coverage.py",
   "overall": {
-    "percent": 38.4,
-    "displayPercent": 38,
-    "covered": 544,
-    "uncovered": 872,
-    "total": 1416,
-    "uncoveredTemplate": 191,
-    "uncoveredScript": 681,
-    "templateCovered": 97,
+    "percent": 47.2,
+    "displayPercent": 47,
+    "covered": 685,
+    "uncovered": 766,
+    "total": 1451,
+    "uncoveredTemplate": 167,
+    "uncoveredScript": 599,
+    "templateCovered": 131,
     "templateRuntimeCovered": 20
   },
   "keys": {
-    "total": 555,
-    "used": 544,
-    "unused": 11,
-    "literal": 268
+    "total": 704,
+    "used": 685,
+    "unused": 19,
+    "literal": 373
   },
   "locales": {
     "zh-CN": {
-      "translated": 555,
-      "total": 555,
+      "translated": 704,
+      "total": 704,
       "percent": 100.0
     },
     "en": {
-      "translated": 555,
-      "total": 555,
+      "translated": 704,
+      "total": 704,
       "percent": 100.0
     }
   },
@@ -38,7 +38,7 @@ export default {
     },
     {
       "id": "template",
-      "count": 191
+      "count": 167
     },
     {
       "id": "chat",
@@ -47,10 +47,6 @@ export default {
     {
       "id": "externalHub",
       "count": 89
-    },
-    {
-      "id": "pluginMcp",
-      "count": 82
     },
     {
       "id": "notes",
@@ -68,15 +64,11 @@ export default {
   "topFiles": [
     {
       "file": "templates/index.html",
-      "count": 191
+      "count": 167
     },
     {
       "file": "controllers/session-pane-controller.js",
       "count": 161
-    },
-    {
-      "file": "controllers/plugin-mcp-settings-controller.js",
-      "count": 82
     },
     {
       "file": "components/external-agent-hub-view.js",
@@ -129,20 +121,20 @@ export default {
     {
       "file": "components/task-plan-view.js",
       "count": 7
+    },
+    {
+      "file": "app.js",
+      "count": 6
     }
   ],
   "files": [
     {
       "file": "templates/index.html",
-      "count": 191
+      "count": 167
     },
     {
       "file": "controllers/session-pane-controller.js",
       "count": 161
-    },
-    {
-      "file": "controllers/plugin-mcp-settings-controller.js",
-      "count": 82
     },
     {
       "file": "components/external-agent-hub-view.js",
@@ -262,9 +254,9 @@ export default {
     }
   ],
   "unfinished": {
-    "total": 872,
-    "template": 191,
-    "script": 681,
+    "total": 766,
+    "template": 167,
+    "script": 599,
     "areas": [
       {
         "id": "shell",
@@ -272,7 +264,7 @@ export default {
       },
       {
         "id": "template",
-        "count": 191
+        "count": 167
       },
       {
         "id": "chat",
@@ -281,10 +273,6 @@ export default {
       {
         "id": "externalHub",
         "count": 89
-      },
-      {
-        "id": "pluginMcp",
-        "count": 82
       },
       {
         "id": "notes",
@@ -369,7 +357,7 @@ export default {
     {
       "file": "app.js",
       "line": 130,
-      "text": "请通过 llmfetcher web启动控制台，而不是直接打开 HTML文件。"
+      "text": "请通过 llmfetcher web 启动控制台，而不是直接打开 HTML 文件。"
     },
     {
       "file": "app.js",

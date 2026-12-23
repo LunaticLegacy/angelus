@@ -9,7 +9,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Angelus · Agent Workbench</title>
     <link rel="icon" type="image/svg+xml" href="/static/angelus-icon.svg?v=2" />
-    <link rel="stylesheet" href="/static/app.css?v=sidebar-width-1" />
+    <link rel="stylesheet" href="/static/app.css?v=mcp-role-options-1" />
   </head>
   <body>
     <dialog id="notes-edit-dialog" class="session-dialog notes-edit-dialog" aria-labelledby="notes-edit-title">
@@ -110,21 +110,56 @@
           <div id="tool-permissions" class="settings-fields" aria-live="polite"></div>
         </section>
         <section data-settings-panel="mcp" class="settings-page mcp-console-page" role="tabpanel">
-          <div class="settings-page-heading"><div><h3>MCP 服务器</h3><p><b>全局注册表</b> · 凭据加密保存在应用状态目录。</p></div><button id="new-mcp-server" class="mini-button" type="button" data-icon="plus"></button></div>
-          <p id="mcp-feedback" class="plugin-settings-feedback" aria-live="polite"></p>
-          <div class="mcp-console-layout"><div id="mcp-server-list" class="plugin-status-list"></div><div class="plugin-settings-detail"><form id="mcp-server-form" class="mcp-server-form">
-            <input id="mcp-server-id" type="hidden" /><label>名称<input id="mcp-name" required pattern="[A-Za-z][A-Za-z0-9_-]{0,63}" /></label><label>Transport<select id="mcp-transport"><option value="stdio">stdio</option><option value="streamable-http">Streamable HTTP</option></select></label>
-            <label data-mcp-stdio>Command<input id="mcp-command" /></label><label data-mcp-stdio>Args <em>每行一个；支持 ${project_root}</em><textarea id="mcp-args" rows="4"></textarea></label><label data-mcp-stdio>工作目录<input id="mcp-cwd" placeholder="${project_root}" /></label><label data-mcp-http hidden>URL<input id="mcp-url" type="url" /></label>
-            <label>Headers <em>每行 NAME=VALUE</em><textarea id="mcp-headers" rows="3"></textarea></label><label data-mcp-stdio>环境变量 <em>每行 NAME=VALUE</em><textarea id="mcp-env" rows="3"></textarea></label><label>认证<select id="mcp-auth-type"><option value="none">无</option><option value="bearer">Bearer</option><option value="oauth">OAuth 2.0 + PKCE</option></select></label><label data-mcp-bearer hidden>Bearer token<input id="mcp-bearer" type="password" autocomplete="off" placeholder="留空保留已配置值" /></label>
-            <label data-mcp-oauth hidden>Authorize URL<input id="mcp-oauth-authorize-url" type="url" /></label><label data-mcp-oauth hidden>Token URL<input id="mcp-oauth-token-url" type="url" /></label><label data-mcp-oauth hidden>Client ID<input id="mcp-oauth-client-id" /></label><label data-mcp-oauth hidden>Client secret<input id="mcp-oauth-client-secret" type="password" autocomplete="off" /></label><label data-mcp-oauth hidden>Scopes<input id="mcp-oauth-scopes" /></label><div data-mcp-oauth hidden class="mcp-oauth-actions"><button id="connect-mcp-oauth" type="button">连接 OAuth</button><button id="disconnect-mcp-oauth" type="button">断开</button><span id="mcp-oauth-status"></span></div>
-            <fieldset class="mcp-role-scope"><legend>当前会话授权</legend><label><input id="mcp-role-coordinator" type="checkbox" /> Coordinator</label><label><input id="mcp-role-worker" type="checkbox" /> Worker</label></fieldset><div id="mcp-tool-preview" class="mcp-tool-preview"><p class="empty">测试连接后可选择工具。</p></div>
-            <div class="plugin-settings-actions"><button id="delete-mcp-server" class="danger" type="button" hidden>删除</button><button id="probe-mcp-server" type="button" hidden>测试连接</button><button type="submit">保存</button></div>
-          </form></div></div>
+          <div class="settings-page-heading"><div><h3 data-i18n="integrations.mcp">MCP</h3><p data-i18n="integrations.mcpHint">管理服务器连接，并为会话选择可用工具。</p></div><button id="new-mcp-server" class="settings-primary-button" type="button" data-i18n="integrations.addServer">＋ 添加服务器</button></div>
+          <div class="mcp-console-layout settings-console-layout integration-layout" data-console="mcp" data-mobile-view="list">
+            <aside class="settings-console-rail">
+              <label class="settings-search"><span class="settings-search-icon" data-icon="search" aria-hidden="true"></span><input id="mcp-search" type="search" data-i18n-placeholder="integrations.searchServers" data-i18n-aria-label="integrations.searchServers" placeholder="搜索服务器" /></label>
+              <div class="settings-rail-heading"><span data-i18n="integrations.servers">服务器</span><b id="mcp-server-count">0</b></div>
+              <div id="mcp-server-list" class="plugin-status-list settings-console-list" data-i18n-aria-label="integrations.serverList" aria-label="MCP 服务器列表"></div>
+            </aside>
+            <div class="plugin-settings-detail settings-console-detail mcp-settings-detail integration-detail">
+              <button class="integration-back" type="button" data-console-back="mcp" data-i18n="integrations.backServers">‹ 服务器列表</button>
+              <header class="settings-detail-heading"><div><h4 id="mcp-editor-title">新建服务器</h4><p id="mcp-editor-summary" data-i18n="integrations.serverScope">连接配置在所有会话间共享。</p></div><span id="mcp-editor-badge" class="plugin-state-badge"></span></header>
+              <div class="integration-tabs" role="tablist" data-i18n-aria-label="integrations.serverSections">
+                <button id="mcp-tab-connection" type="button" role="tab" data-mcp-tab="connection" aria-controls="mcp-server-form" aria-selected="true" tabindex="0" data-i18n="integrations.connection">连接配置</button>
+                <button id="mcp-tab-binding" type="button" role="tab" data-mcp-tab="binding" aria-controls="mcp-binding-form" aria-selected="false" tabindex="-1" data-i18n="integrations.authorization">会话授权</button>
+              </div>
+              <form id="mcp-server-form" class="mcp-server-form integration-form" role="tabpanel" aria-labelledby="mcp-tab-connection" data-integration-panel="connection">
+                <input id="mcp-server-id" type="hidden" />
+                <div class="integration-form-body">
+                  <div class="settings-form-grid"><label><span data-i18n="integrations.name">名称</span><input id="mcp-name" required pattern="[A-Za-z][A-Za-z0-9_\-]{0,63}" placeholder="filesystem" /></label><label><span data-i18n="integrations.transport">传输方式</span><select id="mcp-transport"><option value="stdio">stdio</option><option value="streamable-http">Streamable HTTP</option></select></label></div>
+                  <section class="integration-form-section" data-mcp-stdio><label><span data-i18n="integrations.command">启动命令</span><input id="mcp-command" placeholder="npx" /></label><label><span data-i18n="integrations.args">启动参数</span><textarea id="mcp-args" rows="3" data-i18n-placeholder="integrations.argsHint" placeholder="每行一个参数"></textarea></label></section>
+                  <section class="integration-form-section" data-mcp-http hidden><label><span data-i18n="integrations.url">服务器地址</span><input id="mcp-url" type="url" placeholder="https://example.com/mcp" /></label></section>
+                  <details class="integration-advanced"><summary data-i18n="integrations.advanced">高级配置</summary><div class="integration-form-section">
+                    <label data-mcp-stdio><span data-i18n="integrations.cwd">工作目录</span><input id="mcp-cwd" placeholder="${project_root}" /></label>
+                    <label data-mcp-stdio><span data-i18n="integrations.env">环境变量</span><textarea id="mcp-env" rows="3" placeholder="NAME=VALUE"></textarea></label>
+                    <label><span data-i18n="integrations.headers">请求头</span><textarea id="mcp-headers" rows="3" placeholder="NAME=VALUE"></textarea></label>
+                    <label><span data-i18n="integrations.auth">认证方式</span><select id="mcp-auth-type"><option value="none" data-i18n="integrations.noAuth">无</option><option value="bearer">Bearer</option><option value="oauth">OAuth 2.0 + PKCE</option></select></label>
+                    <label data-mcp-bearer hidden><span>Bearer token</span><input id="mcp-bearer" type="password" autocomplete="off" data-i18n-placeholder="integrations.keepSecret" /></label>
+                    <div class="settings-form-grid mcp-oauth-fields" data-mcp-oauth hidden>
+                      <label>Authorize URL<input id="mcp-oauth-authorize-url" type="url" /></label><label>Token URL<input id="mcp-oauth-token-url" type="url" /></label><label>Client ID<input id="mcp-oauth-client-id" /></label><label>Client secret<input id="mcp-oauth-client-secret" type="password" autocomplete="off" /></label><label>Scopes<input id="mcp-oauth-scopes" /></label>
+                    </div>
+                    <div data-mcp-oauth hidden class="mcp-oauth-actions"><button id="connect-mcp-oauth" type="button" data-i18n="integrations.connectOAuth">连接 OAuth</button><button id="disconnect-mcp-oauth" type="button" data-i18n="integrations.disconnect">断开</button><span id="mcp-oauth-status"></span></div>
+                  </div></details>
+                </div>
+                <footer class="plugin-settings-actions integration-actions"><button id="delete-mcp-server" class="danger" type="button" hidden data-i18n="integrations.delete">删除</button><span class="mcp-action-spacer"></span><button id="probe-mcp-server" type="button" hidden data-i18n="integrations.test">测试连接</button><button id="save-mcp-server" class="primary" type="submit" data-i18n="integrations.saveConnection">保存配置</button></footer>
+              </form>
+              <form id="mcp-binding-form" class="integration-form" role="tabpanel" aria-labelledby="mcp-tab-binding" data-integration-panel="binding" hidden>
+                <div class="integration-form-body"><p id="mcp-binding-session" class="integration-scope"></p><p id="mcp-binding-hint" class="settings-form-hint"></p>
+                  <fieldset id="mcp-binding-fields" class="integration-binding-fields"><legend data-i18n="integrations.roles">可用角色</legend><div class="mcp-role-options"><label><input id="mcp-role-coordinator" type="checkbox" /><span>Coordinator</span></label><label><input id="mcp-role-worker" type="checkbox" /><span>Worker</span></label></div><h5 data-i18n="integrations.tools">可用工具</h5><div id="mcp-tool-preview" class="mcp-tool-preview"></div></fieldset>
+                </div><footer class="plugin-settings-actions integration-actions"><button id="save-mcp-binding" class="primary" type="submit" data-i18n="integrations.saveAuthorization">保存会话授权</button></footer>
+              </form>
+              <p id="mcp-feedback" class="plugin-settings-feedback integration-feedback" role="status" aria-live="polite"></p>
+            </div>
+          </div>
         </section>
         <section data-settings-panel="plugins" class="settings-page plugin-settings-page" role="tabpanel">
-          <div class="settings-page-heading"><div><h3>插件</h3><p><b>全局状态</b> · 查看发现、启用和加载结果；插件配置保存在本机注册表中。</p></div><button id="refresh-plugins" class="mini-button" type="button" data-icon="refresh" title="重新扫描插件目录（发现新插件并加载已启用项）"></button></div>
-          <p id="plugin-settings-feedback" class="plugin-settings-feedback" aria-live="polite"></p>
-          <div class="plugin-settings-layout"><div id="plugin-status-list" class="plugin-status-list" aria-label="插件状态"></div><div id="plugin-settings-detail" class="plugin-settings-detail"><p class="empty">选择一个声明设置能力的插件以查看配置。</p></div></div>
+          <div class="settings-page-heading"><div><h3 data-i18n="integrations.plugins">插件</h3><p data-i18n="integrations.pluginsHint">管理已发现的插件及其本机设置。</p></div><button id="refresh-plugins" class="settings-secondary-button" type="button" data-i18n="integrations.rescan">重新扫描</button></div>
+          <p id="plugin-settings-feedback" class="plugin-settings-feedback integration-feedback" role="status" aria-live="polite"></p>
+          <div class="plugin-settings-layout settings-console-layout integration-layout" data-console="plugins" data-mobile-view="list">
+            <aside class="settings-console-rail plugin-rail"><label class="settings-search"><span class="settings-search-icon" data-icon="search" aria-hidden="true"></span><input id="plugin-search" type="search" data-i18n-placeholder="integrations.searchPlugins" data-i18n-aria-label="integrations.searchPlugins" placeholder="搜索插件" /></label><div class="settings-rail-heading"><span data-i18n="integrations.discovered">已发现</span><b id="plugin-status-count">0</b></div><div id="plugin-status-list" class="plugin-status-list settings-console-list" data-i18n-aria-label="integrations.plugins"></div></aside>
+            <div id="plugin-settings-detail" class="plugin-settings-detail settings-console-detail integration-detail"></div>
+          </div>
         </section>
  <section data-settings-panel="language" class="settings-page" role="tabpanel">
  <div class="settings-page-heading"><div><h3>语言</h3><p data-i18n="settings.language.hint">选择工作台界面语言，切换会立即生效并保存在本机。</p></div></div>
@@ -274,7 +309,7 @@
     <dialog id="connector-unsaved-dialog" class="connector-unsaved-dialog"><h3 data-i18n="connectors.unsavedTitle">有未保存的修改</h3><p data-i18n="connectors.unsavedBody">保存后继续，或放弃本次修改。</p><div><button id="connector-keep-editing" type="button" data-i18n="connectors.keepEditing">继续编辑</button><button id="connector-discard" type="button" data-i18n="connectors.discard">放弃修改</button><button id="connector-save-continue" type="button" data-i18n="connectors.saveContinue">保存并继续</button></div></dialog>
     <dialog id="agent-workspace-dialog" class="agent-workspace-dialog" aria-label="Agent 执行图"></dialog>
     <dialog id="agent-workspace-unsaved" class="connector-unsaved-dialog"></dialog>
-    <script type="module" src="/static/app-loader.js?v=loader-40"></script>
+    <script type="module" src="/static/app-loader.js?v=loader-41"></script>
   </body>
 </html>
 

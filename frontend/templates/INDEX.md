@@ -95,3 +95,7 @@ New Session, new project group and move Session use `new-session-editor`,
 forms keep the existing field IDs, add disabled submission fieldsets, and remain
 outside `recent-sessions` so navigation re-renders do not erase drafts. They are
 not native dialogs; AppShell handles visibility, Escape, errors and focus.
+
+MCP uses separate `mcp-server-form` and `mcp-binding-form` tab panels. Plugin
+settings and information/permissions use mounted subpanels. Both integration pages
+include narrow-layout back navigation and scoped feedback surfaces.

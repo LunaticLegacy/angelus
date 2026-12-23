@@ -10,11 +10,10 @@ import {
 /** Coordinate MCP server data with the selected session's binding policy. */
 export function createMcpController({ getSessionId, hasSession }) {
   async function load() {
-    if (!hasSession()) return { servers: [], bindings: [] };
-    const sessionId = getSessionId();
+    const sessionId = hasSession() ? getSessionId() : null;
     const [serverPayload, bindingPayload] = await Promise.all([
       listMcpServers(),
-      listMcpBindings(sessionId),
+      sessionId ? listMcpBindings(sessionId) : Promise.resolve({ bindings: [] }),
     ]);
     return {
       servers: Array.isArray(serverPayload?.servers) ? serverPayload.servers : [],
@@ -27,8 +26,8 @@ export function createMcpController({ getSessionId, hasSession }) {
     return server;
   }
 
-  async function saveBindings(bindings) {
-    return saveMcpBindings(getSessionId(), bindings);
+  async function saveBindings(bindings, sessionId = getSessionId()) {
+    return saveMcpBindings(sessionId, bindings);
   }
 
   async function remove(serverId) {

@@ -7,7 +7,7 @@
 import { initNoteIndexSettings } from "./components/note-index-settings.js?v=notes-3";
 import { createTraceView } from "./components/trace-view.js";
 import { createWorkspaceController } from "./controllers/workspace-controller.js?v=projects-5";
-import { createSettingsShell } from "./controllers/settings-shell-controller.js?v=i18n-coverage-1";
+import { createSettingsShell } from "./controllers/settings-shell-controller.js?v=settings-integrations-1";
 import { createSessionDialogs } from "./controllers/session-dialogs-controller.js?v=mcp-approval-1";
 import { createAppShell } from "./controllers/app-shell-controller.js?v=session-archive-1";
 import { createPaneManager } from "./controllers/pane-manager-controller.js?v=pane-7";
@@ -127,7 +127,7 @@ initNoteIndexSettings(
  () => getActivePane()?.getSelectedAgent?.() || "",
 );
 
-if (location.protocol === "file:") trace("服务未启动", "请通过 llmfetcher web启动控制台，而不是直接打开 HTML文件。");
+if (location.protocol === "file:") trace("服务未启动", "请通过 llmfetcher web 启动控制台，而不是直接打开 HTML 文件。");
 
 onLocaleChange(() => {
  refreshShellLabels();
