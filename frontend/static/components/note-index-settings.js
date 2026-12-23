@@ -32,7 +32,7 @@ export function initNoteIndexSettings(readSession,readAgent=()=>""){
  select.value=target;select.onchange=()=>refresh(select.value);
  const projectLayer=target==="__project__";const agentLayer=!!target&&!projectLayer;
  for(const [scope,name] of SCOPES){
- const label=document.createElement("label");label.dataset.noteScope=scope;label.textContent=`${name}笔记索引 `;
+ const label=document.createElement("label");label.dataset.noteScope=scope;label.textContent=`${name} 笔记索引 `;
  const control=document.createElement("select");label.append(control);root.append(label);
  const inherited=policy.project_overrides?.[scope]??policy.defaults[scope];
  let options;let current;
@@ -54,8 +54,8 @@ export function initNoteIndexSettings(readSession,readAgent=()=>""){
  const project=(projects.projects||[]).find(item=>item.id===policy.project_id);
  if(project){
  const group=document.createElement("div");group.className="note-index-access";
- const heading=document.createElement("p");heading.textContent="Agents使用 Global笔记的授权（当前项目组）";group.append(heading);
- for(const [key,name] of [["global_notes_read","读取 Global笔记"],["global_notes_write","写入 Global笔记"]]){
+ const heading=document.createElement("p");heading.textContent="Agents 使用 Global 笔记的授权（当前项目组）";group.append(heading);
+ for(const [key,name] of [["global_notes_read","读取 Global 笔记"],["global_notes_write","写入 Global 笔记"]]){
  const label=document.createElement("label");label.textContent=`${name} `;
  const input=document.createElement("input");input.type="checkbox";input.checked=!!project[key];label.append(input);group.append(label);
  input.onchange=async()=>{
@@ -69,7 +69,7 @@ export function initNoteIndexSettings(readSession,readAgent=()=>""){
  }
  root.append(group);
  }
- const status=document.createElement("p");status.textContent="下一次模型请求生效。索引仅含标题、标签和标识；正文仅主动读取或固定后注入。固定正文独立于索引开关，Global访问需项目组授权。";root.append(status);
+ const status=document.createElement("p");status.textContent="下一次模型请求生效。索引仅含标题、标签和标识；正文仅主动读取或固定后注入。固定正文独立于索引开关，Global 访问需项目组授权。";root.append(status);
  }catch(error){if(stamp===ticket)root.textContent=error.message;}
  }
  new MutationObserver(()=>{if(document.getElementById("settings-dialog").open)refresh(readAgent()==="all"?"":readAgent());}).observe(document.getElementById("settings-dialog"),{attributes:true,attributeFilter:["open"]});

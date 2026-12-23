@@ -38,7 +38,7 @@ export function createNotesView(root) {
  if(!selected?.note_id)reasons.push("请先保存笔记");
  const reason=reasons.join("；");
  pinButton.disabled=!!reason;pinHint.textContent=reason;pinHint.hidden=!reason;
- pinButton.title=reason||(pinButton.dataset.pinned==="true"?"取消当前 Agent的正文固定":"将笔记正文固定到当前 Agent的请求上下文");
+ pinButton.title=reason||(pinButton.dataset.pinned==="true"?"取消当前 Agent 的正文固定":"将笔记正文固定到当前 Agent 的请求上下文");
  }
  pinButton.onclick=async()=>{
  const target=editorTarget;
@@ -52,7 +52,7 @@ export function createNotesView(root) {
  };
  const list = root.querySelector(".notes-list"); const error = root.querySelector(".notes-error");
  const setError = (message = "") => { error.textContent = message; error.hidden = !message; };
- const updateCount = () => { count.textContent = `${editor.value.length.toLocaleString()}字`; };
+ const updateCount = () => { count.textContent = `${editor.value.length.toLocaleString()} 字`; };
  const syncScopeTabs=()=>{root.querySelectorAll(".notes-scope-tab").forEach((tab)=>{const active=tab.dataset.scope===scope;tab.classList.toggle("active",active);tab.setAttribute("aria-selected",String(active));});};
  const pinnedAgentsOf = (note) => Array.isArray(note?.pinned_agents) ? note.pinned_agents.map((value) => String(value)).filter(Boolean) : [];
  function pinBadge(note) {
@@ -60,7 +60,7 @@ export function createNotesView(root) {
  if (!targets.length) return "";
  const label = targets.join("、");
  const current = Boolean(agent && targets.includes(agent));
- const text = current ? (targets.length ===1 ? "已固定" : `已固定（共 ${targets.length}个）`) : (targets.length ===1 ? `已固定给 ${targets[0]}` : `已固定给 ${targets.length}个 Agent`);
+ const text = current ? (targets.length ===1 ? "已固定" : `已固定（共 ${targets.length} 个）`) : (targets.length ===1 ? `已固定给 ${targets[0]}` : `已固定给 ${targets.length} 个 Agent`);
  const tone = current ? "is-current" : "is-target";
  return `<span class="notes-item-pin ${tone}" title="${escapeHtml(`已固定给：${label}`)}" aria-label="${escapeHtml(`已固定给：${label}`)}"><span class="notes-item-pin-icon" aria-hidden="true">📌</span><span class="notes-item-pin-label">${escapeHtml(text)}</span></span>`;
  }
@@ -98,7 +98,7 @@ export function createNotesView(root) {
  if(scope==="agent"&&!agent){notes=[];renderList();return;}
  loading = true; setError("");
  try { const params = new URLSearchParams({ scope }); if(agent)params.set("agent",agent); if (query.trim()) params.set("query", query.trim()); const payload = await jsonRequest(`${url()}?${params}`); if(ticket!==generation)return;
- indexStatus.textContent=scope==="global"?`${agent?"当前 Agent":"全局默认"}的 Global索引：${payload.index_enabled?"开启":"关闭"}（可在设置 → Agent执行 →笔记上下文调整）`:scope==="project"?`项目组索引：${payload.index_enabled?"开启":"关闭"}（可在设置 → Agent执行 →笔记上下文调整）`:"";
+ indexStatus.textContent=scope==="global"?`${agent?"当前 Agent 的":"全局默认的"} Global 索引：${payload.index_enabled?"开启":"关闭"}（可在设置 → Agent 执行 → 笔记上下文调整）`:scope==="project"?`项目组索引：${payload.index_enabled?"开启":"关闭"}（可在设置 → Agent 执行 → 笔记上下文调整）`:"";
  pins=payload.pins||[];pinButton.dataset.pinned=String(pins.some(pin=>pin[0]===selected?.scope&&pin[1]===selected?.note_id));pinButton.textContent=pinButton.dataset.pinned==="true"?"取消固定":"固定给当前 Agent";
  notes = Array.isArray(payload.notes) ? payload.notes : []; if (selected && !notes.some((note) => note.note_id === selected.note_id)) selected = null; updatePinState(); renderList(); }
  catch (err) { if(ticket===generation)setError(scope==="project"&&err.status===422?"当前会话未归属项目组，无法使用项目组笔记":`笔记加载失败：${err.message}`); } finally { if(ticket===generation)loading = false; }
@@ -116,7 +116,7 @@ export function createNotesView(root) {
  ? await jsonRequest(urlFor(target.sessionId, `/${encodeURIComponent(selected.scope)}/${encodeURIComponent(selected.note_id)}?agent=${encodeURIComponent(target.agent)}`), { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) })
  : await jsonRequest(urlFor(target.sessionId, `?agent=${encodeURIComponent(target.agent)}`), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
  if (target !== editorTarget) return;
- feedback.textContent = `已保存 ·版本 ${saved.revision}`;
+ feedback.textContent = `已保存 · 版本 ${saved.revision}`;
  if (ownerKey === JSON.stringify([sessionId,agent]) && scope === saved.scope) { selected = saved; await load(); }
  else pendingListRefresh = true;
  setTimeout(closeEditor,180);

@@ -85,7 +85,7 @@ export function createAppShell({
  }
  async function deleteProject(projectId, projectName = "") {
  if (!projectId || projectId === UNASSIGNED_GROUP) return;
- if (!window.confirm(`删除项目组「${projectName || projectId}」？项目组笔记等 Angelus数据会被移除；会话工作目录不受影响。此操作不可恢复。`)) return;
+ if (!window.confirm(`删除项目组「${projectName || projectId}」？项目组笔记等 Angelus 数据会被移除；会话工作目录不受影响。此操作不可恢复。`)) return;
  try {
  await workspaceController.deleteProject(projectId);
  sessionController.render();
@@ -191,7 +191,7 @@ export function createAppShell({
  }),
  onSplitAgent: (sessionId, agentId) => onSplitSession?.(sessionId, agentId),
  onFocusPane: (paneId) => onFocusPane?.(paneId),
- onSelectAgent: (agentId) => activePane()?.selectAgent(agentId)?.catch((error) => traceLog("Agent会话加载失败", error.message)),
+ onSelectAgent: (agentId) => activePane()?.selectAgent(agentId)?.catch((error) => traceLog("Agent 会话加载失败", error.message)),
  onNewSession: () => $("new-workspace")?.click(),
  onNewProject: () => $("new-project")?.click(),
  onOpenHub: () => $("open-external-agent-hub")?.click(),
@@ -239,7 +239,7 @@ export function createAppShell({
  const pane = activePane();
  if (pane?.hasSelectedSession?.()) await pane.loadHistory?.();
  if (result.missing) {
- traceLog("会话已不存在", `${name || targetId}已被移除，已切换到有效会话。`);
+ traceLog("会话已不存在", `${name || targetId} 已被移除，已切换到有效会话。`);
  return;
  }
  setStatus(`已删除会话「${name || targetId}」`);
@@ -708,7 +708,7 @@ export function createAppShell({
  updateMoveSessionSubmit();
  }
  });
- $("open-external-agent-hub")?.addEventListener("click", () => externalAgentHubView.open().catch((error) => traceLog("External Agent Hub加载失败", error.message)));
+ $("open-external-agent-hub")?.addEventListener("click", () => externalAgentHubView.open().catch((error) => traceLog("External Agent Hub 加载失败", error.message)));
  $("close-external-agent-hub")?.addEventListener("click", () => externalAgentHubView.close());
  $("refresh-plan")?.addEventListener("click", () => activePane()?.loadPlan?.().catch((error) => traceLog("任务规划加载失败", error.message)));
  $("plan-agent")?.addEventListener("change", (event) => {
@@ -717,8 +717,8 @@ export function createAppShell({
  else localStorage.llmfetcherPlanAgent = event.target.value || "coordinator";
  });
  $("refresh-graph")?.addEventListener("click", () => activePane()?.loadInspectorAgents?.().catch((error) => traceLog("执行图加载失败", error.message)));
- $("refresh-trace")?.addEventListener("click", () => activePane()?.loadTrace?.(true).catch((error) => traceLog("Trace加载失败", error.message)));
- $("load-more-trace")?.addEventListener("click", () => activePane()?.loadTrace?.(false).catch((error) => traceLog("Trace加载失败", error.message)));
+ $("refresh-trace")?.addEventListener("click", () => activePane()?.loadTrace?.(true).catch((error) => traceLog("Trace 加载失败", error.message)));
+ $("load-more-trace")?.addEventListener("click", () => activePane()?.loadTrace?.(false).catch((error) => traceLog("Trace 加载失败", error.message)));
  $("refresh-usage")?.addEventListener("click", () => activePane()?.loadUsage?.().catch((error) => traceLog("用量加载失败", error.message)));
  }
 

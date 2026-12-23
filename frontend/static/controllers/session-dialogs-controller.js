@@ -360,7 +360,7 @@ function showNextMcpApproval() {
 function openMcpApproval(event, sourcePane=null) {
  if(!event?.id) return;
  const sessionId=mcpApprovalTargetSession(sourcePane);
- if(!sessionId){ trace("MCP审批缺少目标会话",""); return; }
+ if(!sessionId){ trace("MCP 审批缺少目标会话",""); return; }
  if(mcpApprovalActive?.id===event.id || mcpApprovalQueue.some(item=>item.id===event.id)) return;
  mcpApprovalQueue.push({ ...event, sessionId });
  showNextMcpApproval();
@@ -413,7 +413,7 @@ function init() {
  $("mcp-approval-form")?.addEventListener("submit",event=>{event.preventDefault();answerMcpApproval("allow").catch(error=>trace("MCP 审批失败",error.message));});
  $("reject-mcp-approval")?.addEventListener("click",()=>answerMcpApproval("reject").catch(error=>trace("MCP 审批失败",error.message)));
  const approvalDialog=$("mcp-approval-dialog");
- approvalDialog?.addEventListener("cancel",event=>{event.preventDefault();answerMcpApproval("reject").catch(error=>trace("MCP审批失败",error.message));});
+ approvalDialog?.addEventListener("cancel",event=>{event.preventDefault();answerMcpApproval("reject").catch(error=>trace("MCP 审批失败",error.message));});
 }
 
  return {
