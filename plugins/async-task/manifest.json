@@ -27,7 +27,7 @@
       {
         "id": "console",
         "title": "异步任务控制台",
-        "description": "在一个面板中提交、查询、列出或取消后台命令任务；选择操作后只显示该操作需要的字段。",
+        "description": "在一个面板中提交、查询、列出、取消后台命令任务，或向开启交互输入的任务发送输入；选择操作后只显示该操作需要的字段。",
         "action": "console",
         "submit_label": "执行",
         "fields": [
@@ -41,7 +41,9 @@
               "提交任务",
               "查询任务",
               "任务列表",
-              "取消任务"
+              "取消任务",
+              "写入输入",
+              "中断任务"
             ],
             "default": "提交任务"
           },
@@ -83,6 +85,22 @@
             }
           },
           {
+            "key": "input_mode",
+            "type": "string",
+            "title": "输入模式",
+            "description": "普通执行不提供标准输入；管道 stdin 适合 gdb/python -i 等按行输入；PTY 提供伪终端（仅 POSIX）。",
+            "enum": [
+              "none",
+              "pipe",
+              "pty"
+            ],
+            "default": "none",
+            "visible_if": {
+              "key": "operation",
+              "equals": "提交任务"
+            }
+          },
+          {
             "key": "task_id",
             "type": "string",
             "title": "任务 ID",
@@ -92,7 +110,9 @@
               "key": "operation",
               "one_of": [
                 "查询任务",
-                "取消任务"
+                "取消任务",
+                "写入输入",
+                "中断任务"
               ]
             }
           },
@@ -107,6 +127,18 @@
             "visible_if": {
               "key": "operation",
               "equals": "查询任务"
+            }
+          },
+          {
+            "key": "input",
+            "type": "string",
+            "title": "输入内容",
+            "description": "发送到运行中任务的标准输入；自动补一个换行（Ctrl-C 请用“中断任务”操作）。",
+            "format": "textarea",
+            "placeholder": "例如：bt 3",
+            "visible_if": {
+              "key": "operation",
+              "equals": "写入输入"
             }
           },
           {

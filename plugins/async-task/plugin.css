@@ -1,7 +1,7 @@
 /* Scoped Angelus Inspector UI: never overrides workbench / sidebar rules. */
 .atw { --atw-accent: #a79aff; --atw-border: rgba(160,171,205,.20); --atw-soft: rgba(150,150,190,.09); --atw-muted:#9196ad; color:var(--text, #e7e9f3); font:inherit; padding:0 2px 16px; min-width:0; }
 .atw *, .atw *::before, .atw *::after { box-sizing:border-box; }
-.atw button, .atw textarea, .atw input { font:inherit; }
+.atw button, .atw textarea, .atw input, .atw select { font:inherit; }
 .atw button { cursor:pointer; }
 .atw button:disabled { opacity:.45; cursor:not-allowed; }
 .atw button:focus-visible, .atw input:focus-visible, .atw textarea:focus-visible { outline:2px solid var(--atw-accent); outline-offset:2px; }
@@ -51,6 +51,12 @@
 .atw-output-label { color:#b9c0e0; font-weight:650; letter-spacing:.06em; text-transform:uppercase; }
 .atw-output-note { overflow-wrap:anywhere; }
 .atw-output { margin:0; padding:8px 9px; border:1px solid var(--atw-border); border-radius:8px; background:rgba(0,0,0,.18); color:#c7cbe0; font:10px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace; white-space:pre-wrap; overflow-wrap:anywhere; max-height:220px; overflow:auto; }
+.atw-input-row { display:flex; align-items:center; gap:5px; margin-top:9px; }
+.atw-input-text { flex:1; min-width:0; padding:6px 8px; background:rgba(0,0,0,.2); color:inherit; border:1px solid var(--atw-border); border-radius:7px; font:10px/1.4 ui-monospace,SFMono-Regular,Consolas,monospace; }
+.atw-input-row button { display:inline-flex; align-items:center; gap:3px; padding:5px 7px; border:1px solid var(--atw-border); background:var(--atw-soft); border-radius:7px; color:inherit; font-size:10px; white-space:nowrap; }
+.atw-input-row svg { width:12px; height:12px; }
+.atw-input-badge { color:#9fb2e8; }
+.atw-task-mode { margin-bottom:7px; color:#9fb2e8; }
 .atw-task-actions { display:flex; flex-wrap:wrap; gap:5px; margin-top:9px; }
 .atw-task-actions button { display:inline-flex; align-items:center; gap:3px; padding:5px 7px; border:1px solid var(--atw-border); background:var(--atw-soft); border-radius:7px; color:inherit; font-size:10px; }
 .atw-task-actions svg { width:12px; height:12px; }
@@ -62,7 +68,7 @@
 .atw-form { border:1px solid rgba(167,154,255,.4); background:rgba(127,110,212,.07); border-radius:11px; padding:12px; margin-bottom:12px; }
 .atw-form[hidden], .atw-empty[hidden], .atw-task-details[hidden], .atw-message[hidden] { display:none!important; }
 .atw-form label { display:block; font-size:11px; color:var(--atw-muted); margin-bottom:9px; }
-.atw-form textarea, .atw-form input { display:block; margin-top:5px; width:100%; min-width:0; padding:8px; background:rgba(0,0,0,.14); color:inherit; border:1px solid var(--atw-border); border-radius:7px; font-size:11px; }
+.atw-form textarea, .atw-form input, .atw-form select { display:block; margin-top:5px; width:100%; min-width:0; padding:8px; background:rgba(0,0,0,.14); color:inherit; border:1px solid var(--atw-border); border-radius:7px; font-size:11px; }
 .atw-form-row { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:7px; }
 .atw-form-actions { display:flex; justify-content:flex-end; gap:8px; }
 .atw-form-actions button { border:1px solid var(--atw-border); padding:7px 12px; border-radius:8px; background:transparent; color:inherit; font-size:11px; }

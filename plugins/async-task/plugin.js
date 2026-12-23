@@ -114,7 +114,12 @@
       <form class="atw-form" data-new-form hidden><label>命令
         <textarea name="command" rows="3" required placeholder="例如：python -m pytest -q"></textarea></label>
         <div class="atw-form-row"><label>工作目录<input name="cwd" placeholder="可选；留空使用 Angelus 当前目录"></label>
-        <label>超时秒数<input name="timeout_seconds" type="number" min="0" max="86400" value="0" placeholder="0 = 默认"></label></div>
+        <label>超时秒数<input name="timeout_seconds" type="number" min="0" max="86400" value="0" placeholder="0 = 默认"></label>
+        <label>输入模式<select name="input_mode">
+          <option value="none">普通执行（无标准输入）</option>
+          <option value="pipe">可输入（管道 stdin）</option>
+          <option value="pty">终端 PTY（仅 POSIX）</option>
+        </select></label></div>
         <div class="atw-form-actions"><button type="button" data-action="close-new">取消</button><button type="submit">提交任务</button></div>
       </form>
       <div class="atw-toolbar"><div class="atw-filters" role="group" aria-label="筛选任务">
@@ -130,6 +135,7 @@
     body.appendChild(root);
     let snapshot = { tasks: [] };
     const details = new Map();
+    const drafts = new Map();
     let filter = "all", busy = false, selected = "", disposed = false;
     const one = (selector) => root.querySelector(selector);
     const say = (message, tone = "info") => {
@@ -148,6 +154,28 @@
       block.appendChild(el("pre", "atw-output", text && text.length ? text : "（无输出）"));
       return block;
     }
+    function inputRow(data) {
+      const row = el("div", "atw-input-row");
+      const field = el("input", "atw-input-text");
+      field.type = "text";
+      field.autocomplete = "off";
+      field.spellcheck = false;
+      field.dataset.inputFor = data.id;
+      field.value = drafts.get(data.id) || "";
+      field.placeholder = data.input_mode === "pty"
+        ? "向 PTY 发送输入，回车发送（Ctrl-C 用右侧按钮）"
+        : "向标准输入发送一行，回车发送";
+      field.setAttribute("aria-label", "发送输入");
+      row.appendChild(field);
+      const send = actionButton("发送", "send-input");
+      send.dataset.id = data.id;
+      row.appendChild(send);
+      const stop = actionButton("Ctrl-C", "send-ctrlc", "stop");
+      stop.dataset.id = data.id;
+      stop.title = "发送 Ctrl-C（SIGINT）"; stop.setAttribute("aria-label", "发送 Ctrl-C");
+      row.appendChild(stop);
+      return row;
+    }
     function detailSection(data) {
       const box = el("div", "atw-task-details");
       box.hidden = selected !== data.id;
@@ -160,15 +188,17 @@
       if (data.finished_at) timeline.push(`结束 ${clock(data.finished_at)}`);
       if (data.timeout_seconds) timeline.push(`超时 ${data.timeout_seconds}s`);
       meta.appendChild(el("div", "atw-task-times", timeline.join(" · ")));
+      if ((data.input_mode || "none") !== "none") meta.appendChild(el("div", "atw-task-mode", `输入模式 ${data.input_mode}`));
       box.appendChild(meta);
       if (data.error) box.appendChild(el("p", "atw-error", data.error));
       const entry = details.get(data.id);
       if (!entry || entry.loading) box.appendChild(el("div", "atw-loading", "正在查询任务…"));
       else if (entry.error) box.appendChild(el("p", "atw-error", entry.error));
       else if (entry.task) {
-        box.appendChild(outputBlock("stdout", entry.task.stdout || "", entry.task.stdout_bytes, entry.task.stdout_truncated));
-        box.appendChild(outputBlock("stderr", entry.task.stderr || "", entry.task.stderr_bytes, entry.task.stderr_truncated));
+        box.appendChild(outputBlock(entry.task.input_mode === "pty" ? "终端输出（合并 stdout / stderr）" : "stdout", entry.task.stdout || "", entry.task.stdout_bytes, entry.task.stdout_truncated));
+        if (entry.task.input_mode !== "pty") box.appendChild(outputBlock("stderr", entry.task.stderr || "", entry.task.stderr_bytes, entry.task.stderr_truncated));
       }
+      if (ACTIVE.has(data.status) && (data.input_mode || "none") !== "none") box.appendChild(inputRow(data));
       const controls = el("div", "atw-task-actions");
       if (ACTIVE.has(data.status)) {
         const cancel = actionButton("取消", "cancel", "stop");
@@ -183,6 +213,10 @@
     }
     function paint() {
       const rows = snapshot.tasks || [];
+      const focused = document.activeElement;
+      const focusedId = focused && focused.classList && focused.classList.contains("atw-input-text")
+        ? focused.dataset.inputFor : "";
+      const caret = focusedId ? focused.selectionStart : null;
       let active = 0, done = 0, abnormal = 0;
       for (const row of rows) {
         if (ACTIVE.has(row.status)) active += 1;
@@ -215,6 +249,7 @@
         metrics.appendChild(el("span", "", `耗时 ${duration(data.duration_seconds)}`));
         const exit = data.exit_code === null || data.exit_code === undefined ? "" : `exit ${data.exit_code}`;
         metrics.appendChild(el("span", "", exit || (data.origin === "user" ? "用户提交" : "Agent 提交")));
+        if ((data.input_mode || "none") !== "none") metrics.appendChild(el("span", "atw-input-badge", `输入 ${data.input_mode}`));
         card.appendChild(metrics);
         card.appendChild(detailSection(data));
         const toggle = el("button", "atw-task-toggle", selected === data.id ? "收起详情 ↑" : "查看详情 ↓");
@@ -223,6 +258,13 @@
         list.appendChild(card);
       }
       one("[data-updated]").textContent = `已刷新 ${new Date().toLocaleTimeString()}`;
+      if (focusedId) {
+        const field = root.querySelector(`.atw-input-text[data-input-for="${focusedId}"]`);
+        if (field) {
+          field.focus();
+          if (caret !== null) { try { field.setSelectionRange(caret, caret); } catch (_) {} }
+        }
+      }
     }
     async function loadDetail(id, quiet = false) {
       if (!quiet) { details.set(id, { loading: true }); if (selected === id) paint(); }
@@ -233,6 +275,22 @@
         details.set(id, { error: error.message || "查询失败" });
       }
       if (selected === id) paint();
+    }
+    async function sendInput(id, text) {
+      try {
+        const value = await invoke("写入输入", { task_id: id, input: text });
+        say(`已发送 ${value.written ?? text.length} 字节`, "success");
+      } catch (error) { say(error.message, "error"); }
+      if (selected === id) void loadDetail(id, true);
+      setTimeout(() => { if (selected === id && root.isConnected) void loadDetail(id, true); }, 500);
+    }
+    async function sendInterrupt(id) {
+      try {
+        await invoke("中断任务", { task_id: id });
+        say("已发送 Ctrl-C（SIGINT）", "success");
+      } catch (error) { say(error.message, "error"); }
+      if (selected === id) void loadDetail(id, true);
+      setTimeout(() => { if (selected === id && root.isConnected) void loadDetail(id, true); }, 400);
     }
     async function refresh() {
       if (busy || disposed) return;
@@ -270,6 +328,16 @@
         return;
       }
       if (!target) return;
+      if (action === "send-input") {
+        const field = root.querySelector(`.atw-input-text[data-input-for="${target}"]`);
+        const text = field ? field.value : "";
+        if (!text.trim()) { say("请输入要发送的内容。", "error"); return; }
+        drafts.set(target, "");
+        if (field) field.value = "";
+        await sendInput(target, text);
+        return;
+      }
+      if (action === "send-ctrlc") { await sendInterrupt(target); return; }
       if (action === "reload") { details.delete(target); void loadDetail(target); return; }
       if (action === "copyid") { await copyText(target); say(`已复制任务 ID：${target}`, "success"); return; }
       if (action === "cancel") {
@@ -300,6 +368,7 @@
           command,
           cwd: String(fields.cwd || "").trim(),
           timeout_seconds: Number.isFinite(timeout) && timeout > 0 ? timeout : 0,
+          input_mode: String(fields.input_mode || "none"),
         });
         const task = value.task || {};
         say(`已提交：${task.id || ""}`, "success");
@@ -310,13 +379,36 @@
       } catch (error) { say(error.message, "error"); }
       finally { submit.disabled = false; }
     });
+    root.addEventListener("input", (event) => {
+      const field = event.target.closest?.(".atw-input-text");
+      if (field) drafts.set(field.dataset.inputFor, field.value);
+    });
+    root.addEventListener("keydown", (event) => {
+      const field = event.target.closest?.(".atw-input-text");
+      if (!field || event.key !== "Enter") return;
+      event.preventDefault();
+      const id = field.dataset.inputFor;
+      const text = field.value;
+      if (!text.trim()) return;
+      drafts.set(id, "");
+      field.value = "";
+      void sendInput(id, text);
+    });
     // Tie polling to the DOM lifecycle so plugin unload cannot leak a timer.
-    const timer = setInterval(() => {
-      if (!root.isConnected) { disposed = true; clearInterval(timer); return; }
+    // Interactive tasks poll faster so terminal-style input echoes quickly.
+    const nextDelay = () => {
+      const current = (snapshot.tasks || []).find((task) => task.id === selected);
+      return current && ACTIVE.has(current.status) && (current.input_mode || "none") !== "none" ? 1200 : 3500;
+    };
+    const tick = async () => {
+      if (!root.isConnected) { disposed = true; return; }
       const section = document.getElementById(ROOT_ID);
-      if (section?.classList.contains("active")) void refresh();
-    }, 3500);
+      if (section?.classList.contains("active")) await refresh();
+      if (disposed) return;
+      setTimeout(tick, nextDelay());
+    };
     void refresh();
+    setTimeout(tick, nextDelay());
   }
 
   const result = window.Angelus.registerPanel(PLUGIN, {

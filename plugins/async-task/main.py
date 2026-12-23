@@ -19,6 +19,8 @@ import json
 import os
 from pathlib import Path
 import queue
+import re
+import select
 import signal
 import sqlite3
 import subprocess
@@ -26,6 +28,17 @@ import threading
 import time
 from typing import Any
 import uuid
+
+if os.name == "posix":
+    import fcntl
+    import pty
+    import struct
+    import termios
+else:  # pragma: no cover - Windows has no POSIX PTY module
+    fcntl = None  # type: ignore[assignment]
+    pty = None  # type: ignore[assignment]
+    struct = None  # type: ignore[assignment]
+    termios = None  # type: ignore[assignment]
 
 from angelus.modules.plugin_module import (
     PluginRuntime,
@@ -45,6 +58,11 @@ MAX_MAX_OUTPUT_CHARS = 200_000
 MAX_TIMEOUT_SECONDS = 86_400
 MAX_COMMAND_CHARS = 32_000
 STREAM_CHUNK_BYTES = 65_536
+MAX_INPUT_CHARS = 16_000
+INPUT_WRITE_TIMEOUT_SECONDS = 1.0
+PTY_COLS = 120
+PTY_ROWS = 32
+INPUT_MODES = ("none", "pipe", "pty")
 TERMINAL_STATUSES = frozenset({"succeeded", "failed", "timed_out", "cancelled", "interrupted"})
 TASK_STATUSES = (
     "queued",
@@ -173,6 +191,48 @@ def _read_tail(path: Path, max_chars: int) -> tuple[str, int, bool]:
     return text, size, view_truncated
 
 
+_ANSI_SEQUENCE_RE = re.compile(
+    r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[()][A-Za-z0-9]|[@-Z\\-_])"
+)
+
+
+def _clean_terminal_text(text: str) -> str:
+    """Strip ANSI escapes and carriage returns from PTY output for display.
+
+    Args:
+        text: Raw terminal text captured from a pseudo terminal.
+
+    Returns:
+        Text with ANSI control sequences removed and CRLF folded to LF.
+    """
+    stripped = _ANSI_SEQUENCE_RE.sub("", text)
+    return stripped.replace("\r\n", "\n").replace("\r", "")
+
+
+def _normalize_input_mode(value: object) -> str:
+    """Validate one requested stdin interaction mode.
+
+    Args:
+        value: Caller-supplied input mode, or ``None`` for the default.
+
+    Returns:
+        One of ``none``, ``pipe`` or ``pty``.
+
+    Raises:
+        ValueError: If the mode is not a supported string.
+    """
+    if value is None:
+        return "none"
+    if not isinstance(value, str):
+        raise ValueError("input_mode must be a string")
+    mode = value.strip().lower()
+    if not mode:
+        return "none"
+    if mode not in INPUT_MODES:
+        raise ValueError("input_mode must be one of: none, pipe, pty")
+    return mode
+
+
 def _normalize_task_id(value: object) -> str:
     """Normalize a caller-supplied task identifier.
 
@@ -238,10 +298,19 @@ class _TaskStore:
                         stdout_truncated INTEGER NOT NULL DEFAULT 0,
                         stderr_truncated INTEGER NOT NULL DEFAULT 0,
                         pid INTEGER,
-                        cancel_requested INTEGER NOT NULL DEFAULT 0
+                        cancel_requested INTEGER NOT NULL DEFAULT 0,
+                        input_mode TEXT NOT NULL DEFAULT 'none'
                     )
                     """
                 )
+                columns = {
+                    row["name"]
+                    for row in connection.execute("PRAGMA table_info(tasks)").fetchall()
+                }
+                if "input_mode" not in columns:
+                    connection.execute(
+                        "ALTER TABLE tasks ADD COLUMN input_mode TEXT NOT NULL DEFAULT 'none'"
+                    )
                 connection.commit()
 
     def output_paths(self, task_id: str) -> tuple[Path, Path]:
@@ -282,6 +351,7 @@ class _TaskStore:
         cwd: str,
         origin: str,
         timeout_seconds: int,
+        input_mode: str = "none",
     ) -> dict[str, Any] | None:
         """Create one queued task and its empty output files.
 
@@ -290,6 +360,7 @@ class _TaskStore:
             cwd: Resolved working directory.
             origin: Submitter label (``agent`` or ``user``).
             timeout_seconds: Per-task timeout.
+            input_mode: Stdin interaction mode (``none``, ``pipe`` or ``pty``).
 
         Returns:
             Created task row, or ``None`` if an ID collision could not be
@@ -311,10 +382,18 @@ class _TaskStore:
                             """
                             INSERT INTO tasks (
                                 id, command, cwd, origin, status, timeout_seconds,
-                                created_at
-                            ) VALUES (?, ?, ?, ?, 'queued', ?, ?)
+                                created_at, input_mode
+                            ) VALUES (?, ?, ?, ?, 'queued', ?, ?, ?)
                             """,
-                            (task_id, command, cwd, origin, timeout_seconds, created_at),
+                            (
+                                task_id,
+                                command,
+                                cwd,
+                                origin,
+                                timeout_seconds,
+                                created_at,
+                                input_mode,
+                            ),
                         )
                         connection.commit()
             except Exception:
@@ -549,6 +628,7 @@ class TaskService:
         self._workers: list[threading.Thread] = []
         self._lock = threading.RLock()
         self._active: dict[str, subprocess.Popen[bytes]] = {}
+        self._pty_fds: dict[str, int] = {}
         self._cancel_events: dict[str, threading.Event] = {}
         self._shutdown = threading.Event()
         self._started = False
@@ -575,6 +655,7 @@ class TaskService:
         timeout_seconds: object = None,
         *,
         origin: str = "agent",
+        input_mode: object = "none",
     ) -> dict[str, Any]:
         """Validate and enqueue one command task.
 
@@ -585,6 +666,7 @@ class TaskService:
             timeout_seconds: Optional per-task timeout; ``None`` or ``0`` uses
                 the configured default.
             origin: Submitter label (``agent`` or ``user``).
+            input_mode: Stdin interaction mode (``none``, ``pipe`` or ``pty``).
 
         Returns:
             JSON-safe result containing the new task summary.
@@ -624,7 +706,16 @@ class TaskService:
             raise ValueError(f"cwd is not a directory: {workdir}")
 
         timeout = self._normalize_timeout(timeout_seconds)
-        row = self._store.create(clean_command, str(workdir), origin, timeout)
+        mode = _normalize_input_mode(input_mode)
+        if mode == "pty" and pty is None:
+            raise ValueError("input_mode=pty is only available on POSIX platforms")
+        row = self._store.create(
+            clean_command,
+            str(workdir),
+            origin,
+            timeout,
+            input_mode=mode,
+        )
         if row is None:
             raise RuntimeError("could not allocate a unique task id")
         task_id = row["id"]
@@ -657,6 +748,9 @@ class TaskService:
         stdout_path, stderr_path = self._store.output_paths(row["id"])
         stdout, stdout_size, stdout_view_truncated = _read_tail(stdout_path, max_chars)
         stderr, stderr_size, stderr_view_truncated = _read_tail(stderr_path, max_chars)
+        if (row.get("input_mode") or "none") == "pty":
+            stdout = _clean_terminal_text(stdout)
+            stderr = _clean_terminal_text(stderr)
         stdout_capture_truncated = bool(row["stdout_truncated"]) or stdout_size >= self._max_output_bytes
         stderr_capture_truncated = bool(row["stderr_truncated"]) or stderr_size >= self._max_output_bytes
         task = self._summary(row)
@@ -743,6 +837,218 @@ class TaskService:
                 "message": f"task is already {updated['status']}",
             }
 
+    def write_input(
+        self,
+        task_id: object,
+        text: object,
+        *,
+        newline: bool = True,
+    ) -> dict[str, Any]:
+        """Send interactive input to a running pipe or PTY task.
+
+        Args:
+            task_id: Task identifier.
+            text: UTF-8 text to send to the task's standard input.
+            newline: Append one line feed when the text does not end with one.
+
+        Returns:
+            JSON-safe result payload.
+        """
+        clean_id = _normalize_task_id(task_id)
+        if not clean_id:
+            return {"ok": False, "error": "task_id is required"}
+        if not isinstance(text, str):
+            return {"ok": False, "error": "input must be a string"}
+        if "\x00" in text:
+            return {"ok": False, "error": "input must not contain NUL bytes"}
+        payload_text = text
+        if newline and payload_text and not payload_text.endswith("\n"):
+            payload_text += "\n"
+        if not payload_text:
+            return {"ok": False, "error": "input is empty"}
+        if len(payload_text) > MAX_INPUT_CHARS:
+            return {"ok": False, "error": f"input exceeds {MAX_INPUT_CHARS} characters"}
+        row = self._store.get(clean_id)
+        if row is None:
+            return {"ok": False, "error": "task not found", "task_id": clean_id}
+        mode = row.get("input_mode") or "none"
+        if mode == "none":
+            return {
+                "ok": False,
+                "error": "task does not accept input (input_mode=none)",
+                "task": self._summary(row),
+            }
+        if row["status"] != "running":
+            return {
+                "ok": False,
+                "error": f"task is not running (status={row['status']})",
+                "task": self._summary(row),
+            }
+        data = payload_text.encode("utf-8")
+        if mode == "pty":
+            with self._lock:
+                fd = self._pty_fds.get(clean_id)
+            if fd is None:
+                return {
+                    "ok": False,
+                    "error": "task input is not available",
+                    "task": self._summary(row),
+                }
+            written = self._write_fd(fd, data)
+        else:
+            with self._lock:
+                process = self._active.get(clean_id)
+            stream = getattr(process, "stdin", None) if process is not None else None
+            if stream is None:
+                return {
+                    "ok": False,
+                    "error": "task input is not available",
+                    "task": self._summary(row),
+                }
+            try:
+                written = self._write_fd(stream.fileno(), data)
+            except (OSError, ValueError) as exc:
+                return {
+                    "ok": False,
+                    "error": f"cannot write input: {exc}",
+                    "task": self._summary(row),
+                }
+        if written is None or written <= 0:
+            return {
+                "ok": False,
+                "error": "task did not accept input in time",
+                "task": self._summary(row),
+            }
+        return {
+            "ok": True,
+            "task_id": clean_id,
+            "input_mode": mode,
+            "written": written,
+            "task": self._summary(row),
+        }
+
+    def interrupt(self, task_id: object) -> dict[str, Any]:
+        """Send an interrupt to a running interactive task.
+
+        PTY tasks receive a terminal Ctrl-C byte. Pipe tasks receive SIGINT on
+        their process group on POSIX platforms.
+
+        Args:
+            task_id: Task identifier.
+
+        Returns:
+            JSON-safe result payload.
+        """
+        clean_id = _normalize_task_id(task_id)
+        if not clean_id:
+            return {"ok": False, "error": "task_id is required"}
+        with self._lock:
+            row = self._store.get(clean_id)
+            if row is None:
+                return {"ok": False, "error": "task not found", "task_id": clean_id}
+            if row["status"] != "running":
+                return {
+                    "ok": False,
+                    "error": f"task is not running (status={row['status']})",
+                    "task": self._summary(row),
+                }
+            mode = row.get("input_mode") or "none"
+            if mode == "none":
+                return {
+                    "ok": False,
+                    "error": "task does not accept input (input_mode=none)",
+                    "task": self._summary(row),
+                }
+            if mode == "pty":
+                fd = self._pty_fds.get(clean_id)
+                if fd is None:
+                    return {
+                        "ok": False,
+                        "error": "task input is not available",
+                        "task": self._summary(row),
+                    }
+                written = self._write_fd(fd, b"\x03")
+                if written is None or written <= 0:
+                    return {
+                        "ok": False,
+                        "error": "task did not accept interrupt in time",
+                        "task": self._summary(row),
+                    }
+                return {
+                    "ok": True,
+                    "task_id": clean_id,
+                    "input_mode": mode,
+                    "interrupted": True,
+                    "task": self._summary(row),
+                }
+            if os.name != "posix":
+                return {
+                    "ok": False,
+                    "error": "pipe interrupt is only available on POSIX platforms",
+                    "task": self._summary(row),
+                }
+            process = self._active.get(clean_id)
+            if process is None or process.poll() is not None:
+                return {
+                    "ok": False,
+                    "error": "task input is not available",
+                    "task": self._summary(row),
+                }
+            try:
+                os.killpg(process.pid, signal.SIGINT)
+            except (OSError, ProcessLookupError) as exc:
+                return {
+                    "ok": False,
+                    "error": f"cannot interrupt task: {exc}",
+                    "task": self._summary(row),
+                }
+            return {
+                "ok": True,
+                "task_id": clean_id,
+                "input_mode": mode,
+                "interrupted": True,
+                "task": self._summary(row),
+            }
+
+    @staticmethod
+    def _write_fd(fd: int, data: bytes) -> int | None:
+        """Write bytes to a non-blocking descriptor, waiting for writability.
+
+        Args:
+            fd: Non-blocking write descriptor.
+            data: Encoded payload.
+
+        Returns:
+            Number of bytes written, or ``None`` when nothing could be written
+            before the timeout.
+        """
+        written = 0
+        view = memoryview(data)
+        deadline = time.monotonic() + INPUT_WRITE_TIMEOUT_SECONDS
+        while view:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            try:
+                _, ready, _ = select.select([], [fd], [], remaining)
+            except (OSError, ValueError):
+                break
+            if not ready:
+                continue
+            try:
+                count = os.write(fd, view)
+            except BlockingIOError:
+                continue
+            except OSError:
+                break
+            if count <= 0:
+                break
+            written += count
+            view = view[count:]
+        if written <= 0:
+            return None
+        return written
+
     def shutdown(self) -> None:
         """Stop workers and terminate all tasks owned by this plugin instance."""
         self._shutdown.set()
@@ -806,7 +1112,7 @@ class TaskService:
                 self._queue.task_done()
 
     def _run(self, task_id: str) -> None:
-        """Execute one queued task while streaming stdout and stderr.
+        """Execute one queued task while streaming its captured output.
 
         Args:
             task_id: Task identifier.
@@ -824,8 +1130,10 @@ class TaskService:
         if row is None:
             return
 
+        mode = row.get("input_mode") or "none"
         stdout_path, stderr_path = self._store.output_paths(task_id)
         process: subprocess.Popen[bytes] | None = None
+        master_fd: int | None = None
         stdout_handle = None
         stderr_handle = None
         stdout_reader: threading.Thread | None = None
@@ -834,41 +1142,70 @@ class TaskService:
         try:
             stdout_handle = stdout_path.open("wb", buffering=0)
             stderr_handle = stderr_path.open("wb", buffering=0)
-            process = self._spawn(row["command"], row["cwd"])
+            if mode == "pty":
+                process, master_fd = self._spawn_pty(row["command"], row["cwd"])
+            else:
+                process = self._spawn(
+                    row["command"],
+                    row["cwd"],
+                    interactive=(mode == "pipe"),
+                )
+                if mode == "pipe" and process.stdin is not None:
+                    try:
+                        os.set_blocking(process.stdin.fileno(), False)
+                    except (OSError, ValueError):
+                        pass
             with self._lock:
                 self._active[task_id] = process
+                if master_fd is not None:
+                    self._pty_fds[task_id] = master_fd
                 self._store.set_pid(task_id, process.pid)
             stopped = False
             if self._shutdown.is_set() or cancel_event.is_set():
                 stopped = True
                 self._terminate_and_wait(process, grace=1.0)
 
-            stdout_reader = threading.Thread(
-                target=self._drain_stream,
-                args=(
-                    process.stdout,
-                    stdout_handle,
-                    self._max_output_bytes,
-                    results,
-                    0,
-                ),
-                name=f"angelus-async-task-{task_id}-stdout",
-                daemon=True,
-            )
-            stderr_reader = threading.Thread(
-                target=self._drain_stream,
-                args=(
-                    process.stderr,
-                    stderr_handle,
-                    self._max_output_bytes,
-                    results,
-                    1,
-                ),
-                name=f"angelus-async-task-{task_id}-stderr",
-                daemon=True,
-            )
+            if master_fd is not None:
+                stdout_reader = threading.Thread(
+                    target=self._drain_pty,
+                    args=(
+                        master_fd,
+                        stdout_handle,
+                        self._max_output_bytes,
+                        results,
+                        0,
+                    ),
+                    name=f"angelus-async-task-{task_id}-pty",
+                    daemon=True,
+                )
+            else:
+                stdout_reader = threading.Thread(
+                    target=self._drain_stream,
+                    args=(
+                        process.stdout,
+                        stdout_handle,
+                        self._max_output_bytes,
+                        results,
+                        0,
+                    ),
+                    name=f"angelus-async-task-{task_id}-stdout",
+                    daemon=True,
+                )
+                stderr_reader = threading.Thread(
+                    target=self._drain_stream,
+                    args=(
+                        process.stderr,
+                        stderr_handle,
+                        self._max_output_bytes,
+                        results,
+                        1,
+                    ),
+                    name=f"angelus-async-task-{task_id}-stderr",
+                    daemon=True,
+                )
             stdout_reader.start()
-            stderr_reader.start()
+            if stderr_reader is not None:
+                stderr_reader.start()
 
             timed_out = False
             started = time.monotonic()
@@ -886,7 +1223,8 @@ class TaskService:
 
             exit_code = process.returncode
             stdout_reader.join(timeout=5.0)
-            stderr_reader.join(timeout=5.0)
+            if stderr_reader is not None:
+                stderr_reader.join(timeout=5.0)
             if stopped or self._shutdown.is_set() or cancel_event.is_set():
                 status = "cancelled"
                 error = "Task was cancelled."
@@ -930,6 +1268,17 @@ class TaskService:
             with self._lock:
                 self._active.pop(task_id, None)
                 self._cancel_events.pop(task_id, None)
+                fd = self._pty_fds.pop(task_id, None)
+            if fd is not None:
+                try:
+                    os.close(fd)
+                except OSError:
+                    pass
+            if process is not None and process.stdin is not None:
+                try:
+                    process.stdin.close()
+                except (OSError, ValueError):
+                    pass
             for handle in (stdout_handle, stderr_handle):
                 if handle is not None:
                     try:
@@ -937,12 +1286,19 @@ class TaskService:
                     except OSError:
                         pass
 
-    def _spawn(self, command: str, cwd: str) -> subprocess.Popen[bytes]:
+    def _spawn(
+        self,
+        command: str,
+        cwd: str,
+        *,
+        interactive: bool = False,
+    ) -> subprocess.Popen[bytes]:
         """Start one shell subprocess in its own process group.
 
         Args:
             command: Command string executed by the system shell.
             cwd: Validated working directory.
+            interactive: Whether stdin is a writable pipe instead of DEVNULL.
 
         Returns:
             Running subprocess with piped stdout and stderr.
@@ -950,7 +1306,7 @@ class TaskService:
         options: dict[str, Any] = {
             "shell": True,
             "cwd": cwd,
-            "stdin": subprocess.DEVNULL,
+            "stdin": subprocess.PIPE if interactive else subprocess.DEVNULL,
             "stdout": subprocess.PIPE,
             "stderr": subprocess.PIPE,
         }
@@ -961,6 +1317,91 @@ class TaskService:
         else:
             options["start_new_session"] = True
         return subprocess.Popen(command, **options)
+
+    def _spawn_pty(
+        self,
+        command: str,
+        cwd: str,
+    ) -> tuple[subprocess.Popen[bytes], int]:
+        """Start one shell command attached to a POSIX pseudo terminal.
+
+        Args:
+            command: Command string executed by the system shell.
+            cwd: Validated working directory.
+
+        Returns:
+            Running subprocess and its non-blocking PTY master descriptor.
+
+        Raises:
+            RuntimeError: If the platform has no POSIX PTY support.
+        """
+        if pty is None or fcntl is None or termios is None or struct is None:
+            raise RuntimeError("PTY input mode is only available on POSIX platforms")
+        master_fd, slave_fd = pty.openpty()
+        try:
+            try:
+                fcntl.ioctl(
+                    slave_fd,
+                    termios.TIOCSWINSZ,
+                    struct.pack("HHHH", PTY_ROWS, PTY_COLS, 0, 0),
+                )
+            except OSError:
+                pass
+            process = subprocess.Popen(
+                command,
+                shell=True,
+                cwd=cwd,
+                stdin=slave_fd,
+                stdout=slave_fd,
+                stderr=slave_fd,
+                start_new_session=True,
+                close_fds=True,
+            )
+        except Exception:
+            try:
+                os.close(master_fd)
+            except OSError:
+                pass
+            raise
+        finally:
+            try:
+                os.close(slave_fd)
+            except OSError:
+                pass
+        os.set_blocking(master_fd, False)
+        return process, master_fd
+
+    @staticmethod
+    def _persist_chunk(
+        handle: Any,
+        chunk: bytes,
+        written: int,
+        limit: int,
+    ) -> tuple[int, bool]:
+        """Persist one captured chunk and report whether it exceeded the cap.
+
+        Args:
+            handle: Output file opened for unbuffered writes.
+            chunk: Bytes read from the process or PTY.
+            written: Bytes persisted before this chunk.
+            limit: Maximum bytes persisted for this stream.
+
+        Returns:
+            Updated byte count and whether this chunk was truncated.
+        """
+        if written >= limit:
+            return written, True
+        room = limit - written
+        part = chunk[:room]
+        if part:
+            view = memoryview(part)
+            while view:
+                count = handle.write(view)
+                if not count:
+                    break
+                written += count
+                view = view[count:]
+        return written, len(chunk) > room
 
     @staticmethod
     def _drain_stream(
@@ -987,21 +1428,10 @@ class TaskService:
                 chunk = os.read(fd, STREAM_CHUNK_BYTES)
                 if not chunk:
                     break
-                if written >= limit:
-                    truncated = True
-                    continue
-                room = limit - written
-                part = chunk[:room]
-                if part:
-                    view = memoryview(part)
-                    while view:
-                        count = handle.write(view)
-                        if not count:
-                            break
-                        written += count
-                        view = view[count:]
-                if len(chunk) > room:
-                    truncated = True
+                written, extra = TaskService._persist_chunk(
+                    handle, chunk, written, limit
+                )
+                truncated = truncated or extra
         except OSError:
             pass
         finally:
@@ -1009,6 +1439,53 @@ class TaskService:
                 stream.close()
             except OSError:
                 pass
+            try:
+                handle.close()
+            except OSError:
+                pass
+            results[index] = (written, truncated)
+
+    @staticmethod
+    def _drain_pty(
+        fd: int,
+        handle: Any,
+        limit: int,
+        results: list[tuple[int, bool]],
+        index: int,
+    ) -> None:
+        """Drain one PTY master descriptor into a file up to a capture limit.
+
+        Args:
+            fd: Non-blocking PTY master descriptor.
+            handle: Output file opened for unbuffered writes.
+            limit: Maximum bytes persisted for this stream.
+            results: Shared result list updated after the descriptor closes.
+            index: Position in ``results`` (0 for the merged PTY stream).
+        """
+        written = 0
+        truncated = False
+        try:
+            while True:
+                try:
+                    ready, _, _ = select.select([fd], [], [], 0.2)
+                except (OSError, ValueError):
+                    break
+                if not ready:
+                    continue
+                try:
+                    chunk = os.read(fd, STREAM_CHUNK_BYTES)
+                except BlockingIOError:
+                    continue
+                except OSError:
+                    # Linux raises EIO once the child closes the slave side.
+                    break
+                if not chunk:
+                    break
+                written, extra = TaskService._persist_chunk(
+                    handle, chunk, written, limit
+                )
+                truncated = truncated or extra
+        finally:
             try:
                 handle.close()
             except OSError:
@@ -1136,6 +1613,7 @@ class TaskService:
             "duration_seconds": duration,
             "error": row.get("error") or "",
             "cancel_requested": bool(row.get("cancel_requested")),
+            "input_mode": row.get("input_mode") or "none",
         }
 
 
@@ -1190,6 +1668,14 @@ class AsyncTaskProvider:
                             "Optional timeout from 1 to 86400 seconds; omit or pass 0 to use the plugin setting.",
                             False,
                         ),
+                        ToolParameter(
+                            "input_mode",
+                            "string",
+                            "Optional stdin mode: none (default), pipe for interactive stdin, pty for a POSIX pseudo terminal.",
+                            False,
+                            enum=list(INPUT_MODES),
+                            default="none",
+                        ),
                     ]
                 ),
                 handler=self._submit_task,
@@ -1217,6 +1703,35 @@ class AsyncTaskProvider:
                     ]
                 ),
                 handler=self._task_status,
+            ),
+            Tool(
+                name="plugin.async-task.write_input",
+                description=(
+                    "Send text to the standard input of a running task submitted "
+                    "with input_mode=pipe or pty, for example gdb commands."
+                ),
+                schemas=ToolSchema(
+                    properties=[
+                        ToolParameter(
+                            "task_id",
+                            "string",
+                            "Running task ID returned by submit_task.",
+                        ),
+                        ToolParameter(
+                            "text",
+                            "string",
+                            "Text to send to the task's standard input.",
+                        ),
+                        ToolParameter(
+                            "newline",
+                            "boolean",
+                            "Append a line feed when the text does not already end with one.",
+                            False,
+                            default=True,
+                        ),
+                    ]
+                ),
+                handler=self._write_input,
             ),
             Tool(
                 name="plugin.async-task.list_tasks",
@@ -1257,6 +1772,7 @@ class AsyncTaskProvider:
         command: str,
         cwd: str = "",
         timeout_seconds: int = 0,
+        input_mode: str = "none",
     ) -> str:
         """Enqueue one Agent-submitted task and return JSON text.
 
@@ -1264,6 +1780,7 @@ class AsyncTaskProvider:
             command: Local shell command.
             cwd: Optional working directory.
             timeout_seconds: Optional timeout; 0 uses the configured default.
+            input_mode: Optional stdin mode (``none``, ``pipe`` or ``pty``).
 
         Returns:
             JSON result payload.
@@ -1274,10 +1791,31 @@ class AsyncTaskProvider:
                 cwd,
                 timeout_seconds,
                 origin="agent",
+                input_mode=input_mode,
             )
         except (RuntimeError, ValueError) as exc:
             payload = {"ok": False, "error": str(exc)}
         return _json(payload)
+
+    def _write_input(
+        self,
+        task_id: str,
+        text: str,
+        newline: bool = True,
+    ) -> str:
+        """Send input to a running interactive task and return JSON text.
+
+        Args:
+            task_id: Running task ID.
+            text: Text for the task's standard input.
+            newline: Append a line feed when missing.
+
+        Returns:
+            JSON result payload.
+        """
+        return _json(
+            self._plugin.service.write_input(task_id, text, newline=newline)
+        )
 
     def _task_status(
         self,
@@ -1398,6 +1936,13 @@ class AsyncTaskPlugin:
                         frozenset({"coordinator", "worker"}),
                     ),
                     PluginToolDefinition(
+                        "write_input",
+                        "tasks",
+                        "Send task input",
+                        "Send text to the standard input of a running pipe or PTY task.",
+                        frozenset({"coordinator", "worker"}),
+                    ),
+                    PluginToolDefinition(
                         "list_tasks",
                         "tasks",
                         "List tasks",
@@ -1443,6 +1988,10 @@ class AsyncTaskPlugin:
             return self._ui_list(request)
         if operation in {"取消任务", "cancel"}:
             return self._ui_cancel(request)
+        if operation in {"写入输入", "input", "write_input"}:
+            return self._ui_input(request)
+        if operation in {"中断任务", "interrupt"}:
+            return self._ui_interrupt(request)
         return PluginUiActionResult(
             "未知操作",
             f"不支持的操作：{operation}",
@@ -1461,8 +2010,15 @@ class AsyncTaskPlugin:
         command = request.value("command", "")
         cwd = request.value("cwd", "")
         timeout = request.value("timeout_seconds", 0)
+        input_mode = request.value("input_mode", "none")
         try:
-            payload = self.service.submit(command, cwd, timeout, origin="user")
+            payload = self.service.submit(
+                command,
+                cwd,
+                timeout,
+                origin="user",
+                input_mode=input_mode,
+            )
         except (RuntimeError, ValueError) as exc:
             return PluginUiActionResult("提交失败", str(exc), "error")
         return PluginUiActionResult(
@@ -1535,6 +2091,37 @@ class AsyncTaskPlugin:
                 "success",
             )
         return PluginUiActionResult("任务未取消", _pretty_json(payload), "info")
+
+    def _ui_input(self, request: PluginUiActionRequest) -> PluginUiActionResult:
+        """Send one line of interactive input to a running task.
+
+        Args:
+            request: Validated transient panel request.
+
+        Returns:
+            Host-renderable result.
+        """
+        task_id = request.value("task_id", "")
+        text = request.value("input", "")
+        payload = self.service.write_input(task_id, text)
+        if not payload.get("ok"):
+            return PluginUiActionResult("输入未发送", _pretty_json(payload), "error")
+        return PluginUiActionResult("输入已发送", _pretty_json(payload), "success")
+
+    def _ui_interrupt(self, request: PluginUiActionRequest) -> PluginUiActionResult:
+        """Send an interrupt to a running interactive task.
+
+        Args:
+            request: Validated transient panel request.
+
+        Returns:
+            Host-renderable result.
+        """
+        task_id = request.value("task_id", "")
+        payload = self.service.interrupt(task_id)
+        if not payload.get("ok"):
+            return PluginUiActionResult("中断未发送", _pretty_json(payload), "error")
+        return PluginUiActionResult("已发送中断", _pretty_json(payload), "success")
 
 
 angelus_plugin = AsyncTaskPlugin()
