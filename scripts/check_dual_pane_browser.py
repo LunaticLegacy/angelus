@@ -156,11 +156,11 @@ with tempfile.TemporaryDirectory(prefix='dual-pane-browser-') as temporary:
         click('[data-session-select="alpha"]')
         wait("return (document.getElementById('agent-location')?.textContent||'').includes('Alpha')")
 
-        # The row exposes only one button; six actions live in its top-layer menu.
+        # The row exposes only one button; seven actions live in its top-layer menu.
         assert js("return document.querySelector('[data-session-id=alpha] .recent-session-actions').querySelectorAll(':scope > button').length===1")
         click('[data-session-id=alpha] [data-session-menu-toggle]')
         wait("return document.querySelector('[data-session-id=alpha] [data-session-menu]').matches(':popover-open')")
-        assert js("const m=document.querySelector('[data-session-id=alpha] [data-session-menu]');const r=m.getBoundingClientRect();return m.querySelectorAll('button').length===6 && r.left>=0 && r.right<=innerWidth && r.bottom<=innerHeight")
+        assert js("const m=document.querySelector('[data-session-id=alpha] [data-session-menu]');const r=m.getBoundingClientRect();return m.querySelectorAll('button').length===7 && r.left>=0 && r.right<=innerWidth && r.bottom<=innerHeight")
         click('[data-session-id=alpha] [data-session-menu-toggle]')
         click('[data-inspector-panel=inspector-agents]')
         click('[data-session-id=alpha] [data-session-menu-toggle]')
