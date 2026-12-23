@@ -80,6 +80,8 @@ src-tauri/binaries/*
 !/plugins/demo-hello/**
 !/plugins/example-tool/
 !/plugins/example-tool/**
+!/plugins/async-task/
+!/plugins/async-task/**
 !/plugins/pofp-ctf/
 !/plugins/pofp-ctf/**
 !/plugins/gzctf/

@@ -1,0 +1,159 @@
+{
+  "name": "async-task",
+  "display_name": "Async Task Runner",
+  "version": "0.1.0",
+  "api_version": "1",
+  "kind": "tool",
+  "entry": "main",
+  "description": "后台托管本地 shell 命令：提交后立即返回任务 ID，可通过 Agent 工具或宿主面板查询执行状态、exit code 与 stdout/stderr，并支持取消和列表。",
+  "permissions": [
+    {
+      "action": "shell",
+      "scope": "本地提交命令的异步执行"
+    },
+    {
+      "action": "fs.write",
+      "scope": "插件私有任务状态数据库与 stdout/stderr 输出文件"
+    }
+  ],
+  "frontend": {
+    "assets": [
+      "icon.svg",
+      "plugin.js",
+      "plugin.css"
+    ],
+    "settings": true,
+    "panels": [
+      {
+        "id": "console",
+        "title": "异步任务控制台",
+        "description": "在一个面板中提交、查询、列出或取消后台命令任务；选择操作后只显示该操作需要的字段。",
+        "action": "console",
+        "submit_label": "执行",
+        "fields": [
+          {
+            "key": "operation",
+            "type": "string",
+            "title": "操作",
+            "description": "选择要执行的操作。",
+            "required": true,
+            "enum": [
+              "提交任务",
+              "查询任务",
+              "任务列表",
+              "取消任务"
+            ],
+            "default": "提交任务"
+          },
+          {
+            "key": "command",
+            "type": "string",
+            "title": "命令",
+            "description": "通过系统 shell 执行，例如：python -m pytest -q",
+            "format": "textarea",
+            "placeholder": "例如：python -m pytest -q",
+            "visible_if": {
+              "key": "operation",
+              "equals": "提交任务"
+            }
+          },
+          {
+            "key": "cwd",
+            "type": "string",
+            "title": "工作目录",
+            "description": "可选；留空使用 Angelus 进程当前工作目录。",
+            "format": "path",
+            "placeholder": "/absolute/path/to/project",
+            "visible_if": {
+              "key": "operation",
+              "equals": "提交任务"
+            }
+          },
+          {
+            "key": "timeout_seconds",
+            "type": "integer",
+            "title": "超时秒数",
+            "description": "1–86400；填 0 使用插件设置中的默认超时。",
+            "minimum": 0,
+            "maximum": 86400,
+            "default": 0,
+            "visible_if": {
+              "key": "operation",
+              "equals": "提交任务"
+            }
+          },
+          {
+            "key": "task_id",
+            "type": "string",
+            "title": "任务 ID",
+            "description": "提交任务时返回的 ID，例如 task-0123456789abcdef。",
+            "placeholder": "task-...",
+            "visible_if": {
+              "key": "operation",
+              "one_of": [
+                "查询任务",
+                "取消任务"
+              ]
+            }
+          },
+          {
+            "key": "max_output_chars",
+            "type": "integer",
+            "title": "每路输出最大字符数",
+            "description": "256–200000；超出时返回末尾部分。",
+            "minimum": 256,
+            "maximum": 200000,
+            "default": 12000,
+            "visible_if": {
+              "key": "operation",
+              "equals": "查询任务"
+            }
+          },
+          {
+            "key": "limit",
+            "type": "integer",
+            "title": "最多返回数量",
+            "description": "1–100。",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 20,
+            "visible_if": {
+              "key": "operation",
+              "equals": "任务列表"
+            }
+          }
+        ],
+        "icon": "icon.svg"
+      }
+    ]
+  },
+  "settings_schema": [
+    {
+      "key": "max_workers",
+      "type": "integer",
+      "title": "最大后台工作线程数",
+      "description": "同时执行的任务数量。",
+      "default": 2,
+      "minimum": 1,
+      "maximum": 16
+    },
+    {
+      "key": "default_timeout_seconds",
+      "type": "integer",
+      "title": "默认任务超时（秒）",
+      "description": "提交任务未指定超时时使用；超时后终止整个进程组。",
+      "default": 300,
+      "minimum": 1,
+      "maximum": 86400
+    },
+    {
+      "key": "max_output_bytes",
+      "type": "integer",
+      "title": "每路输出捕获上限（字节）",
+      "description": "stdout 和 stderr 各自最多保存的字节数，超出部分仍被读取丢弃以避免阻塞进程。",
+      "default": 1048576,
+      "minimum": 4096,
+      "maximum": 16777216
+    }
+  ]
+}
