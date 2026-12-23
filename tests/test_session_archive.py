@@ -388,6 +388,119 @@ class SessionArchiveTestCase(unittest.TestCase):
         self.assertTrue(self.core.workspaces.get(self.session_id))
         self.assertNotEqual(self.session_id, new_id)
 
+    def test_conflict_import_preserves_user_workspace_database_and_json(self) -> None:
+        """Only Angelus-managed databases and JSON are rewritten on ID conflict."""
+        workspace = self.state_path / "workspace"
+        old_ref = self._artifact_ref(self.session_id, "f" * 64)
+        user_json = json.dumps({"ref": old_ref, "keep": "original"}, ensure_ascii=False).encode("utf-8")
+        (workspace / "user.json").write_bytes(user_json)
+        database = workspace / "history.sqlite3"
+        connection = sqlite3.connect(database)
+        try:
+            connection.execute("CREATE TABLE history(body TEXT)")
+            connection.execute("INSERT INTO history VALUES(?)", (f"history {old_ref}",))
+            connection.commit()
+        finally:
+            connection.close()
+        user_database = database.read_bytes()
+
+        archived = self._archive()
+        with zipfile.ZipFile(io.BytesIO(archived), "r") as archive:
+            self.assertEqual(user_json, archive.read("session/workspace/user.json"))
+            self.assertEqual(user_database, archive.read("session/workspace/history.sqlite3"))
+
+        import_id, preview = self._stage(archived)
+        self.assertTrue(preview["target"]["conflict"])
+        result = self.core.session_archive.import_staged(import_id)
+        new_id = result["id"]
+        new_workspace = self.core.workspaces.get(new_id).state_path / "workspace"
+        self.assertEqual(user_json, (new_workspace / "user.json").read_bytes())
+        self.assertEqual(user_database, (new_workspace / "history.sqlite3").read_bytes())
+        connection = sqlite3.connect(new_workspace / "history.sqlite3")
+        try:
+            history = [row[0] for row in connection.execute("SELECT body FROM history")]
+        finally:
+            connection.close()
+        self.assertEqual([f"history {old_ref}"], history)
+        self.assertNotIn(f"artifact://angelus/v1/{new_id}/", history[0])
+
+        notes = sqlite3.connect(new_workspace.parent / "notes.sqlite3")
+        try:
+            note = notes.execute("SELECT content FROM notes").fetchone()[0]
+        finally:
+            notes.close()
+        self.assertIn(f"artifact://angelus/v1/{new_id}/", note)
+
+    def test_non_utf8_workspace_json_roundtrips_without_export_failure(self) -> None:
+        """User JSON bytes are opaque even when they are not UTF-8 JSON."""
+        workspace = self.state_path / "workspace"
+        utf16 = json.dumps({
+            "ref": self._artifact_ref(self.session_id, "9" * 64),
+            "message": "你好",
+        }, ensure_ascii=False).encode("utf-16")
+        opaque = b"\xff\xfe\x80not-json"
+        (workspace / "utf16.json").write_bytes(utf16)
+        (workspace / "opaque.json").write_bytes(opaque)
+
+        archived = self._archive()
+        with zipfile.ZipFile(io.BytesIO(archived), "r") as archive:
+            self.assertEqual(utf16, archive.read("session/workspace/utf16.json"))
+            self.assertEqual(opaque, archive.read("session/workspace/opaque.json"))
+
+        self.core.workspaces.remove(self.session_id)
+        self.core.sessions.remove(self.session_id)
+        shutil.rmtree(self.state_path)
+        import_id, preview = self._stage(archived)
+        self.assertFalse(preview["target"]["conflict"])
+        result = self.core.session_archive.import_staged(import_id)
+        state = self.core.workspaces.get(result["id"]).state_path
+        self.assertEqual(utf16, (state / "workspace" / "utf16.json").read_bytes())
+        self.assertEqual(opaque, (state / "workspace" / "opaque.json").read_bytes())
+
+    def test_export_and_import_apply_the_same_archive_limits(self) -> None:
+        """Export enforces the same policy that import later validates."""
+        archived = self._archive()
+        with zipfile.ZipFile(io.BytesIO(archived), "r") as archive:
+            infos = archive.infolist()
+            entry_count = len(infos)
+            uncompressed_total = sum(
+                info.file_size for info in infos if info.filename != "manifest.json"
+            )
+        prefix = "angelus.modules.application_module.session_archive_service"
+
+        def reject_export(limit_name: str, limit: int, message: str) -> None:
+            with patch(f"{prefix}.{limit_name}", limit):
+                with self.assertRaisesRegex(SessionArchiveError, message):
+                    self._archive()
+
+        def reject_import(limit_name: str, limit: int, message: str) -> None:
+            service = self.core.session_archive
+            import_id = service.new_import_id()
+            pending = service.pending_upload_path(import_id)
+            pending.write_bytes(archived)
+            with patch(f"{prefix}.{limit_name}", limit):
+                with self.assertRaisesRegex(SessionArchiveError, message):
+                    service.stage_upload(import_id, pending)
+
+        with patch(f"{prefix}.MAX_FILES", entry_count):
+            exported = self._archive()
+            import_id, _ = self._stage(exported)
+            self.core.session_archive.discard_staged(import_id)
+        reject_export("MAX_FILES", entry_count - 1, "too many files")
+        reject_import("MAX_FILES", entry_count - 1, "too many files")
+
+        with patch(f"{prefix}.MAX_UNCOMPRESSED_BYTES", uncompressed_total):
+            exported = self._archive()
+            import_id, _ = self._stage(exported)
+            self.core.session_archive.discard_staged(import_id)
+        reject_export("MAX_UNCOMPRESSED_BYTES", uncompressed_total - 1, "uncompressed size limit")
+        reject_import("MAX_UNCOMPRESSED_BYTES", uncompressed_total - 1, "2 GiB uncompressed limit")
+
+        reject_export("_MAX_MANIFEST_BYTES", 10, "manifest")
+        reject_import("_MAX_MANIFEST_BYTES", 10, "manifest is too large")
+        reject_export("MAX_ARCHIVE_BYTES", 10, "512 MiB limit")
+        reject_import("MAX_ARCHIVE_BYTES", 10, "512 MiB limit")
+
     def test_import_rollback_removes_directory_registry_and_catalog(self) -> None:
         archived = self._archive()
         self.core.workspaces.remove(self.session_id)

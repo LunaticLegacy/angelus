@@ -46,6 +46,30 @@ MAX_UNCOMPRESSED_BYTES = 2 * 1024 * 1024 * 1024
 MAX_FILES = 50_000
 _MAX_MANIFEST_BYTES = 32 * 1024 * 1024
 _MAX_JSON_METADATA_BYTES = 64 * 1024 * 1024
+
+
+@dataclass(frozen=True)
+class ArchiveValidationPolicy:
+    """Shared limits used by both export and import validation."""
+
+    max_archive_bytes: int
+    max_uncompressed_bytes: int
+    max_files: int
+    max_manifest_bytes: int
+    max_json_metadata_bytes: int
+
+
+def _archive_policy() -> ArchiveValidationPolicy:
+    """Read current module limits so tests and operators can override them."""
+    return ArchiveValidationPolicy(
+        max_archive_bytes=MAX_ARCHIVE_BYTES,
+        max_uncompressed_bytes=MAX_UNCOMPRESSED_BYTES,
+        max_files=MAX_FILES,
+        max_manifest_bytes=_MAX_MANIFEST_BYTES,
+        max_json_metadata_bytes=_MAX_JSON_METADATA_BYTES,
+    )
+
+
 _IMPORT_ID = re.compile(r"^[0-9a-f]{32}$")
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
 _FILENAME_INVALID = re.compile(r'[<>:"/\\|?*\x00-\x1f\x7f]+')
@@ -317,20 +341,67 @@ def _replace_artifact_prefix(value: Any, old_prefix: str, new_prefix: str) -> tu
     return value, False
 
 
-def _rewrite_sqlite_artifact_refs(path: Path, old_prefix: str, new_prefix: str) -> None:
-    """Rewrite artifact references in every text column of a non-trace DB."""
+# Explicit allowlists for Angelus-owned databases and the text columns that can
+# contain artifact references. User workspace files are never rewritten.
+_NOTE_SQLITE_COLUMNS: dict[str, tuple[str, ...]] = {
+    "notes": ("title", "content", "tags"),
+}
+_CONTEXT_SQLITE_COLUMNS: dict[str, tuple[str, ...]] = {
+    "messages": ("payload",),
+    "archive": ("payload",),
+    "tool_results": ("payload",),
+    "summaries": ("abstract",),
+    "compactions": ("plan_json", "boundary_json", "error_json"),
+    "compaction_attempts": ("request_json", "raw_response", "error_json"),
+    "context_state": ("handler_state_json",),
+}
+
+
+def _internal_sqlite_targets(session_root: Path) -> list[tuple[Path, dict[str, tuple[str, ...]]]]:
+    """Return Angelus-managed SQLite databases and their allowed text columns."""
+    targets: list[tuple[Path, dict[str, tuple[str, ...]]]] = []
+    root_notes = session_root / "notes.sqlite3"
+    if root_notes.is_file() and not root_notes.is_symlink():
+        targets.append((root_notes, _NOTE_SQLITE_COLUMNS))
+    agents_root = session_root / "agents"
+    if agents_root.is_dir() and not agents_root.is_symlink():
+        for agent_dir in sorted(agents_root.iterdir()):
+            if not agent_dir.is_dir() or agent_dir.is_symlink():
+                continue
+            agent_notes = agent_dir / "notes.sqlite3"
+            if agent_notes.is_file() and not agent_notes.is_symlink():
+                targets.append((agent_notes, _NOTE_SQLITE_COLUMNS))
+            context_db = agent_dir / "context.json.sqlite3"
+            if context_db.is_file() and not context_db.is_symlink():
+                targets.append((context_db, _CONTEXT_SQLITE_COLUMNS))
+    return targets
+
+
+def _rewrite_sqlite_artifact_refs(
+    path: Path,
+    old_prefix: str,
+    new_prefix: str,
+    columns_by_table: dict[str, tuple[str, ...]],
+) -> None:
+    """Rewrite artifact references only in explicitly allowed internal columns."""
     try:
         connection = sqlite3.connect(str(path), timeout=30)
         try:
-            tables = [
+            tables = {
                 row[0]
                 for row in connection.execute(
                     "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
                 ).fetchall()
-            ]
-            for table in tables:
-                columns = [row[1] for row in connection.execute(f'PRAGMA table_info("{table}")').fetchall()]
-                for column in columns:
+            }
+            for table, allowed_columns in columns_by_table.items():
+                if table not in tables:
+                    continue
+                actual_columns = {
+                    row[1] for row in connection.execute(f'PRAGMA table_info("{table}")').fetchall()
+                }
+                for column in allowed_columns:
+                    if column not in actual_columns:
+                        continue
                     connection.execute(
                         f'UPDATE "{table}" SET "{column}" = replace("{column}", ?, ?) '
                         f'WHERE typeof("{column}")=\'text\' AND instr("{column}", ?) > 0',
@@ -406,7 +477,7 @@ def _rewrite_run_graphs(session_root: Path, old_id: str, new_id: str, old_prefix
         for name, path in files.items():
             try:
                 value = json.loads(path.read_text(encoding="utf-8"))
-            except (OSError, json.JSONDecodeError) as exc:
+            except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
                 raise SessionArchiveError(f"Invalid run-graph checkpoint {name}") from exc
             if not isinstance(value, dict):
                 raise SessionArchiveError(f"Invalid run-graph checkpoint {name}")
@@ -454,7 +525,7 @@ def _rewrite_run_graphs(session_root: Path, old_id: str, new_id: str, old_prefix
         if manifest_path.is_file() and not manifest_path.is_symlink():
             try:
                 manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-            except (OSError, json.JSONDecodeError):
+            except (OSError, UnicodeDecodeError, json.JSONDecodeError):
                 manifest = None
             if isinstance(manifest, dict):
                 if manifest.get("session_id") == old_id:
@@ -478,6 +549,7 @@ def _rewrite_run_graphs(session_root: Path, old_id: str, new_id: str, old_prefix
 
 def _rewrite_generic_json_artifact_refs(session_root: Path, old_prefix: str, new_prefix: str) -> None:
     """Rewrite artifact references in non-workspace, non-hashed JSON records."""
+    policy = _archive_policy()
     excluded_roots = {
         session_root / "workspace",
         session_root / "executions",
@@ -490,10 +562,10 @@ def _rewrite_generic_json_artifact_refs(session_root: Path, old_prefix: str, new
         if path.name in {"trace.json", "metadata.json", "preferences.json"}:
             continue
         try:
-            if path.stat().st_size > _MAX_JSON_METADATA_BYTES:
+            if path.stat().st_size > policy.max_json_metadata_bytes:
                 continue
             value = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError):
             continue
         updated, changed = _replace_artifact_prefix(value, old_prefix, new_prefix)
         if changed:
@@ -506,18 +578,14 @@ def _rewrite_session_references(session_root: Path, old_id: str, new_id: str) ->
         return
     old_prefix = f"artifact://angelus/v1/{old_id}/"
     new_prefix = f"artifact://angelus/v1/{new_id}/"
-    for path in sorted(session_root.rglob("*.sqlite3")):
-        if path.is_symlink() or not path.is_file():
-            continue
-        if path.name == "trace.sqlite3":
-            continue
-        _rewrite_sqlite_artifact_refs(path, old_prefix, new_prefix)
+    for path, columns_by_table in _internal_sqlite_targets(session_root):
+        _rewrite_sqlite_artifact_refs(path, old_prefix, new_prefix, columns_by_table)
     trace_json = session_root / "trace.json"
     trace_db = session_root / "trace.sqlite3"
     if trace_json.is_file():
         try:
             entry = json.loads(trace_json.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError) as exc:
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
             raise SessionArchiveError("trace.json is not valid JSON") from exc
         if isinstance(entry, dict) and entry.get("session_id") == old_id:
             entry["session_id"] = new_id
@@ -631,14 +699,27 @@ class SessionArchiveService:
         executions: set[str] = set()
         image_dirs: set[str] = set()
         workspace_files = 0
+        uncompressed_total = 0
+        policy = _archive_policy()
         archive_buffer = io.BytesIO()
         scratch = tempfile.TemporaryDirectory(prefix="angelus-export-", dir=str(self.staging_root))
         try:
+            def reserve_entry(relative: str, size: int) -> None:
+                nonlocal uncompressed_total
+                if len(file_records) + 1 >= policy.max_files:
+                    raise SessionArchiveError(
+                        f"Session export contains too many files; the limit is {policy.max_files}"
+                    )
+                if uncompressed_total + size > policy.max_uncompressed_bytes:
+                    raise SessionArchiveError("Session export exceeds the uncompressed size limit")
+                uncompressed_total += size
+
             with zipfile.ZipFile(archive_buffer, "w", compression=zipfile.ZIP_DEFLATED, allowZip64=True) as archive:
                 def add_bytes(arcname: str, data: bytes) -> None:
                     if not _is_safe_member_name(arcname) or not _is_allowed_session_path(arcname):
                         warnings.append(f"unsafe_path_omitted:{arcname}")
                         return
+                    reserve_entry(arcname, len(data))
                     archive.writestr(arcname, data)
                     file_records.append({
                         "path": arcname,
@@ -657,7 +738,7 @@ class SessionArchiveService:
                     except OSError:
                         warnings.append(f"unreadable_file_omitted:{arcname}")
                         return
-                    if size > MAX_UNCOMPRESSED_BYTES:
+                    if size > policy.max_uncompressed_bytes:
                         raise SessionArchiveError(f"Session file exceeds the archive limit: {relative}")
                     parts = relative.split("/")
                     if len(parts) >= 3 and parts[0] == "agents":
@@ -669,32 +750,31 @@ class SessionArchiveService:
                     if len(parts) >= 2 and parts[0] == "workspace":
                         workspace_files += 1
 
-                    if path.name.endswith(".sqlite3"):
+                    if path.name.endswith(".sqlite3") and not relative.startswith("workspace/"):
                         backup_path = Path(scratch.name) / relative
                         version, check = _backup_sqlite(path, backup_path)
                         data = backup_path.read_bytes()
-                        archive.writestr(arcname, data)
-                        file_records.append({
-                            "path": arcname,
-                            "size": len(data),
-                            "sha256": hashlib.sha256(data).hexdigest(),
-                        })
+                        add_bytes(arcname, data)
                         sqlite_records.append({"path": arcname, "schema_version": version, "quick_check": check})
                         return
 
-                    if relative.endswith(".json") and not relative.startswith("executions/"):
+                    if relative.endswith(".json") and not relative.startswith(("executions/", "workspace/")):
+                        if size > policy.max_json_metadata_bytes:
+                            raise SessionArchiveError(
+                                f"Session JSON metadata exceeds the archive metadata limit: {relative}"
+                            )
                         try:
-                            if size <= _MAX_JSON_METADATA_BYTES:
-                                original = json.loads(path.read_text(encoding="utf-8"))
-                                redacted, changed = _redact_document(original, arcname, redactions)
-                                if changed:
-                                    add_bytes(arcname, _json_bytes(redacted))
-                                    return
-                        except (OSError, json.JSONDecodeError):
-                            # Non-JSON payloads are copied byte-for-byte so their
-                            # user content and hashes stay intact.
-                            pass
+                            original = json.loads(path.read_text(encoding="utf-8"))
+                        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+                            raise SessionArchiveError(
+                                f"Session JSON metadata is not valid UTF-8 JSON: {relative}"
+                            ) from exc
+                        redacted, changed = _redact_document(original, arcname, redactions)
+                        if changed:
+                            add_bytes(arcname, _json_bytes(redacted))
+                            return
 
+                    reserve_entry(relative, size)
                     archive.write(path, arcname)
                     digest = hashlib.sha256()
                     with path.open("rb") as handle:
@@ -708,25 +788,27 @@ class SessionArchiveService:
                 if profile_path.is_file() and not profile_path.is_symlink():
                     add_file(profile_path, "run-profile.json")
 
+                preferences_payload: dict[str, Any] | None = None
                 try:
                     preference = self._core.session_preferences.get(session_id)
-                    preference_payload = {
-                        "schema_version": 1,
-                        "default_connector_id": preference.default_connector_id,
-                    }
-                    preferences_redactions: list[dict[str, str]] = []
-                    preference_payload, _ = _redact_document(
-                        preference_payload, "session/preferences.json", preferences_redactions
-                    )
-                    for item in preferences_redactions:
-                        item["path"] = "session/preferences.json"
-                    redactions.extend(preferences_redactions)
                     if preference.default_connector_id is not None:
-                        add_bytes("session/preferences.json", _json_bytes(preference_payload))
+                        preferences_payload = {
+                            "schema_version": 1,
+                            "default_connector_id": preference.default_connector_id,
+                        }
                 except Exception:
                     # Preferences are optional UI convenience; a corrupt local
                     # preference record must not make the Session unexportable.
                     warnings.append("session_preferences_unreadable")
+                if preferences_payload is not None:
+                    preferences_redactions: list[dict[str, str]] = []
+                    preferences_payload, _ = _redact_document(
+                        preferences_payload, "session/preferences.json", preferences_redactions
+                    )
+                    for item in preferences_redactions:
+                        item["path"] = "session/preferences.json"
+                    redactions.extend(preferences_redactions)
+                    add_bytes("session/preferences.json", _json_bytes(preferences_payload))
 
                 top_files = ["notes.sqlite3", "trace.json", "trace.sqlite3"]
                 for filename in top_files:
@@ -785,14 +867,16 @@ class SessionArchiveService:
                     "warnings": sorted(set(warnings)),
                     "files": sorted(file_records, key=lambda item: item["path"]),
                 }
-                archive.writestr(
-                    "manifest.json",
-                    json.dumps(manifest, ensure_ascii=False, indent=2, sort_keys=True).encode("utf-8"),
-                )
+                manifest_bytes = json.dumps(
+                    manifest, ensure_ascii=False, indent=2, sort_keys=True
+                ).encode("utf-8")
+                if len(manifest_bytes) > policy.max_manifest_bytes:
+                    raise SessionArchiveError("Session archive manifest exceeds the size limit")
+                archive.writestr("manifest.json", manifest_bytes)
             data = archive_buffer.getvalue()
         finally:
             scratch.cleanup()
-        if len(data) > MAX_ARCHIVE_BYTES:
+        if len(data) > policy.max_archive_bytes:
             raise SessionArchiveError("Session archive exceeds the 512 MiB limit")
         return ExportedSessionArchive(
             filename=_archive_filename(name, session_id),
@@ -1060,8 +1144,9 @@ class SessionArchiveService:
     def _inspect_archive(self, path: Path) -> _InspectedArchive:
         if path.is_symlink() or not path.is_file():
             raise SessionArchiveError("Archive file is missing")
+        policy = _archive_policy()
         archive_size = path.stat().st_size
-        if archive_size > MAX_ARCHIVE_BYTES:
+        if archive_size > policy.max_archive_bytes:
             raise SessionArchiveError("Session archive exceeds the 512 MiB limit")
         try:
             archive = zipfile.ZipFile(path, "r")
@@ -1071,7 +1156,7 @@ class SessionArchiveService:
         try:
             with archive:
                 infos = archive.infolist()
-                if len(infos) > MAX_FILES:
+                if len(infos) > policy.max_files:
                     raise SessionArchiveError("Archive contains too many files")
                 if not infos:
                     raise SessionArchiveError("Archive is empty")
@@ -1095,14 +1180,14 @@ class SessionArchiveService:
                 if "manifest.json" not in names:
                     raise SessionArchiveError("Archive is missing manifest.json")
                 manifest_info = names["manifest.json"]
-                if manifest_info.file_size > _MAX_MANIFEST_BYTES:
+                if manifest_info.file_size > policy.max_manifest_bytes:
                     raise SessionArchiveError("Archive manifest is too large")
                 try:
                     with archive.open(manifest_info) as handle:
-                        manifest_bytes = handle.read(_MAX_MANIFEST_BYTES + 1)
+                        manifest_bytes = handle.read(policy.max_manifest_bytes + 1)
                 except (OSError, RuntimeError, zipfile.BadZipFile) as exc:
                     raise SessionArchiveError("Unable to read archive manifest") from exc
-                if len(manifest_bytes) > _MAX_MANIFEST_BYTES:
+                if len(manifest_bytes) > policy.max_manifest_bytes:
                     raise SessionArchiveError("Archive manifest is too large")
                 try:
                     manifest = json.loads(manifest_bytes.decode("utf-8"))
@@ -1139,7 +1224,7 @@ class SessionArchiveService:
                         raise SessionArchiveError(f"SQLite sidecar files are not allowed: {rel}")
                     expected[rel] = {"size": size, "sha256": digest}
                     declared_bytes += size
-                if declared_bytes > MAX_UNCOMPRESSED_BYTES:
+                if declared_bytes > policy.max_uncompressed_bytes:
                     raise SessionArchiveError("Archive exceeds the 2 GiB uncompressed limit")
                 actual_names = set(names) - {"manifest.json"}
                 if actual_names != set(expected):
@@ -1169,9 +1254,9 @@ class SessionArchiveService:
                                     break
                                 read_total += len(chunk)
                                 total += len(chunk)
-                                if read_total > facts["size"] or read_total > MAX_UNCOMPRESSED_BYTES:
+                                if read_total > facts["size"] or read_total > policy.max_uncompressed_bytes:
                                     raise SessionArchiveError(f"Archive entry is larger than declared: {rel}")
-                                if total > MAX_UNCOMPRESSED_BYTES:
+                                if total > policy.max_uncompressed_bytes:
                                     raise SessionArchiveError("Archive exceeds the 2 GiB uncompressed limit")
                                 digest.update(chunk)
                                 if chunks is not None:
@@ -1263,7 +1348,7 @@ class SessionArchiveService:
                 with tempfile.TemporaryDirectory(prefix="angelus-validate-", dir=str(self.staging_root)) as temp_dir:
                     temp_root = Path(temp_dir)
                     for rel in expected:
-                        if not rel.endswith(".sqlite3"):
+                        if not rel.endswith(".sqlite3") or rel.startswith("session/workspace/"):
                             continue
                         extracted = temp_root / rel
                         extracted.parent.mkdir(parents=True, exist_ok=True)
@@ -1273,8 +1358,8 @@ class SessionArchiveService:
                     if has_trace_entry:
                         trace_root = temp_root / "trace"
                         trace_root.mkdir(parents=True, exist_ok=True)
-                        (trace_root / "trace.json").write_bytes(self._read_member(archive, names["session/trace.json"], "session/trace.json", _MAX_JSON_METADATA_BYTES))
-                        (trace_root / "trace.sqlite3").write_bytes(self._read_member(archive, names["session/trace.sqlite3"], "session/trace.sqlite3", MAX_UNCOMPRESSED_BYTES))
+                        (trace_root / "trace.json").write_bytes(self._read_member(archive, names["session/trace.json"], "session/trace.json", policy.max_json_metadata_bytes))
+                        (trace_root / "trace.sqlite3").write_bytes(self._read_member(archive, names["session/trace.sqlite3"], "session/trace.sqlite3", policy.max_uncompressed_bytes))
                         try:
                             TraceStore(trace_root, source_id, create=False)
                         except (ValueError, OSError, sqlite3.Error) as exc:
@@ -1305,7 +1390,8 @@ class SessionArchiveService:
         return data
 
     def _read_json_member(self, archive: zipfile.ZipFile, info: zipfile.ZipInfo, rel: str) -> Any:
-        data = self._read_member(archive, info, rel, _MAX_JSON_METADATA_BYTES)
+        policy = _archive_policy()
+        data = self._read_member(archive, info, rel, policy.max_json_metadata_bytes)
         try:
             return json.loads(data.decode("utf-8"))
         except (UnicodeDecodeError, json.JSONDecodeError) as exc:
@@ -1375,7 +1461,7 @@ class SessionArchiveService:
         if trace_json.is_file():
             try:
                 entry = json.loads(trace_json.read_text(encoding="utf-8"))
-            except (OSError, json.JSONDecodeError) as exc:
+            except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
                 raise SessionArchiveError("Trace metadata is not valid JSON") from exc
             if not isinstance(entry, dict) or entry.get("session_id") != session_id:
                 raise SessionArchiveError("Trace metadata does not match imported Session")
@@ -1383,8 +1469,13 @@ class SessionArchiveService:
                 TraceStore(session_root, session_id, create=False)
             except (ValueError, OSError, sqlite3.Error) as exc:
                 raise SessionArchiveError(f"Imported trace is invalid: {exc}") from exc
+        workspace_root = session_root / "workspace"
         for path in sorted(session_root.rglob("*.sqlite3")):
             if path.name == "trace.sqlite3":
+                continue
+            if path.is_symlink() or not path.is_file():
+                continue
+            if workspace_root == path or workspace_root in path.parents:
                 continue
             _quick_check_sqlite(path)
 

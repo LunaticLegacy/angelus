@@ -17,7 +17,7 @@ from angelus.core import AngelusCore
 from angelus.modules.context_module import ContextProviderRequest
 from angelus.modules.note_module.context_provider import NoteContextFactory
 from angelus.modules.note_module.policy import NoteIndexPolicy
-from angelus.modules.note_module.store import NoteError
+from angelus.modules.note_module.store import NoteError, NoteStore
 from angelus.modules.note_module.tool_provider import NoteToolProvider
 from angelus.modules.tool_module import ToolPolicy
 
@@ -123,6 +123,64 @@ class ProjectNoteScopeTests(unittest.TestCase):
             self.assertIsNone(core.project_access.notes_root("legacy"))
             self.assertFalse(core.project_access.can_read_global("legacy"))
 
+    def test_retained_note_tools_and_context_follow_project_move(self) -> None:
+        """Providers and tools created before a move resolve the new Project live."""
+        with tempfile.TemporaryDirectory() as directory:
+            core = self._core(Path(directory))
+            provider = _provider(core, "alpha")
+            tools = _tools(core, "alpha")
+            tools["note_create"].handler(scope="project", title="First note", content="First body")
+            self.assertIn("First note", _context_text(provider))
+
+            core.project_service.move_session("alpha", "second")
+
+            self.assertEqual(json.loads(tools["note_list"].handler(scope="project")), [])
+            self.assertNotIn("First note", _context_text(provider))
+
+    def test_project_move_rebuilds_live_coordinator_for_new_project(self) -> None:
+        """A retained Coordinator instance is invalidated and sees only the new Project."""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            core = self._core(root)
+            connector = core.settings_service.create_connector({
+                "name": "Test", "provider": "openai", "model": "test-model",
+                "api_url": "", "api_key": "secret",
+            })
+            profile = core.settings_service.session_profile("alpha")["effective"]
+            profile["connector_id"] = connector.id
+            core.settings_service.replace_session_profile("alpha", profile)
+            core.session_service.ensure_coordinator("alpha")
+            session = core.sessions.get("alpha")
+            coordinator = session.coordinator
+            assert coordinator is not None
+            coordinator.tool_handler.get("note_create").handler(
+                scope="project", title="First note", content="First body",
+            )
+            before = "\n".join(
+                block.content for block in coordinator.context_composer.blocks(ContextSnapshot(handler=None))
+            )
+            self.assertIn("First note", before)
+
+            core.project_service.move_session("alpha", "second")
+
+            self.assertTrue(session.runtime_agents_dirty)
+            # Even the retained old tool closure follows live ownership.
+            self.assertEqual(
+                json.loads(coordinator.tool_handler.get("note_list").handler(scope="project")),
+                [],
+            )
+            core.session_service.ensure_coordinator("alpha")
+            self.assertIsNot(session.coordinator, coordinator)
+            self.assertIs(session.coordinator, session.swarm.get_agent("coordinator"))
+            after = "\n".join(
+                block.content for block in session.coordinator.context_composer.blocks(ContextSnapshot(handler=None))
+            )
+            self.assertNotIn("First note", after)
+            self.assertEqual(
+                json.loads(session.coordinator.tool_handler.get("note_list").handler(scope="project")),
+                [],
+            )
+
     def test_move_stops_old_project_notes_and_clears_project_pins(self) -> None:
         """Moving a Session follows the new Project store only."""
         with tempfile.TemporaryDirectory() as directory:
@@ -200,6 +258,65 @@ class GlobalNoteAuthorizationTests(unittest.TestCase):
                 listed = client.get(base + "/notes?scope=global&agent=all")
                 self.assertEqual([note["title"] for note in listed.json()["notes"]], ["User global"])
                 self.assertFalse(core.project_access.can_read_global("alpha"))
+
+    def test_retained_provider_and_tools_observe_global_revoke(self) -> None:
+        """Revoking Global read removes injection from an already-created provider."""
+        with tempfile.TemporaryDirectory() as directory:
+            core = self._core(Path(directory))
+            policy = NoteIndexPolicy(core.state_root)
+            policy.update({"global": True}, global_default=True)
+            core.project_service.set_global_notes_access("first", read=True)
+            workspace = core.workspaces.get("alpha")
+            store = NoteStore(workspace.state_path, core.state_root / "global", agent_name="coordinator")
+            note = store.create("global", "Global title", "Global body")
+            store.pin("coordinator", "global", note.note_id)
+            provider = _provider(core, "alpha")
+            tools = _tools(core, "alpha")
+            self.assertIn("Global title", _context_text(provider))
+            self.assertIn("Global body", _context_text(provider))
+
+            core.project_service.set_global_notes_access("first", read=False)
+
+            text = _context_text(provider)
+            self.assertNotIn("Global title", text)
+            self.assertNotIn("Global body", text)
+            with self.assertRaises(NoteError):
+                tools["note_read"].handler(scope="global", note_id=note.note_id)
+
+            core.project_service.set_global_notes_access("first", read=True)
+            self.assertIn("Global body", _context_text(provider))
+
+    def test_global_write_only_responses_omit_existing_note_body(self) -> None:
+        """Write-only Global callers get operation metadata without note content."""
+        with tempfile.TemporaryDirectory() as directory:
+            core = self._core(Path(directory))
+            core.project_service.set_global_notes_access("first", write=True)
+            workspace = core.workspaces.get("alpha")
+            store = NoteStore(workspace.state_path, core.state_root / "global", agent_name="coordinator")
+            existing = store.create("global", "Secret title", "Secret body", ["secret-tag"])
+            tools = _tools(core, "alpha")
+            with self.assertRaises(NoteError):
+                tools["note_read"].handler(scope="global", note_id=existing.note_id)
+
+            created = json.loads(tools["note_create"].handler(
+                scope="global", title="Another secret", content="Another body", tags=["another-tag"],
+            ))
+            self.assertEqual({"operation", "note_id", "scope", "status", "revision"}, set(created))
+            self.assertEqual("create", created["operation"])
+
+            updated = json.loads(tools["note_update"].handler(
+                scope="global", note_id=existing.note_id,
+                title="Updated secret title", content="Updated secret body", tags=["updated-tag"],
+            ))
+            self.assertEqual({"operation", "note_id", "scope", "status", "revision"}, set(updated))
+            self.assertEqual("update", updated["operation"])
+            self.assertNotIn("Secret", json.dumps(updated, ensure_ascii=False))
+            self.assertNotIn("secret-tag", json.dumps(updated, ensure_ascii=False))
+
+            deleted = json.loads(tools["note_delete"].handler(scope="global", note_id=existing.note_id))
+            self.assertEqual({"operation", "note_id", "scope", "status", "revision"}, set(deleted))
+            self.assertEqual("delete", deleted["operation"])
+            self.assertNotIn("Secret", json.dumps(deleted, ensure_ascii=False))
 
     def test_global_injection_requires_read_grant_and_enabled_index(self) -> None:
         """Global index rows need both the project read grant and the index switch."""

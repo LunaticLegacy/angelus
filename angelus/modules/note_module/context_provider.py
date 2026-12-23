@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from html import escape
 from pathlib import Path
-from typing import Sequence
+from typing import Callable, Sequence
 
 from llmfetcher.context_handlers import (
     ContextBlock,
@@ -28,21 +28,22 @@ class NoteContextProvider:
 
     provider_id = "angelus.notes"
 
-    def __init__(self, store: NoteStore, agent_name: str, *, max_index_notes: int = 100,
+    def __init__(self, store: NoteStore | Callable[[], NoteStore], agent_name: str, *, max_index_notes: int = 100,
      max_index_characters: int = 12_000, max_pinned_notes: int = 24,
-     max_pinned_characters: int = 24_000, policy: NoteIndexPolicy | None = None,
-     global_read: bool = False) -> None:
+     max_pinned_characters: int = 24_000, policy: NoteIndexPolicy | Callable[[], NoteIndexPolicy] | None = None,
+     global_read: bool | Callable[[], bool] = False) -> None:
         """Configure this Agent's note source and its resolved access bounds.
 
         Args:
-            store: Scoped note stores; its Project database is already resolved.
+            store: Scoped note stores, or a callable resolving them on each request.
             agent_name: Concrete Agent owning pins and private notes.
             max_index_notes: Largest number of index rows to include.
             max_index_characters: Character budget for the index block.
             max_pinned_notes: Largest number of pinned bodies to include.
             max_pinned_characters: Character budget for pinned bodies.
-            policy: Live four-layer index policy; ``None`` uses defaults.
-            global_read: Whether this Session's project may read Global notes.
+            policy: Live four-layer index policy, a callable resolving it, or ``None``.
+            global_read: Whether this Session's project may read Global notes,
+                or a live callable resolving the grant.
         """
         self.policy = policy
         self.store = store
@@ -58,22 +59,36 @@ class NoteContextProvider:
         """Return the stable provider identity."""
         return self.provider_id
 
-    def _available(self, scope: str) -> bool:
+    def _current_store(self) -> NoteStore:
+        """Resolve storage now so project moves are visible to retained Agents."""
+        return self.store() if callable(self.store) else self.store
+
+    def _current_policy(self) -> NoteIndexPolicy | None:
+        """Resolve the live index policy at request time."""
+        return self.policy() if callable(self.policy) else self.policy
+
+    def _global_read_allowed(self) -> bool:
+        """Resolve the current Global-note grant, including mid-session revokes."""
+        return bool(self.global_read()) if callable(self.global_read) else bool(self.global_read)
+
+    def _available(self, scope: str, store: NoteStore) -> bool:
         """Return whether this Agent may receive notes from one scope."""
         if scope == "global":
-            return self.global_read
+            return self._global_read_allowed()
         if scope == "project":
-            return self.store.project_db is not None
+            return store.project_db is not None
         return True
 
     def build_blocks(self, snapshot: ContextSnapshot) -> Sequence[ContextBlock]:
         """Build the note index and pinned-body context blocks."""
-        enabled = self.policy.view()["effective"] if self.policy else NoteIndexPolicy.defaults
+        store = self._current_store()
+        policy = self._current_policy()
+        enabled = policy.view()["effective"] if policy else NoteIndexPolicy.defaults
         notes = []
         for scope in ("agent", "session", "project", "global"):
-            if enabled.get(scope, False) and self._available(scope):
+            if enabled.get(scope, False) and self._available(scope, store):
                 try:
-                    notes += self.store.list(scope, limit= 500)
+                    notes += store.list(scope, limit= 500)
                 except NoteError:
                     pass
         notes.sort(key=lambda note: note.updated_at, reverse=True)
@@ -98,11 +113,11 @@ class NoteContextProvider:
             blocks = []
         chunks: list[str] = []
         used = 0
-        for scope, note_id in self.store.pinned(self.agent_name)[:self.max_pinned_notes]:
-            if not self._available(scope):
+        for scope, note_id in store.pinned(self.agent_name)[:self.max_pinned_notes]:
+            if not self._available(scope, store):
                 continue
             try:
-                note = self.store.read(scope, note_id)
+                note = store.read(scope, note_id)
             except NoteError:
                 continue
             if note.status != "active":
@@ -147,21 +162,36 @@ class NoteContextFactory:
         Returns:
             One always-on note source.
         """
-        project_id = request.workspace.project_id
-        project_root = None
-        global_read = False
-        if self._project_access is not None:
-            project_root = self._project_access.notes_root(request.workspace.session_id)
-            global_read = self._project_access.can_read_global(request.workspace.session_id)
-        store = NoteStore(
-            request.workspace.state_path, self._state_root / "global",
-            agent_name=request.agent_name, project_root=project_root,
-        )
-        policy = NoteIndexPolicy(
-            self._state_root, request.workspace.state_path, request.agent_name,
-            project_id=project_id, project_root=project_root,
-        )
-        return (NoteContextProvider(store, request.agent_name, policy=policy, global_read=global_read),)
+        session_id = request.workspace.session_id
+        state_path = request.workspace.state_path
+        agent_name = request.agent_name
+        initial_project_id = request.workspace.project_id
+        access = self._project_access
+
+        def current_project_id() -> str | None:
+            if access is None:
+                return initial_project_id
+            try:
+                return access.project_of(session_id)
+            except (KeyError, ValueError):
+                return None
+
+        def current_store() -> NoteStore:
+            project_root = access.notes_root(session_id) if access is not None else None
+            return NoteStore(
+                state_path, self._state_root / "global",
+                agent_name=agent_name, project_root=project_root,
+            )
+
+        def current_policy() -> NoteIndexPolicy:
+            project_root = access.notes_root(session_id) if access is not None else None
+            return NoteIndexPolicy(
+                self._state_root, state_path, agent_name,
+                project_id=current_project_id(), project_root=project_root,
+            )
+
+        global_read = (lambda: access.can_read_global(session_id)) if access is not None else False
+        return (NoteContextProvider(current_store, agent_name, policy=current_policy, global_read=global_read),)
 
 
 def note_context_registration(state_root: Path, project_access=None) -> ContextProviderRegistration:

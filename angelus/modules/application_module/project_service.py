@@ -201,7 +201,13 @@ class ProjectService:
             self._core.workspaces.require_active_project(project_id)
         self._ensure_session_idle(session_id)
         self._clear_project_note_pins(workspace)
-        return self._core.workspaces.move_session(session_id, project_id)
+        updated = self._core.workspaces.move_session(session_id, project_id)
+        # Project-scoped tools and context providers are materialized into
+        # reusable Agents.  Mark the live Session dirty so the next run rebuilds
+        # the coordinator and workers against the new ownership boundary.
+        if self._core.sessions.exists(session_id):
+            self._core.sessions.get(session_id).runtime_agents_dirty = True
+        return updated
 
     def _ensure_session_idle(self, session_id: str) -> None:
         """Reject cross-project moves while the Session has an active execution."""

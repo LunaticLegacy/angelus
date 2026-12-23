@@ -38,10 +38,13 @@ class NoteToolProvider:
         if not policy.allows("notes", "note_list"):
             return []
         agent = agent_name or role
-        store = self._store(session, agent)
         session_id = self._session_id(session)
         access = self.core.project_access
         schema = lambda *properties: ToolSchema(properties=list(properties))
+
+        def current_store() -> NoteStore:
+            """Resolve storage on every call so ownership changes take effect live."""
+            return self._store(session, agent)
         scope = ToolParameter("scope", description="agent, session, project or global")
         note_id = ToolParameter("note_id", required=False)
         revision = ToolParameter("revision", type="integer", required=False)
@@ -63,29 +66,43 @@ class NoteToolProvider:
             if isinstance(value, list):
                 return json.dumps([item.as_dict() if hasattr(item, "as_dict") else list(item) for item in value], ensure_ascii=False)
             return json.dumps(value.as_dict(), ensure_ascii=False)
+        def encode_write(operation: str, scope: str, note: Any) -> str:
+            """Avoid returning existing Global content to a write-only Agent."""
+            if scope == "global" and not access.can_read_global(session_id):
+                return json.dumps({
+                    "operation": operation,
+                    "note_id": note.note_id,
+                    "scope": note.scope,
+                    "status": note.status,
+                    "revision": note.revision,
+                }, ensure_ascii=False)
+            return encode(note)
         def list_notes(scope: str = "session") -> str:
             authorize(scope)
-            return encode(store.list(scope))
+            return encode(current_store().list(scope))
         def search(scope: str, query: str) -> str:
             authorize(scope)
-            return encode(store.search(scope, query))
+            return encode(current_store().search(scope, query))
         def read(scope: str, note_id: str) -> str:
             authorize(scope)
-            return encode(store.read(scope, note_id))
+            return encode(current_store().read(scope, note_id))
         def create(scope: str, title: str, content: str, tags: list[str] | None = None) -> str:
             authorize(scope, write=True)
-            return encode(store.create(scope, title, content, tags or []))
+            note = current_store().create(scope, title, content, tags or [])
+            return encode_write("create", scope, note)
         def update(scope: str, note_id: str, title: str | None = None, content: str | None = None, tags: list[str] | None = None, revision: int | None = None) -> str:
             authorize(scope, write=True)
-            return encode(store.update(scope, note_id, title=title, content=content, tags=tags, revision=revision))
+            note = current_store().update(scope, note_id, title=title, content=content, tags=tags, revision=revision)
+            return encode_write("update", scope, note)
         def delete(scope: str, note_id: str, revision: int | None = None) -> str:
             authorize(scope, write=True)
-            return encode(store.delete(scope, note_id, revision))
+            note = current_store().delete(scope, note_id, revision)
+            return encode_write("delete", scope, note)
         def pin(scope: str, note_id: str) -> str:
             authorize(scope)
-            return encode(store.pin(agent, scope, note_id))
+            return encode(current_store().pin(agent, scope, note_id))
         def unpin(scope: str, note_id: str) -> str:
-            return encode(store.unpin(agent, scope, note_id))
+            return encode(current_store().unpin(agent, scope, note_id))
         definitions = [
             ("note_list", list_notes, schema(scope)),
             ("note_search", search, schema(scope, ToolParameter("query"))),
@@ -110,6 +127,6 @@ def note_tool_registration(core: "AngelusCore") -> ToolProviderRegistration:
     return ToolProviderRegistration(
         "notes",
         NoteToolProvider(core),
-        (ToolCategory("notes", "笔记", "Agent可维护的 Agent、Session、项目组与 Global笔记。"),),
-        tuple(ToolDefinition(name, "notes", titles[name], "读取、修改或固定 Agent笔记。", "notes", frozenset({"coordinator", "worker"})) for name in names),
+        (ToolCategory("notes", "笔记", "Agent 可维护的 Agent、Session、项目组与 Global 笔记。"),),
+        tuple(ToolDefinition(name, "notes", titles[name], "读取、修改或固定 Agent 笔记。", "notes", frozenset({"coordinator", "worker"})) for name in names),
     )

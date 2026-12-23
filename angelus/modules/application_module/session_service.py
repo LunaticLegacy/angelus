@@ -251,9 +251,16 @@ class SessionService:
         max_rounds, max_tokens, max_context_threshold = self._agent_budget(
             profile, session.coordinator_name,
         )
+        workspace = self._core.workspaces.get(session_id)
+        # Project ownership and Global-note grants are part of the runtime
+        # identity: note tools and context providers materialize project paths
+        # and permission closures into reusable Agents.
         fingerprint = (
             connector_id, hashlib.sha256(api_key.encode("utf-8")).hexdigest(),
             provider, model, api_url,
+            workspace.project_id,
+            self._core.project_access.can_read_global(session_id),
+            self._core.project_access.can_write_global(session_id),
             profile["system_prompt"], profile["temperature"], profile["thinking_mode"], profile["reasoning_effort"], max_tokens, max_rounds,
             profile["max_retries"], profile["request_timeout_seconds"], max_context_threshold, profile["compaction_output_max_tokens"], profile.get("context_keep_recent", 0), profile.get("tool_result_context_limit", 0), profile["max_swarm_agents"], profile.get("agent_overrides", {}), profile.get("context_handler", DEFAULT_CONTEXT_HANDLER), profile.get("context_handler_settings", {}), profile.get("context_block_order", {}), context_handler_revision(), permissions.fingerprint(), self._core.tool_registry.revision,
             self._core.mcp_service.fingerprint(session_id, "coordinator"),
@@ -271,7 +278,6 @@ class SessionService:
                 self._core.swarm_graph.materialize(session_id, connector_id=connector_id)
                 session.runtime_agents_dirty = False
             return
-        workspace = self._core.workspaces.get(session_id)
         if session.artifacts is None:
             raise RuntimeError("Session artifact storage is not configured")
         coordinator = create_agent(
