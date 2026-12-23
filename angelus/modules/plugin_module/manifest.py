@@ -23,6 +23,8 @@ _NAME = re.compile(r"^[a-z][a-z0-9_-]{1,63}$")
 _VERSION = re.compile(r"^\d+\.\d+\.\d+$")
 _SETTING = re.compile(r"^[a-z][a-z0-9_-]{0,119}$")
 _ASSET = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,255}$")
+_PANEL_ICON_NAME = re.compile(r"^[a-z][a-z0-9-]{0,31}$")
+_PANEL_ICON_EXTENSIONS = frozenset({".svg", ".png", ".webp"})
 _SENSITIVE = ("api_key", "apikey", "token", "password", "secret", "credential")
 
 
@@ -160,7 +162,7 @@ def _decode_manifest(raw: Mapping[str, object]) -> PluginManifest:
         raise ManifestError(f"unknown frontend fields: {', '.join(frontend_unknown)}")
     assets = _assets(frontend.get("assets", ()))
     themes = _themes(frontend.get("themes", ()), assets, kind)
-    panels = _panels(frontend.get("panels", ()))
+    panels = _panels(frontend.get("panels", ()), assets)
     if panels and kind != "tool":
         raise ManifestError("frontend panels require a tool plugin entry")
     settings_enabled = frontend.get("settings", False)
@@ -272,18 +274,19 @@ def _themes(value: object, assets: tuple[str, ...], kind: object) -> tuple[Plugi
     return tuple(result)
 
 
-def _panels(value: object) -> tuple[PluginPanel, ...]:
+def _panels(value: object, assets: tuple[str, ...]) -> tuple[PluginPanel, ...]:
     """Decode declarative plugin panels without importing package code.
 
     Args:
         value: Raw ``frontend.panels`` manifest array.
+        assets: Validated ``frontend.assets`` whitelist for icon references.
 
     Returns:
         Immutable host-rendered panel declarations.
 
     Raises:
-        ManifestError: If a panel has unknown fields, malformed controls, or
-            duplicate panel/action IDs.
+        ManifestError: If a panel has unknown fields, malformed controls,
+            invalid icons, or duplicate panel/action IDs.
     """
     if not isinstance(value, Sequence) or isinstance(value, str):
         raise ManifestError("frontend.panels must be an array")
@@ -291,7 +294,7 @@ def _panels(value: object) -> tuple[PluginPanel, ...]:
     for raw in value:
         if not isinstance(raw, Mapping):
             raise ManifestError("every frontend panel must be an object")
-        allowed = {"id", "title", "description", "action", "submit_label", "fields"}
+        allowed = {"id", "title", "description", "action", "submit_label", "fields", "icon"}
         if any(key not in allowed for key in raw):
             raise ManifestError("frontend panel contains an unknown property")
         panel_id, action = raw.get("id"), raw.get("action")
@@ -311,8 +314,41 @@ def _panels(value: object) -> tuple[PluginPanel, ...]:
             action=action,
             submit_label=_plain(raw.get("submit_label"), 120) or "Run",
             fields=fields,
+            icon=_panel_icon(raw.get("icon"), assets),
         ))
     return tuple(panels)
+
+
+def _panel_icon(value: object, assets: tuple[str, ...]) -> str:
+    """Validate one optional panel icon reference.
+
+    Args:
+        value: Raw ``frontend.panels[].icon`` value.
+        assets: Validated ``frontend.assets`` whitelist.
+
+    Returns:
+        Empty string, built-in icon name, or whitelisted icon asset path.
+
+    Raises:
+        ManifestError: If the icon is malformed or references an asset that
+            is not present in ``frontend.assets``.
+    """
+    if value is None or value == "":
+        return ""
+    if not isinstance(value, str):
+        raise ManifestError("frontend panel icon must be a string")
+    icon = value.strip()
+    if not icon or len(icon) > 256:
+        raise ManifestError("frontend panel icon must be a bounded non-empty string")
+    if Path(icon).suffix.lower() in _PANEL_ICON_EXTENSIONS:
+        if not _ASSET.fullmatch(icon) or icon.startswith("/") or ".." in Path(icon).parts:
+            raise ManifestError("frontend panel icon asset must be a safe relative path")
+        if icon not in assets:
+            raise ManifestError("frontend panel icon asset must be listed in frontend.assets")
+        return icon
+    if not _PANEL_ICON_NAME.fullmatch(icon):
+        raise ManifestError("frontend panel icon must be a built-in icon name or a .svg/.png/.webp asset")
+    return icon
 
 
 def _panel_fields(value: object) -> tuple[PluginPanelField, ...]:

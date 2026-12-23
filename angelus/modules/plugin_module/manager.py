@@ -743,6 +743,7 @@ def _panel_json(value: PluginPanel) -> dict[str, object]:
         "description": value.description,
         "submit_label": value.submit_label,
         "fields": [_field_json(field) for field in value.fields],
+        "icon": value.icon,
     }
 
 

@@ -76,7 +76,8 @@ class BalanceTests(unittest.TestCase):
         self.assertEqual(data["name"], "deepseek-balance")
         self.assertEqual(set(data["frontend"]["assets"]), {"plugin.js", "plugin.css"})
         panels = data["frontend"]["panels"]
-        self.assertEqual({p["action"] for p in panels}, {"save-key", "clear-key", "check-balance"})
+        self.assertEqual(len(panels), 1)
+        self.assertEqual({p["action"] for p in panels}, {"console"})
         sensitive = [f for p in panels for f in p["fields"] if f["key"] == "api_key"]
         self.assertEqual(len(sensitive), 1)
         self.assertTrue(sensitive[0]["sensitive"])
@@ -134,19 +135,22 @@ class BalanceTests(unittest.TestCase):
             plugin = module.DeepSeekBalancePlugin()
             runtime = Runtime(Path(td) / "plugin-state")
             plugin.setup(runtime)
-            self.assertEqual(set(runtime.actions), {"save-key", "clear-key", "check-balance"})
+            self.assertEqual(set(runtime.actions), {"console"})
             key = "sk-test-do-not-echo"
-            result = runtime.actions["save-key"](Request(api_key=key))
+            result = runtime.actions["console"](Request(operation="保存密钥", api_key=key))
             self.assertEqual(result.tone, "success")
             self.assertNotIn(key, repr(result))
             with patch.object(module, "query_deepseek", return_value=FAKE_BALANCE):
-                response = runtime.actions["check-balance"](Request(force=True))
+                response = runtime.actions["console"](Request(operation="查询余额", force=True))
                 self.assertNotIn(key, repr(response))
                 parsed = json.loads(response.content)
                 self.assertTrue(parsed["ok"])
                 self.assertEqual(parsed["data"]["balance_infos"][0]["total_balance"], "11.25")
-            runtime.actions["clear-key"](Request())
-            self.assertEqual(json.loads(runtime.actions["check-balance"](Request()).content)["configured"], False)
+            runtime.actions["console"](Request(operation="清除密钥"))
+            self.assertEqual(
+                json.loads(runtime.actions["console"](Request(operation="查询余额")).content)["configured"],
+                False,
+            )
             plugin.teardown()
 
     def test_cache_and_force_refresh(self):

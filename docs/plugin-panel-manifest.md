@@ -30,6 +30,7 @@ HTTP 路由。
         "description": "查找本地知识。",
         "action": "lookup",
         "submit_label": "查询",
+        "icon": "tool",
         "fields": [
           {
             "key": "query",
@@ -56,6 +57,16 @@ HTTP 路由。
 `id`、`action` 和字段 `key` 必须是受限的插件本地标识符。字段类型是
 `string`、`integer`、`number` 或 `boolean`；`enum`、数值范围、`placeholder`
 和 `format: uri | path | textarea` 与 settings schema 的含义一致。
+
+`icon` 可选，控制右侧栏按钮图标：
+
+- 内置图标名：如 `tool`、`star`、`refresh`、`send`，词表见
+  `frontend/static/ui/icons.js`；未知名称回退为 `plugin` 图标。
+- 自定义资产：把 `.svg`、`.png` 或 `.webp` 文件列入 `frontend.assets`，再将
+  相对路径填入 `icon`，例如 `"icon": "assets/tasks.svg"`。未列入白名单或路径
+  不安全的资产会使 manifest 校验失败；运行时通过
+  `GET /plugins/<name>/static/<asset>` 白名单静态路由加载，并以 `<img>` 渲染
+  （不执行 SVG 脚本），加载失败时回退为 `plugin` 图标。
 
 只有一次性 panel 可以声明密码输入，且必须同时使用
 `"format": "password"` 与 `"sensitive": true`：它不能给 `default`，不会进入
@@ -96,3 +107,10 @@ POST /api/plugins/{plugin_id}/panels/{panel_id}/invoke
 
 请求体只能包含该 panel 声明的字段。插件未加载、panel 不存在、字段非法、或
 action 未注册都会得到明确的 4xx 响应。
+
+## 自定义脚本面板图标
+
+`plugin.js` 通过 `window.Angelus.registerPanel(pluginName, { id, title, icon, render })`
+注册自定义面板时也支持 `icon`。取值规则与 manifest 的 `frontend.panels[].icon`
+相同：内置图标名或插件白名单中的 `.svg` / `.png` / `.webp` 相对路径；无效或
+加载失败的资产回退到内置 `plugin` 图标。

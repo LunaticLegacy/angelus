@@ -24,45 +24,50 @@
     "settings": true,
     "panels": [
       {
-        "id": "save-key",
-        "title": "配置 DeepSeek API Key",
-        "description": "仅用于本次提交；保存后写入 Angelus 插件私有目录内仅当前用户可读的本地文件。不会写入普通插件设置。",
-        "action": "save-key",
-        "submit_label": "保存 API Key",
+        "id": "console",
+        "title": "DeepSeek 余额控制台",
+        "description": "查询余额，或保存/清除本机保存的 DeepSeek API Key。选择操作后只显示需要的字段。",
+        "action": "console",
+        "submit_label": "执行",
         "fields": [
           {
-            "key": "api_key",
+            "key": "operation",
             "type": "string",
-            "title": "DeepSeek API Key",
+            "title": "操作",
+            "description": "选择要执行的操作。",
             "required": true,
-            "format": "password",
-            "sensitive": true,
-            "placeholder": "sk-..."
-          }
-        ]
-      },
-      {
-        "id": "check-balance",
-        "title": "查询 DeepSeek 余额",
-        "description": "由 Angelus 后端请求 DeepSeek 官方余额接口，不在浏览器里传递 API Key。",
-        "action": "check-balance",
-        "submit_label": "查询余额",
-        "fields": [
+            "enum": [
+              "查询余额",
+              "保存密钥",
+              "清除密钥"
+            ],
+            "default": "查询余额"
+          },
           {
             "key": "force",
             "type": "boolean",
             "title": "强制绕过短期缓存",
-            "default": false
+            "default": false,
+            "visible_if": {
+              "key": "operation",
+              "equals": "查询余额"
+            }
+          },
+          {
+            "key": "api_key",
+            "type": "string",
+            "title": "DeepSeek API Key",
+            "description": "保存密钥时必填。仅用于本次提交；保存后写入 Angelus 插件私有目录内仅当前用户可读的本地文件，不会写入普通插件设置。",
+            "required": false,
+            "format": "password",
+            "sensitive": true,
+            "placeholder": "sk-...",
+            "visible_if": {
+              "key": "operation",
+              "equals": "保存密钥"
+            }
           }
         ]
-      },
-      {
-        "id": "clear-key",
-        "title": "清除保存的 API Key",
-        "description": "删除插件私有目录中的密钥文件，不影响 DeepSeek 平台上的密钥本身。",
-        "action": "clear-key",
-        "submit_label": "清除本地密钥",
-        "fields": []
       }
     ]
   },

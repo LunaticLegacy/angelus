@@ -224,12 +224,20 @@ class DeepSeekBalancePlugin:
 
     def setup(self, runtime: Any) -> None:
         self.service = BalanceService(Path(runtime.state_path))
-        runtime.register_ui_action("save-key", self._save_key)
-        runtime.register_ui_action("clear-key", self._clear_key)
-        runtime.register_ui_action("check-balance", self._check_balance)
+        runtime.register_ui_action("console", self._console)
 
     def teardown(self) -> None:
         self.service = None
+
+    def _console(self, request: Any) -> PluginUiActionResult:
+        operation = request.value("operation", "查询余额")
+        if operation in {"查询余额", "check-balance"}:
+            return self._check_balance(request)
+        if operation in {"保存密钥", "save-key"}:
+            return self._save_key(request)
+        if operation in {"清除密钥", "clear-key"}:
+            return self._clear_key(request)
+        return PluginUiActionResult("操作失败", f"不支持的操作：{operation}", "error")
 
     def _service(self) -> BalanceService:
         if self.service is None:
