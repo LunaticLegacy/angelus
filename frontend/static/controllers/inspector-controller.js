@@ -10,9 +10,10 @@ export function createInspectorController({
   onChange = () => {},
 }) {
   let activePanel = initialPanel;
+  let initialized = false;
 
   function select(panel, refresh = true, open = true) {
-    const target = panelsRoot.getElementById?.(panel) || document.getElementById(panel);
+    const target = panelsRoot.querySelector(`#${CSS.escape(panel)}`);
     if (!target) return;
     const isCurrent = activePanel === panel;
     const isOpen = activity?.dataset.inspectorOpen === "true";
@@ -44,8 +45,12 @@ export function createInspectorController({
   }
 
   function init() {
-    tabsRoot.querySelectorAll("[data-inspector-panel]").forEach((button) => {
-      button.addEventListener("click", () => select(button.dataset.inspectorPanel));
+    if (initialized) return;
+    initialized = true;
+    // Delegate to include plugin tabs registered after initialization.
+    tabsRoot.addEventListener("click", (event) => {
+      const button = event.target.closest?.("[data-inspector-panel]");
+      if (button && tabsRoot.contains(button)) select(button.dataset.inspectorPanel);
     });
     if (!document.getElementById(activePanel)) activePanel = "inspector-plan";
     // Hydrate the initially selected panel after the shell is mounted. This

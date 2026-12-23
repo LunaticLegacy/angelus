@@ -9,7 +9,7 @@ import { $, escapeHtml } from "../components/dom.js?v=dom-selectors-1";
 import { t } from "../i18n.js";
 import { createPluginController } from "./plugin-controller.js";
 import { createMcpController } from "./mcp-controller.js?v=settings-integrations-1";
-import { loadPlugins, unloadPlugin } from "../plugins.js?v=plugin-tab-6";
+import { loadPlugins, unloadPlugin } from "../plugins.js?v=plugin-tab-7";
 import { connectMcpOauth, disconnectMcpOauth } from "../runtime/mcp-api.js";
 
 export function createPluginMcpSettings({ getActivePane, shell = {} } = {}) {

@@ -16,7 +16,7 @@ import { createConnector as saveNewConnector, updateConnector, deleteConnector a
 import { deleteRunProfile, loadProviders as loadProvidersRequest, saveSessionPreferences } from "../runtime/settings-api.js";
 import { createConnectorController } from "./connector-controller.js";
 import { createSettingsController } from "./settings-controller.js";
-import { createPluginMcpSettings } from "./plugin-mcp-settings-controller.js?v=settings-integrations-1";
+import { createPluginMcpSettings } from "./plugin-mcp-settings-controller.js?v=inspector-tabs-2";
 
 const KIMI_CODE_PROVIDER = "kimi-code";
 const KIMI_CODE_BASE_URL = "https://api.kimi.com/coding/v1";

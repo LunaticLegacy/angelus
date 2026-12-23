@@ -160,6 +160,28 @@ with tempfile.TemporaryDirectory(prefix='integrations-browser-') as tmp:
         js("document.getElementById('plugin-settings-form').requestSubmit()")
         wait("return document.getElementById('plugin-detail-feedback').classList.contains('success')")
         assert settings['limit']==7
+        # A late plugin panel uses the same open/toggle state as built-in tabs.
+        click('#close-settings')
+        js("{const b=document.createElement('button');b.type='button';b.dataset.inspectorPanel='plugin-regression-late';b.textContent='Late panel';document.querySelector('.inspector-tabs').append(b);const p=document.createElement('section');p.id='plugin-regression-late';p.className='inspector-panel';p.textContent='Plugin content';document.querySelector('.inspector-panels').append(p);}")
+        click('[data-inspector-panel=plugin-regression-late]')
+        wait("return document.body.classList.contains('inspector-open') && document.getElementById('plugin-regression-late').classList.contains('active')")
+        assert js("return document.querySelector('[data-inspector-panel=plugin-regression-late]').getAttribute('aria-pressed')==='true'")
+        click('[data-inspector-panel=plugin-regression-late]')
+        wait("return !document.body.classList.contains('inspector-open')")
+        click('[data-inspector-panel=plugin-regression-late]')
+        wait("return document.body.classList.contains('inspector-open')")
+        click('[data-inspector-panel=inspector-agents]')
+        wait("return document.getElementById('inspector-agents').classList.contains('active')")
+        time.sleep(.2)
+        js("const list=document.getElementById('inspector-agents-list');list.replaceChildren();for(let i=0;i<40;i++){const row=document.createElement('article');row.className='inspector-agent';row.style.minHeight='110px';row.textContent='Agent '+i;list.append(row)}")
+        heading=js("return document.querySelector('#inspector-agents .section-title').getBoundingClientRect().top")
+        entry=js("return document.querySelector('#inspector-agents .agent-workspace-entry').getBoundingClientRect().top")
+        js("document.getElementById('inspector-agents-list').scrollTop=900")
+        assert js("return document.getElementById('inspector-agents-list').scrollTop>0 && document.querySelector('.inspector-business').scrollTop===0")
+        assert abs(js("return document.querySelector('#inspector-agents .section-title').getBoundingClientRect().top")-heading)<1
+        assert abs(js("return document.querySelector('#inspector-agents .agent-workspace-entry').getBoundingClientRect().top")-entry)<1
+        click('#open-settings');click('[data-settings-section=plugins]')
+        wait("return !!document.querySelector('[data-plugin-key=demo]')")
         command('/window/rect',{'width':600,'height':950})
         click('[data-console-back=plugins]')
         assert js("return getComputedStyle(document.getElementById('plugin-settings-detail')).display==='none'")
@@ -172,7 +194,7 @@ with tempfile.TemporaryDirectory(prefix='integrations-browser-') as tmp:
         Path('/tmp/angelus-integrations-desktop.png').write_bytes(base64.b64decode(command('/screenshot')))
         errors=[e for e in command('/log',{'type':'browser'}) if e.get('level')=='SEVERE' and 'favicon' not in e.get('message','')]
         assert not errors,errors
-        print('PASS: independent MCP configuration/bindings, captured Session, preserved tab drafts, plugin settings, search, narrow list/detail and no severe errors')
+        print('PASS: independent MCP configuration/bindings, captured Session, preserved tab drafts, plugin settings, search, narrow list/detail late Inspector tabs, fixed Agent headings and no severe errors')
     finally:
         if sid:
             try:req(base+'/session/'+sid,method='DELETE')

@@ -1,5 +1,10 @@
 # frontend/static/ — Browser Runtime INDEX
 
+Inspector navigation uses one delegated listener in inspector-controller, including
+plugin tabs added after init. The plugin bridge owns panel contributions only.
+When Agents is active, the business surface is bounded to the viewport and only
+the card list scrolls; heading, legend and workflow entry remain fixed.
+
 Plugin status colors: discovered/not-added is neutral gray, registered inactive
 is amber, active is green, and error/blocked remain red. These overrides are
 scoped to the plugin settings page; MCP probe colors have separate semantics.
@@ -595,8 +600,8 @@ Trace reverse pagination now passes before seq. No provider SDK or SQLite access
 | [controllers/connector-controller.js](controllers/connector-controller.js#L42) | `save` | `None` | `Promise<unknown>` | Perform the browser runtime operation: save. |
 | [controllers/connector-controller.js](controllers/connector-controller.js#L52) | `remove` | `None` | `Promise<unknown>` | Perform the browser runtime operation: remove. |
 | [controllers/inspector-controller.js](controllers/inspector-controller.js#L2) | `createInspectorController` | `options: object` | `unknown` | Perform the browser runtime operation: create inspector controller. |
-| [controllers/inspector-controller.js](controllers/inspector-controller.js#L13) | `select` | `panel: unknown, refresh: unknown, open: unknown` | `unknown` | Perform the browser runtime operation: select. |
-| [controllers/inspector-controller.js](controllers/inspector-controller.js#L45) | `init` | `None` | `unknown` | Perform the browser runtime operation: init. |
+| [controllers/inspector-controller.js](controllers/inspector-controller.js#L14) | `select` | `panel: unknown, refresh: unknown, open: unknown` | `unknown` | Perform the browser runtime operation: select. |
+| [controllers/inspector-controller.js](controllers/inspector-controller.js#L46) | `init` | `None` | `unknown` | Perform the browser runtime operation: init. |
 | [controllers/mcp-controller.js](controllers/mcp-controller.js#L11) | `createMcpController` | `options: object` | `unknown` | Perform the browser runtime operation: create mcp controller. |
 | [controllers/mcp-controller.js](controllers/mcp-controller.js#L12) | `load` | `None` | `Promise<unknown>` | Perform the browser runtime operation: load. |
 | [controllers/mcp-controller.js](controllers/mcp-controller.js#L23) | `save` | `serverId: unknown, payload: unknown` | `Promise<unknown>` | Perform the browser runtime operation: save. |
@@ -1011,10 +1016,9 @@ Trace reverse pagination now passes before seq. No provider SDK or SQLite access
 | [plugins.js](plugins.js#L363) | `_registerDeclarativePanel` | `plugin: unknown, panel: unknown` | `unknown` | Perform the browser runtime operation: register declarative panel. |
 | [plugins.js](plugins.js#L384) | `readPanelValues` | `None` | `unknown` | Perform the browser runtime operation: read panel values. |
 | [plugins.js](plugins.js#L396) | `updatePanelVisibility` | `None` | `unknown` | Perform the browser runtime operation: update panel visibility. |
-| [plugins.js](plugins.js#L454) | `_bindPanelTabs` | `None` | `unknown` | Perform the browser runtime operation: bind panel tabs. |
-| [plugins.js](plugins.js#L474) | `_createBridge` | `None` | `unknown` | Perform the browser runtime operation: create bridge. |
-| [plugins.js](plugins.js#L596) | `loadPlugins` | `None` | `Promise<unknown>` | Perform the browser runtime operation: load plugins. |
-| [plugins.js](plugins.js#L634) | `initPlugins` | `None` | `Promise<unknown>` | Perform the browser runtime operation: init plugins. |
+| [plugins.js](plugins.js#L455) | `_createBridge` | `None` | `unknown` | Perform the browser runtime operation: create bridge. |
+| [plugins.js](plugins.js#L577) | `loadPlugins` | `None` | `Promise<unknown>` | Perform the browser runtime operation: load plugins. |
+| [plugins.js](plugins.js#L615) | `initPlugins` | `None` | `Promise<unknown>` | Perform the browser runtime operation: init plugins. |
 | [runtime/backend-bridge.js](runtime/backend-bridge.js#L16) | `request` | `url: unknown, options: unknown` | `unknown` | Perform the browser runtime operation: request. |
 | [runtime/backend-bridge.js](runtime/backend-bridge.js#L23) | `createEventStream` | `url: unknown` | `unknown` | Perform the browser runtime operation: create event stream. |
 | [runtime/backend-bridge.js](runtime/backend-bridge.js#L26) | `openEventStream` | `url: unknown, { onMessage: unknown, onError: unknown, onOpen }: unknown` | `unknown` | Perform the browser runtime operation: open event stream. |

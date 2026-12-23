@@ -1,5 +1,9 @@
 # scripts/ — Desktop Build Scripts INDEX
 
+Integration browser checks additionally insert a late Inspector tab and verify
+open/toggle/aria state, then scroll 40 Agent cards and compare heading/workflow
+entry positions while asserting no outer scroll. No real plugin is loaded.
+
 `check_integrations_settings_browser.py` verifies redesigned MCP/plugin settings
 using temporary state and mocked integration APIs: independent connection/access
 saves, captured Session, tab draft retention, plugin settings, search and narrow

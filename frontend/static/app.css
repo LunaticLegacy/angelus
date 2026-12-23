@@ -2006,3 +2006,10 @@ body,button,input,select,textarea,option { font-family:var(--font-ui); }
 .integration-binding-fields .mcp-role-options > label:has(input:checked) { border-color:var(--purple); background:var(--accent-wash); color:var(--text); }
 .integration-binding-fields .mcp-role-options > label:focus-within { outline:2px solid var(--purple); outline-offset:2px; }
 .integration-binding-fields:disabled .mcp-role-options > label { cursor:not-allowed; }
+
+/* Agents own one bounded list scroll; headings remain outside that viewport. */
+.inspector-business:has(#inspector-agents.active) { display:flex; flex-direction:column; height:100dvh; min-height:0; overflow:hidden; }
+.inspector-business:has(#inspector-agents.active) > .inspector-panels { flex:1 1 0; min-height:0; overflow:hidden; }
+#inspector-agents.active { flex:1 1 0; min-height:0; overflow:hidden; }
+#inspector-agents > .section-title,#inspector-agents > .agents-legend,#inspector-agents > .agent-workspace-entry { flex:0 0 auto; }
+#inspector-agents > .inspector-agents-list { flex:1 1 0; min-height:0; max-height:none; overflow:auto; overscroll-behavior:contain; align-content:start; }

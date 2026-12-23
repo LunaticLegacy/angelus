@@ -6,7 +6,7 @@
  */
 import { $, escapeHtml } from "../components/dom.js?v=dom-selectors-1";
 import { createExternalAgentHubView } from "../components/external-agent-hub-view.js?v=context-exchange-1";
-import { createInspectorController } from "./inspector-controller.js?v=inspector-init-1";
+import { createInspectorController } from "./inspector-controller.js?v=inspector-tabs-2";
 import { createNavigationPanel } from "../components/navigation-panel.js?v=nav-panel-5";
 import { createNotesView } from "../components/notes-view.js?v=notes-7";
 import { createSessionController } from "./session-controller.js?v=session-archive-1";
@@ -15,7 +15,7 @@ import { createSession as createSessionRequest, deleteSession as deleteSessionRe
 import { openSessionWorkspace as openSessionWorkspaceRequest, pickWorkspaceDirectory as pickWorkspaceDirectoryRequest } from "../runtime/settings-api.js";
 import { hydrateIcons } from "../ui/icons.js?v=icon-9";
 import { refreshShellLabels } from "../ui/shell.js?v=shell-panel-4";
-import { initPlugins } from "../plugins.js?v=plugin-tab-6";
+import { initPlugins } from "../plugins.js?v=plugin-tab-7";
 import { t } from "../i18n.js";
 
 export function createAppShell({

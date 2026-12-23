@@ -449,25 +449,6 @@ function _registerDeclarativePanel(plugin, panel) {
   });
 }
 
-/** Delegated tab switching so plugin-added tabs work without touching the
- *  host's own tab binding (idempotent with the host's toggle logic). */
-function _bindPanelTabs() {
-  const tabs = document.querySelector(TABS_SELECTOR);
-  if (!tabs || tabs.dataset.pluginsBound) return;
-  tabs.dataset.pluginsBound = "1";
-  tabs.addEventListener("click", (event) => {
-    const button = event.target.closest?.("[data-inspector-panel]");
-    if (!button) return;
-    const panelId = button.dataset.inspectorPanel;
-    document
-      .querySelectorAll("[data-inspector-panel]")
-      .forEach((btn) => btn.classList.toggle("active", btn === button));
-    document
-      .querySelectorAll(".inspector-panel")
-      .forEach((panel) => panel.classList.toggle("active", panel.id === panelId));
-  });
-}
-
 /* ================================================================
  * window.Angelus bridge — the safe registration surface
  * ================================================================ */
@@ -634,7 +615,6 @@ export async function loadPlugins() {
 export async function initPlugins() {
   if (_started) return;
   _started = true;
-  _bindPanelTabs();
   try {
     await loadPlugins();
   } catch (error) {
