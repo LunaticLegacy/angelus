@@ -5,16 +5,24 @@ import threading
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
+from typing import Any
 
 from llmfetcher.execution import ExecutionController, StopMode, StopRequest
+from llmfetcher.multimodal import UserMessage, validate_images
 
 
 class SteeringInstruction(str):
     """A model-visible steering string with a durable delivery identity."""
 
-    def __new__(cls, message: str, steer_id: str) -> "SteeringInstruction":
+    def __new__(
+        cls,
+        message: str,
+        steer_id: str,
+        images: list[dict[str, Any]] | None = None,
+    ) -> "SteeringInstruction":
         value = super().__new__(cls, message)
         value.steer_id = steer_id
+        value.images = validate_images(list(images or []))
         return value
 
 
@@ -117,17 +125,26 @@ class AgentControlView:
         """Return pending steering messages in FIFO order.
 
         Returns:
-            Pending user instructions for this Agent only.
+            Pending user instructions for this Agent only. Each item may carry
+            durable image references in its ``images`` attribute.
         """
         return self._local.drain_steers()
 
-    def steer(self, message: str, steer_id: str) -> None:
+    def steer(
+        self,
+        message: str,
+        steer_id: str,
+        images: list[dict[str, Any]] | None = None,
+    ) -> None:
         """Queue one Agent-specific steering message.
 
         Args:
-            message: Non-empty instruction applied at a safe boundary.
+            message: Instruction text applied at a safe boundary; may be empty
+                when image references are present.
+            steer_id: Durable delivery identity shared by broadcast recipients.
+            images: Validated Session image references to apply with the text.
         """
-        self._local.steer(SteeringInstruction(message, steer_id))
+        self._local.steer(SteeringInstruction(message, steer_id, images))
 
     def request_stop(self, force: bool, reason: str) -> None:
         """Request a local cooperative or forceful stop.
@@ -178,7 +195,7 @@ class SessionRunControl:
         self.approval_handler = approval_handler
         self.connector_id = connector_id
         # Live scheduler callback registered for the current execution attempt.
-        self._invoker: Callable[[str, str], bool] | None = None
+        self._invoker: Callable[[str, Any], bool] | None = None
 
     def for_agent(self, agent_id: str) -> AgentControlView:
         """Return the persistent local control view for one Agent.
@@ -196,12 +213,13 @@ class SessionRunControl:
                 self._agents[agent_id] = view
             return view
 
-    def bind_invoker(self, invoker: Callable[[str, str], bool] | None) -> None:
+    def bind_invoker(self, invoker: Callable[[str, Any], bool] | None) -> None:
         """Bind the live scheduler callback used to wake an idle Agent.
 
         Args:
             invoker: Callback taking ``(agent_id, message)`` and returning
-                whether the active scheduler accepted the new user turn.
+                whether the active scheduler accepted the new user turn. The
+                message is a ``UserMessage`` when image references are present.
         """
         with self._lock:
             self._invoker = invoker
@@ -211,23 +229,31 @@ class SessionRunControl:
         with self._lock:
             self._invoker = None
 
-    def invoke(self, agent_id: str, message: str) -> tuple[str, ...]:
+    def invoke(
+        self,
+        agent_id: str,
+        message: str,
+        images: list[dict[str, Any]] | None = None,
+    ) -> tuple[str, ...]:
         """Schedule a fresh user turn for one idle or terminal live Agent.
 
         Args:
             agent_id: Concrete Agent identity known to the active attempt.
-            message: Non-empty user instruction for the new turn.
+            message: User instruction for the new turn; may be empty when
+                image references are present.
+            images: Validated Session image references to send with the turn.
 
         Returns:
             The concrete recipient tuple.
 
         Raises:
-            ValueError: If no message is supplied or scope is ``all``.
+            ValueError: If no message or image is supplied or scope is ``all``.
             KeyError: If the Agent is unknown to the active attempt.
             RuntimeError: If no live scheduler accepts the invocation.
         """
-        if not message.strip():
-            raise ValueError("message is required")
+        image_refs = validate_images(list(images or []))
+        if not message.strip() and not image_refs:
+            raise ValueError("message or image is required")
         if agent_id == "all":
             raise ValueError("invoke requires a concrete agent_id")
         with self._lock:
@@ -236,7 +262,8 @@ class SessionRunControl:
             invoker = self._invoker
         if invoker is None:
             raise RuntimeError("Session has no active Agent invocation boundary")
-        if not invoker(agent_id, message):
+        user_input: Any = UserMessage(text=message, images=image_refs) if image_refs else message
+        if not invoker(agent_id, user_input):
             raise RuntimeError("Agent invocation could not be scheduled; the run is finishing")
         return (agent_id,)
 
@@ -265,32 +292,41 @@ class SessionRunControl:
             return self.global_control.should_stop()
         return self.for_agent(agent_id).should_stop()
 
-    def steer(self, agent_id: str, message: str) -> SteeringSubmission:
+    def steer(
+        self,
+        agent_id: str,
+        message: str,
+        images: list[dict[str, Any]] | None = None,
+    ) -> SteeringSubmission:
         """Queue steering for all Agents or one existing Agent.
 
         Args:
             agent_id: ``all`` for every Agent registered at submission time,
                 or one concrete Agent identity.
-            message: Non-empty instruction applied at the next safe boundary.
+            message: Instruction applied at the next safe boundary; may be
+                empty when image references are present.
+            images: Validated Session image references applied with the text.
 
         Returns:
             Durable steering identity and Agent IDs that will receive it.
 
         Raises:
             KeyError: If a targeted Agent has not entered the active graph.
+            ValueError: If neither message text nor images are supplied.
         """
-        if not message.strip():
-            raise ValueError("message is required")
+        image_refs = validate_images(list(images or []))
+        if not message.strip() and not image_refs:
+            raise ValueError("message or image is required")
         with self._lock:
             steer_id = uuid.uuid4().hex
             if agent_id == "all":
                 targets = tuple(sorted(self._agents))
                 for target in targets:
-                    self._agents[target].steer(message, steer_id)
+                    self._agents[target].steer(message, steer_id, image_refs)
                 return SteeringSubmission(steer_id, targets)
             if agent_id not in self._agents:
                 raise KeyError(agent_id)
-            self._agents[agent_id].steer(message, steer_id)
+            self._agents[agent_id].steer(message, steer_id, image_refs)
             return SteeringSubmission(steer_id, (agent_id,))
 
     def stop(self, agent_id: str, force: bool, reason: str) -> tuple[str, ...]:

@@ -81,11 +81,12 @@ class AgentControlRequest:
     Args:
         agent_id: ``all`` for broadcast or one concrete live Agent identity.
         action: ``steer``, ``invoke``, ``stop``, or ``force_stop``.
-        message: Required non-empty instruction for ``steer`` or ``invoke``.
+        message: Instruction for ``steer`` or ``invoke``; may be empty when
+            image references are supplied. Ignored by stop actions.
         reason: Journal-safe reason for stop actions.
-        images: Image references a client mistakenly attached to a steering
-            command. Steering stays text-only this iteration, so a non-empty
-            value is rejected explicitly rather than silently ignored.
+        images: Image references attached to a ``steer`` or ``invoke``
+            command. Stop actions reject images because they carry no user
+            input for the Agent.
     """
 
     agent_id: str = "all"
@@ -213,16 +214,15 @@ def control_run(session_id: str, payload: AgentControlRequest, request: Request)
     Returns:
         Accepted command receipt including resolved target Agent identities.
     """
-    if payload.images:
-        # Image steering is out of scope for the text-only control path. Fail
-        # loudly so a caller never believes an attachment reached the Agent.
+    if payload.images and payload.action not in {"steer", "invoke"}:
         raise HTTPException(
             status_code=422,
-            detail="Image steering is not supported; send images with a new run request instead",
+            detail="Images are only supported for steer or invoke",
         )
     try:
         receipt = _core(request).execution_service.control(
             session_id, payload.agent_id, payload.action, payload.message, payload.reason,
+            images=[image.model_dump() for image in payload.images],
         )
     except UnknownSession as exc:
         raise HTTPException(status_code=404, detail="Unknown session") from exc

@@ -440,8 +440,11 @@ class ExecutionService:
         for ref in images:
             if not isinstance(ref, dict) or set(ref) - {"attachment_id", "media_type", "detail"}:
                 raise ValueError("Invalid image reference")
+            attachment_id = ref.get("attachment_id", "")
+            if not isinstance(attachment_id, str) or not attachment_id:
+                raise ValueError("Invalid image reference")
             try:
-                metadata = session.attachments.get(ref.get("attachment_id", ""))
+                metadata = session.attachments.get(attachment_id)
             except (KeyError, FileNotFoundError) as exc:
                 raise ValueError("Image is not available in this Session") from exc
             if ref.get("media_type") != metadata["media_type"]:
@@ -530,6 +533,7 @@ class ExecutionService:
         action: str,
         message: str,
         reason: str,
+        images: list[dict[str, Any]] | None = None,
     ) -> AgentControlReceipt:
         """Route one typed browser command to all or one active Agent.
 
@@ -537,9 +541,11 @@ class ExecutionService:
             session_id: Session owning the current execution attempt.
             agent_id: ``all`` or one live graph Agent identity.
             action: ``steer``, ``invoke``, ``stop``, or ``force_stop``.
-            message: Required instruction for ``steer``/``invoke``; ignored
-                by stop actions.
+            message: Instruction for ``steer``/``invoke``; may be empty when
+                images are supplied. Ignored by stop actions.
             reason: Journal-safe explanation for a stop request.
+            images: Validated Session image references for ``steer``/``invoke``.
+                Stop actions reject images because they carry no user input.
 
         Returns:
             Receipt recording the resolved target Agent identities.
@@ -548,10 +554,13 @@ class ExecutionService:
             UnknownSession: If the Session does not exist.
             RuntimeError: If no active Session execution can accept control.
             KeyError: If the requested targeted Agent is not active.
-            ValueError: If the action or required steering message is invalid.
+            ValueError: If the action, input, or image references are invalid.
         """
         self._require_session(session_id)
         session = self._core.sessions.get(session_id)
+        if images and action not in {"steer", "invoke"}:
+            raise ValueError("Images are only supported for steer or invoke")
+        image_refs = self._validate_images(session, images) if images else []
         executor = session.execution
         snapshot = executor.snapshot() if executor is not None else None
         control = session.run_control
@@ -560,11 +569,11 @@ class ExecutionService:
         if action == "invoke":
             if snapshot.state != ExecutionState.RUNNING:
                 raise RuntimeError("Session is stopping; cannot invoke another Agent")
-            targets = control.invoke(agent_id, message)
+            targets = control.invoke(agent_id, message, image_refs)
             steer_id = None
             queued = True
         elif action == "steer":
-            steering = control.steer(agent_id, message)
+            steering = control.steer(agent_id, message, image_refs)
             targets = steering.target_agents
             steer_id = steering.steer_id
             queued = True
@@ -579,12 +588,18 @@ class ExecutionService:
             queued = False
         else:
             raise ValueError("action must be steer, invoke, stop, or force_stop")
+        control_data: dict[str, Any] = {
+            "agent_id": agent_id, "action": action, "target_agents": list(targets), "reason": reason,
+        }
+        if action == "steer":
+            control_data["steer_id"] = steer_id
+        if image_refs:
+            control_data["images"] = image_refs
         session.execution.attempt.journal.append(
             "agent:control",
-            {"agent_id": agent_id, "action": action, "target_agents": list(targets), "reason": reason,
-             **({"steer_id": steer_id} if action == "steer" else {})},
+            control_data,
             agent=agent_id,
-            message=message or reason,
+            message=message if action in {"steer", "invoke"} else (message or reason),
         )
         return AgentControlReceipt(session_id, snapshot.execution_id or "", agent_id, action, targets, queued,
                                    steer_id if action == "steer" else None)

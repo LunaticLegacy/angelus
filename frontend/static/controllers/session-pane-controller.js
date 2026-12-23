@@ -129,7 +129,7 @@ export function createSessionPane({
  const imageComposer = createImageComposer({
  input: composedEl("message"), picker: composedEl("image-picker"), button: composedEl("attach-image"),
  previews: composedEl("image-previews"), feedback: composedEl("image-feedback"), dropTarget: composedEl("composer"),
- isRunning: () => runActive, resize: resizeComposer,
+ resize: resizeComposer,
  upload: async (id, file) => uploadSessionImage(id, file),
  });
  const fileComposer = createFileComposer({
@@ -399,14 +399,21 @@ export function createSessionPane({
  }
  if (!running) guidance?.remove();
  }
- async function sendSteer(message) {
- const receipt = await runController.control({ agent_id: selectedAgent, action: "steer", message, reason: "user_steer" });
+ function imageReferences(images = []) {
+ return (images || []).map(({ attachment_id, media_type }) => ({ attachment_id, media_type, detail: "auto" }));
+ }
+ async function sendSteer(message, images = []) {
+ const payload = { agent_id: selectedAgent, action: "steer", message, reason: "user_steer" };
+ if (images.length) payload.images = imageReferences(images);
+ const receipt = await runController.control(payload);
  const target = selectedAgent === "all" ? "全部活跃 Agent" : selectedAgent;
  setSteerStatus(`已发送给 ${target}（${(receipt.target_agents || []).length} 个目标）`, "applied");
  }
- async function sendInvoke(message) {
+ async function sendInvoke(message, images = []) {
  const target = selectedAgent;
- await runController.control({ agent_id: target, action: "invoke", message, reason: "user_invoke" });
+ const payload = { agent_id: target, action: "invoke", message, reason: "user_invoke" };
+ if (images.length) payload.images = imageReferences(images);
+ await runController.control(payload);
  setSteerStatus(`已唤醒 ${target}，等待调度`, "applied");
  }
  function targetControlMode() {
@@ -429,9 +436,9 @@ export function createSessionPane({
  const status = composedEl("steer-status");
  if (status && !status.classList.contains("error") && !status.classList.contains("applied")) status.textContent = steerHintText;
  }
- async function sendActiveMessage(message) {
- if (targetControlMode() === "invoke") return sendInvoke(message);
- return sendSteer(message);
+ async function sendActiveMessage(message, images = []) {
+ if (targetControlMode() === "invoke") return sendInvoke(message, images);
+ return sendSteer(message, images);
  }
 
  function liveTools(data) {
@@ -912,7 +919,7 @@ export function createSessionPane({
  }
  if (references.length) message = [message, ...references].filter(Boolean).join("\n");
  const targetAgent = selectedAgent === "all" ? null : selectedAgent;
- await runController.start({ session_id: targetSession, connector_id: connectorId || null, message, images: images.map(({ attachment_id, media_type }) => ({ attachment_id, media_type, detail: "auto" })), target_agent: targetAgent });
+ await runController.start({ session_id: targetSession, connector_id: connectorId || null, message, images: imageReferences(images), target_agent: targetAgent });
  setWorkspaceIndicator(targetSession, "running");
  if (targetSession === sessionId) {
  streamController.reset();
@@ -927,7 +934,7 @@ export function createSessionPane({
  await restoreRunState();
  if (runActive) {
  try {
- await sendActiveMessage(message);
+ await sendActiveMessage(message, images);
  streamController.reset();
  chatView.append({ role: "user", content: message, images });
  setRunning(true);
@@ -1050,7 +1057,7 @@ export function createSessionPane({
  }
  if (event.type === "agent:control" && event.data?.action === "steer") {
  const data = event.data;
- upsertSteering({ id: data.steer_id, text: event.message || "", scope: data.agent_id || "all", recipients: data.target_agents || [], applied_agents: [], submitted_at: event.timestamp });
+ upsertSteering({ id: data.steer_id, text: event.message || "", scope: data.agent_id || "all", recipients: data.target_agents || [], images: Array.isArray(data.images) ? data.images : [], applied_agents: [], submitted_at: event.timestamp });
  }
  if (event.type === "agent:steer_applied") {
  const ids = event.data?.steer_ids || [];
@@ -1476,7 +1483,7 @@ export function createSessionPane({
  let accepted = false;
  try {
  if (runActive) {
-   try { await sendActiveMessage(draft.message); accepted = true; }
+   try { await sendActiveMessage(draft.message, draft.images); accepted = true; }
    catch (error) {
      const detail = String(error?.message || "");
      if (detail.includes("no active Agent control boundary") || detail.includes("run is finishing")) {

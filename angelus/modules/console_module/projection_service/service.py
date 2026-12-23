@@ -1135,7 +1135,10 @@ class ConsoleProjectionService:
 
     def _image_previews(self, session_id: str, references: list[dict[str, Any]]) -> list[dict[str, Any]]:
         """Return only Session-local image URLs, keeping missing refs visible."""
-        store = self._core.sessions.get(session_id).attachments
+        if not references:
+            return []
+        session = self._core.sessions.get(session_id) if self._core is not None else None
+        store = getattr(session, "attachments", None)
         result = []
         for ref in references:
             attachment_id = ref.get("attachment_id", "")
@@ -1161,9 +1164,16 @@ class ConsoleProjectionService:
         if attempt is None:
             return []
         records = self._cached_steering(attempt)
-        if name in {None, "", "all"}:
-            return records
-        return [record for record in records if name in record["recipients"]]
+        selected = records if name in {None, "", "all"} else [
+            record for record in records if name in record["recipients"]
+        ]
+        return [
+            {
+                **record,
+                "images": self._image_previews(session_id, list(record.get("images", []))),
+            }
+            for record in selected
+        ]
 
     def _journal_signature(self, attempt: object) -> tuple[str, int, str] | None:
         """Return the (path, committed byte size, execution id) cache key."""
@@ -1215,6 +1225,27 @@ class ConsoleProjectionService:
             return records
 
     @staticmethod
+    def _steering_image_references(value: object) -> list[dict[str, object]]:
+        """Keep only byte-free Session image reference fields from journal data."""
+        if not isinstance(value, list):
+            return []
+        references: list[dict[str, object]] = []
+        for item in value:
+            if not isinstance(item, dict):
+                continue
+            attachment_id = item.get("attachment_id")
+            if not isinstance(attachment_id, str) or not attachment_id:
+                continue
+            reference: dict[str, object] = {"attachment_id": attachment_id}
+            media_type = item.get("media_type")
+            if isinstance(media_type, str) and media_type:
+                reference["media_type"] = media_type
+            detail = item.get("detail", "auto")
+            reference["detail"] = detail if detail in {"auto", "low", "high"} else "auto"
+            references.append(reference)
+        return references
+
+    @staticmethod
     def _reduce_steering_event(records: dict[str, dict[str, object]], event: dict[str, object]) -> None:
         """Fold one journal fact into the durable steering record map."""
         data = event.get("data")
@@ -1232,6 +1263,7 @@ class ConsoleProjectionService:
                 "recipients": [target for target in targets if isinstance(target, str)],
                 "applied_agents": [],
                 "submitted_at": event.get("timestamp"),
+                "images": ConsoleProjectionService._steering_image_references(data.get("images")),
             }
         elif event.get("type") == "agent:steer_applied":
             agent = event.get("agent")
@@ -1257,6 +1289,11 @@ class ConsoleProjectionService:
                 "recipients": list(record["recipients"]),  # type: ignore[arg-type]
                 "applied_agents": list(record["applied_agents"]),  # type: ignore[arg-type]
                 "submitted_at": record["submitted_at"],
+                "images": [
+                    dict(image)
+                    for image in record.get("images", [])  # type: ignore[union-attr]
+                    if isinstance(image, dict)
+                ],
             }
             for record in records.values()
         ]

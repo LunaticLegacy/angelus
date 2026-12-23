@@ -5,7 +5,7 @@ export function attachmentImageUrl(sessionId, image) {
   return `/api/sessions/${encodeURIComponent(sessionId)}/attachments/images/${encodeURIComponent(image.attachment_id)}`;
 }
 
-export function createImageComposer({ input, picker, button, previews, feedback, dropTarget, upload, isRunning, resize }) {
+export function createImageComposer({ input, picker, button, previews, feedback, dropTarget, upload, resize }) {
   const drafts = new Map();
   let activeSession = null;
   const getDraft = id => {
@@ -30,7 +30,6 @@ export function createImageComposer({ input, picker, button, previews, feedback,
   async function addFiles(files) {
     const id = activeSession, draft = getDraft(id);
     if (!id) { draft.error = "请先选择会话。"; render(); return; }
-    if (isRunning()) { draft.error = "运行中仅支持文字调整指令，请等待任务结束后发送图片。"; render(); return; }
     if (draft.sending) return;
     draft.error = "";
     await Promise.all(Array.from(files).map(async file => {
@@ -67,7 +66,6 @@ export function createImageComposer({ input, picker, button, previews, feedback,
       const draft = getDraft(activeSession); draft.text = input.value;
       if (draft.sending) return null;
       if (draft.pending) { draft.error = "请等待图片上传完成后发送。"; render(); return null; }
-      if (isRunning() && draft.images.length) { draft.error = "运行中仅支持文字调整指令；图片草稿已保留，请在任务结束后发送。"; render(); return null; }
       if (!draft.text.trim() && !draft.images.length) return null;
       draft.sending = true; draft.error = ""; render();
       return { sessionId: activeSession, message: draft.text, images: [...draft.images] };

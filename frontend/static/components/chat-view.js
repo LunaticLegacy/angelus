@@ -398,6 +398,19 @@ export function createChatView({ getAgentLabel, getSessionId = () => null, onFol
     return `<footer class="message-tokens" aria-label="本轮模型用量">${escapeHtml(details.join(" · "))}</footer>`;
   }
 
+  function buildImageGallery(images) {
+    if (!Array.isArray(images) || !images.length) return null;
+    const gallery = document.createElement("div"); gallery.className = "message-images";
+    for (const image of images) {
+      const url = attachmentImageUrl(getSessionId(), image); if (!url) continue;
+      const link = document.createElement("a"); link.href = url; link.target = "_blank"; link.rel = "noopener noreferrer";
+      const thumb = document.createElement("img"); thumb.src = url; thumb.alt = image.filename || "图片附件"; thumb.loading = "lazy";
+      thumb.addEventListener("error", () => { const missing=document.createElement("span"); missing.textContent=`图片不可用：${thumb.alt}`; thumb.replaceWith(missing); }, {once:true});
+      link.append(thumb); gallery.append(link);
+    }
+    return gallery.childElementCount ? gallery : null;
+  }
+
   /** Build one transcript card without inserting it into the document. */
   function buildMessage(message, agentName = "") {
     const { role, content, reasoning = "", tools = [], usage = null,
@@ -425,17 +438,8 @@ export function createChatView({ getAgentLabel, getSessionId = () => null, onFol
       else contentTarget.textContent = content;
     }
     const reasoningTarget = element.querySelector("[data-message-reasoning]");
-    if (Array.isArray(message.images) && message.images.length) {
-      const gallery = document.createElement("div"); gallery.className = "message-images";
-      for (const image of message.images) {
-        const url = attachmentImageUrl(getSessionId(), image); if (!url) continue;
-        const link = document.createElement("a"); link.href = url; link.target = "_blank"; link.rel = "noopener noreferrer";
-        const thumb = document.createElement("img"); thumb.src = url; thumb.alt = image.filename || "图片附件"; thumb.loading = "lazy";
-        thumb.addEventListener("error", () => { const missing=document.createElement("span"); missing.textContent=`图片不可用：${thumb.alt}`; thumb.replaceWith(missing); }, {once:true});
-        link.append(thumb); gallery.append(link);
-      }
-      element.append(gallery);
-    }
+    const gallery = buildImageGallery(message.images);
+    if (gallery) element.append(gallery);
     if (reasoningTarget) renderMarkdownInto(reasoningTarget, reasoning);
     element.querySelector(".copy-result")?.addEventListener("click", () =>
       copyResult(content, element.querySelector(".copy-result")));
@@ -445,6 +449,7 @@ export function createChatView({ getAgentLabel, getSessionId = () => null, onFol
   function buildSteer(message) {
     const text = String(message.content || "");
     const steering = message.steering || {};
+    const images = Array.isArray(message.images) ? message.images : (Array.isArray(steering.images) ? steering.images : []);
     const id = String(steering.id || "");
     const recipients = Array.isArray(steering.recipients) ? steering.recipients : [];
     const applied = new Set(Array.isArray(steering.applied_agents) ? steering.applied_agents : []);
@@ -457,7 +462,12 @@ export function createChatView({ getAgentLabel, getSessionId = () => null, onFol
     const element = document.createElement("article");
     element.className = "message steer";
     if (id) element.dataset.steerId = id;
-    element.innerHTML = `<div class="message-meta"><div class="role role-steer"><i></i><span>调整指令</span></div><small>${escapeHtml(scope)} · ${escapeHtml(status)}</small></div><div class="bubble plain-text">${escapeHtml(text)}</div>${deliveries}`;
+    element.innerHTML = `<div class="message-meta"><div class="role role-steer"><i></i><span>调整指令</span></div><small>${escapeHtml(scope)} · ${escapeHtml(status)}</small></div>${text ? `<div class="bubble plain-text">${escapeHtml(text)}</div>` : ""}${deliveries}`;
+    const gallery = buildImageGallery(images);
+    if (gallery) {
+      const deliveriesNode = element.querySelector(".steer-deliveries");
+      if (deliveriesNode) deliveriesNode.before(gallery); else element.append(gallery);
+    }
     return element;
   }
 
@@ -510,7 +520,7 @@ export function createChatView({ getAgentLabel, getSessionId = () => null, onFol
     removeWelcome();
     const chat = chatRoot();
     const id = String(steering?.id || "");
-    const next = buildSteer({ role: "steer", content: steering?.text || "", steering });
+    const next = buildSteer({ role: "steer", content: steering?.text || "", images: Array.isArray(steering?.images) ? steering.images : [], steering });
     const existing = id ? chat.querySelector(`[data-steer-id="${CSS.escape(id)}"]`) : null;
     if (existing) existing.replaceWith(next);
     else chat.append(next);

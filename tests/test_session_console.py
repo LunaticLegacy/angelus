@@ -357,6 +357,52 @@ class SessionConsoleTests(unittest.TestCase):
             self.assertEqual("Use primary sources.", records[0]["text"])
             self.assertEqual(["coordinator", "worker"], records[0]["recipients"])
             self.assertEqual(["worker"], records[0]["applied_agents"])
+            self.assertEqual([], records[0]["images"])
+
+    def test_steering_projection_resolves_image_previews(self) -> None:
+        """A durable steering record surfaces Session attachment metadata and URL."""
+        import io
+        from PIL import Image
+
+        buffer = io.BytesIO()
+        Image.new("RGB", (2, 2), "red").save(buffer, format="PNG")
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            project = root / "project"
+            project.mkdir()
+            core = AngelusCore(state_root=root / "state")
+            core.session_service.create("demo", "Demo", project)
+            session = core.sessions.get("demo")
+            metadata = session.attachments.put(buffer.getvalue(), "adjust.png")
+            ref = {"attachment_id": metadata["attachment_id"], "media_type": "image/png", "detail": "high"}
+            gate = threading.Event()
+            attempt = session.execution.start(lambda _control: gate.wait(2))
+            attempt.journal.append(
+                "agent:control",
+                {"action": "steer", "agent_id": "all", "steer_id": "steer-image",
+                 "target_agents": ["coordinator"], "images": [ref]},
+                message="",
+            )
+            attempt.journal.append(
+                "agent:steer_applied",
+                {"steer_ids": ["steer-image"], "messages": [""]},
+                agent="coordinator",
+            )
+
+            records = core.console_service.steering("demo")
+            self.assertEqual(1, len(records))
+            self.assertEqual("", records[0]["text"])
+            self.assertEqual(["coordinator"], records[0]["applied_agents"])
+            image = records[0]["images"][0]
+            self.assertEqual(metadata["attachment_id"], image["attachment_id"])
+            self.assertEqual("adjust.png", image["filename"])
+            self.assertEqual("high", image["detail"])
+            self.assertEqual(
+                f"/api/sessions/demo/attachments/images/{metadata['attachment_id']}",
+                image["url"],
+            )
+            gate.set()
+            self.assertTrue(session.execution.wait(1))
 
     def test_detached_previews_restore_context_without_dispatch_or_writes(self) -> None:
         """Both previews compose from checkpoint state without saving the draft.

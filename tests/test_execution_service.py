@@ -392,11 +392,97 @@ class ExecutionImageWiringTests(unittest.TestCase):
             self.assertEqual(submitted["message"], "describe this")
 
 
-class ControlImageRejectionTests(unittest.TestCase):
-    """Steering stays text-only; attached images fail loudly, never silently."""
+class ControlImageTests(unittest.TestCase):
+    """Steering and invocation accept validated Session image references."""
 
-    def test_image_steering_is_rejected_before_execution_lookup(self) -> None:
-        """A non-empty images field returns 422 even with no live execution."""
+    def _active(self, directory: str) -> tuple[AngelusCore, object, "_BlockingSwarm"]:
+        """Create one Session with a live attempt and a blocking swarm."""
+        root = Path(directory)
+        (root / "project").mkdir()
+        core = AngelusCore(state_root=root / "state")
+        core.session_service.create("demo", "Demo", root / "project")
+        session = core.sessions.get("demo")
+        session.agents = [object()]  # type: ignore[list-item]
+        core.session_service.ensure_coordinator = lambda *args, **kwargs: None  # type: ignore[method-assign]
+        swarm = _BlockingSwarm()
+        session.swarm = swarm  # type: ignore[assignment]
+        core.execution_service.start("demo", "hello")
+        assert swarm.entered.wait(5)
+        return core, session, swarm
+
+    def test_image_steer_is_validated_queued_and_journaled(self) -> None:
+        """Image-only and text-plus-image steering reach live controls and journal refs."""
+        with TemporaryDirectory() as directory:
+            core, session, swarm = self._active(directory)
+            metadata = session.attachments.put(_png())
+            ref = {"attachment_id": metadata["attachment_id"], "media_type": "image/png"}
+            normalized = {"attachment_id": metadata["attachment_id"], "media_type": "image/png", "detail": "auto"}
+            app = FastAPI()
+            include_api_routes(app, core)
+            try:
+                with TestClient(app) as client:
+                    for text in ("look", ""):
+                        response = client.post("/api/runs/demo/control", json={
+                            "agent_id": "all", "action": "steer", "message": text, "images": [ref],
+                        })
+                        self.assertEqual(response.status_code, 200, response.text)
+                        self.assertEqual(response.json()["target_agents"], ["coordinator"])
+                        delivered = session.run_control.for_agent("coordinator").drain_steers()
+                        self.assertEqual([str(item) for item in delivered], [text])
+                        self.assertEqual([item.images for item in delivered], [[normalized]])
+
+                attempt = session.execution.attempt
+                assert attempt is not None
+                controls = [
+                    event for event in attempt.journal.events()
+                    if event["type"] == "agent:control" and event["data"].get("action") == "steer"
+                ]
+                self.assertEqual([event["message"] for event in controls], ["look", ""])
+                self.assertEqual([event["data"]["images"] for event in controls], [[normalized], [normalized]])
+            finally:
+                swarm.release.set()
+                self.assertTrue(session.execution.wait(5))
+
+    def test_image_control_rejects_invalid_refs_and_stop_images(self) -> None:
+        """Unknown, mismatched, malformed, and stop-command images fail before queueing."""
+        with TemporaryDirectory() as directory:
+            core, session, swarm = self._active(directory)
+            metadata = session.attachments.put(_png())
+            valid = {"attachment_id": metadata["attachment_id"], "media_type": "image/png"}
+            app = FastAPI()
+            include_api_routes(app, core)
+            try:
+                with TestClient(app) as client:
+                    unknown = {**valid, "attachment_id": "0" * 64}
+                    response = client.post("/api/runs/demo/control", json={
+                        "agent_id": "all", "action": "steer", "message": "look", "images": [unknown],
+                    })
+                    self.assertEqual(response.status_code, 422)
+                    self.assertIn("not available", response.json()["detail"])
+
+                    mismatched = {**valid, "media_type": "image/jpeg"}
+                    response = client.post("/api/runs/demo/control", json={
+                        "agent_id": "all", "action": "steer", "message": "look", "images": [mismatched],
+                    })
+                    self.assertEqual(response.status_code, 422)
+                    self.assertIn("does not match", response.json()["detail"])
+
+                    response = client.post("/api/runs/demo/control", json={
+                        "agent_id": "all", "action": "stop", "reason": "user_requested", "images": [valid],
+                    })
+                    self.assertEqual(response.status_code, 422)
+                    self.assertIn("only supported for steer or invoke", response.json()["detail"])
+
+                    malformed = {"agent_id": "all", "action": "steer", "message": "look", "images": [{"attachment_id": "not-an-id"}]}
+                    self.assertEqual(client.post("/api/runs/demo/control", json=malformed).status_code, 422)
+
+                    self.assertEqual(session.run_control.for_agent("coordinator").drain_steers(), [])
+            finally:
+                swarm.release.set()
+                self.assertTrue(session.execution.wait(5))
+
+    def test_text_only_steer_still_requires_active_control(self) -> None:
+        """Removing the image rejection preserves the inactive-run lifecycle guard."""
         with TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "project").mkdir()
@@ -405,29 +491,11 @@ class ControlImageRejectionTests(unittest.TestCase):
             app = FastAPI()
             include_api_routes(app, core)
             with TestClient(app) as client:
-                payload = {
-                    "agent_id": "all",
-                    "action": "steer",
-                    "message": "look at this",
-                    "images": [{
-                        "attachment_id": "a" * 64,
-                        "media_type": "image/png",
-                        "detail": "auto",
-                    }],
-                }
-                response = client.post("/api/runs/demo/control", json=payload)
-                self.assertEqual(response.status_code, 422)
-                self.assertIn("Image steering is not supported", response.json()["detail"])
-
-                # A malformed reference never reaches the handler at all.
-                malformed = {**payload, "images": [{"attachment_id": "not-an-id"}]}
-                self.assertEqual(client.post("/api/runs/demo/control", json=malformed).status_code, 422)
-
-                # Text-only steering still reaches the real lifecycle guard.
-                text_only = {"agent_id": "all", "action": "steer", "message": "look"}
-                text_response = client.post("/api/runs/demo/control", json=text_only)
-                self.assertEqual(text_response.status_code, 409)
-                self.assertIn("no active Agent control", text_response.json()["detail"])
+                response = client.post("/api/runs/demo/control", json={
+                    "agent_id": "all", "action": "steer", "message": "look",
+                })
+                self.assertEqual(response.status_code, 409)
+                self.assertIn("no active Agent control", response.json()["detail"])
 
 
 class _BlockingSwarm:
@@ -696,6 +764,59 @@ class LiveAgentInvokeControlTests(unittest.TestCase):
             assert attempt is not None
             controls = [event for event in attempt.journal.events() if event["type"] == "agent:control"]
             self.assertEqual(controls[-1]["data"]["action"], "invoke")
+
+    def test_control_invoke_carries_validated_images(self) -> None:
+        """The service passes image refs to the live scheduler as a UserMessage."""
+
+        class ImageInvokableSwarm(_BlockingSwarm):
+            def __init__(self) -> None:
+                super().__init__()
+                self.invoked: list[tuple[str, object]] = []
+
+            def invoke_agent(self, agent_name: str, message: object) -> bool:
+                self.invoked.append((agent_name, message))
+                return True
+
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "project").mkdir()
+            core = AngelusCore(state_root=root / "state")
+            core.session_service.create("demo", "Demo", root / "project")
+            session = core.sessions.get("demo")
+            swarm = ImageInvokableSwarm()
+            session.swarm = swarm  # type: ignore[assignment]
+            session.agents = [object()]  # type: ignore[list-item]
+            core.session_service.ensure_coordinator = lambda *args, **kwargs: None
+            metadata = session.attachments.put(_png())
+            ref = {"attachment_id": metadata["attachment_id"], "media_type": "image/png"}
+
+            core.execution_service.start("demo", "hello")
+            try:
+                self.assertTrue(swarm.entered.wait(2))
+                receipt = core.execution_service.control(
+                    "demo", "coordinator", "invoke", "", "user_invoke", images=[ref],
+                )
+                self.assertEqual(receipt.action, "invoke")
+                self.assertEqual(receipt.target_agents, ("coordinator",))
+                self.assertEqual(len(swarm.invoked), 1)
+                agent_name, message = swarm.invoked[0]
+                self.assertEqual(agent_name, "coordinator")
+                self.assertIsInstance(message, UserMessage)
+                assert isinstance(message, UserMessage)
+                self.assertEqual(message.text, "")
+                self.assertEqual(message.images, [{
+                    "attachment_id": metadata["attachment_id"],
+                    "media_type": "image/png",
+                    "detail": "auto",
+                }])
+            finally:
+                swarm.release.set()
+                self.assertTrue(session.execution.wait(3))
+            attempt = session.execution.attempt
+            assert attempt is not None
+            controls = [event for event in attempt.journal.events() if event["type"] == "agent:control"]
+            self.assertEqual(controls[-1]["message"], "")
+            self.assertEqual(len(controls[-1]["data"]["images"]), 1)
 
 
 if __name__ == "__main__":
