@@ -1,5 +1,10 @@
 # scripts/ — Desktop Build Scripts INDEX
 
+`check_integrations_settings_browser.py` verifies redesigned MCP/plugin settings
+using temporary state and mocked integration APIs: independent connection/access
+saves, captured Session, tab draft retention, plugin settings, search and narrow
+list/detail navigation. It does not connect to a real model, MCP or plugin.
+
 `check_dual_pane_browser.py` uses temporary Session data and Chromium to check
 startup, independent drafts, navigation, split persistence, reload and narrow
 layout. It primes the previous versioned Session API without `renameSession` and
@@ -186,8 +191,28 @@ python scripts/check_sidebar_navigation_browser.py
 | [check_context_reader_browser.py](check_context_reader_browser.py#L26) | `req` | `url: Any, data: Any, method: Any` | `Any` | Implement `req`. |
 | [check_dual_pane_browser.py](check_dual_pane_browser.py#L21) | `freeport` | `None` | `Any` | Implement `freeport`. |
 | [check_dual_pane_browser.py](check_dual_pane_browser.py#L27) | `req` | `url: Any, data: Any, method: Any` | `Any` | Implement `req`. |
+| [check_i18n_coverage.py](check_i18n_coverage.py#L40) | `read_locales` | `None` | `Any` | Implement `read_locales`. |
+| [check_i18n_coverage.py](check_i18n_coverage.py#L61) | `i18n_runtime_ids` | `None` | `Any` | Implement `i18n_runtime_ids`. |
+| [check_i18n_coverage.py](check_i18n_coverage.py#L79) | `TemplateScanner.inside_skipped` | `None` | `Any` | Implement `TemplateScanner.inside_skipped`. |
+| [check_i18n_coverage.py](check_i18n_coverage.py#L82) | `TemplateScanner.inside_language_select` | `None` | `Any` | Implement `TemplateScanner.inside_language_select`. |
+| [check_i18n_coverage.py](check_i18n_coverage.py#L85) | `TemplateScanner.record` | `kind: Any, text: Any` | `Any` | Implement `TemplateScanner.record`. |
+| [check_i18n_coverage.py](check_i18n_coverage.py#L93) | `TemplateScanner.scan_attrs` | `values: Any, node: Any` | `Any` | Implement `TemplateScanner.scan_attrs`. |
+| [check_i18n_coverage.py](check_i18n_coverage.py#L107) | `TemplateScanner.handle_starttag` | `tag: Any, attrs: Any` | `Any` | Implement `TemplateScanner.handle_starttag`. |
+| [check_i18n_coverage.py](check_i18n_coverage.py#L122) | `TemplateScanner.handle_startendtag` | `tag: Any, attrs: Any` | `Any` | Implement `TemplateScanner.handle_startendtag`. |
+| [check_i18n_coverage.py](check_i18n_coverage.py#L127) | `TemplateScanner.handle_endtag` | `tag: Any` | `Any` | Implement `TemplateScanner.handle_endtag`. |
+| [check_i18n_coverage.py](check_i18n_coverage.py#L133) | `TemplateScanner.handle_data` | `data: Any` | `Any` | Implement `TemplateScanner.handle_data`. |
+| [check_i18n_coverage.py](check_i18n_coverage.py#L146) | `extract_js_literals` | `source: Any` | `Any` | Return (line, decoded_literal) for every JS string/template literal. |
+| [check_i18n_coverage.py](check_i18n_coverage.py#L274) | `runtime_js_files` | `None` | `Any` | Implement `runtime_js_files`. |
+| [check_i18n_coverage.py](check_i18n_coverage.py#L284) | `area_for` | `relative: Any` | `Any` | Implement `area_for`. |
+| [check_i18n_coverage.py](check_i18n_coverage.py#L316) | `build_report` | `None` | `Any` | Implement `build_report`. |
+| [check_i18n_coverage.py](check_i18n_coverage.py#L445) | `render_module` | `report: Any` | `Any` | Implement `render_module`. |
+| [check_i18n_coverage.py](check_i18n_coverage.py#L452) | `main` | `argv: Any` | `Any` | Implement `main`. |
+| [check_integrations_settings_browser.py](check_integrations_settings_browser.py#L21) | `freeport` | `None` | `Any` | Implement `freeport`. |
+| [check_integrations_settings_browser.py](check_integrations_settings_browser.py#L27) | `req` | `url: Any, data: Any, method: Any` | `Any` | Implement `req`. |
 | [check_project_membership_browser.py](check_project_membership_browser.py#L21) | `freeport` | `None` | `Any` | Implement `freeport`. |
 | [check_project_membership_browser.py](check_project_membership_browser.py#L27) | `req` | `url: Any, data: Any, method: Any` | `Any` | Implement `req`. |
+| [check_session_archive_browser.py](check_session_archive_browser.py#L27) | `freeport` | `None` | `int` | Implement `freeport`. |
+| [check_session_archive_browser.py](check_session_archive_browser.py#L33) | `req` | `url: str, data: Any, method: Any` | `Any` | Implement `req`. |
 | [check_sidebar_navigation_browser.py](check_sidebar_navigation_browser.py#L20) | `freeport` | `None` | `Any` | Implement `freeport`. |
 | [check_sidebar_navigation_browser.py](check_sidebar_navigation_browser.py#L26) | `req` | `url: Any, data: Any, method: Any` | `Any` | Implement `req`. |
 | [check_sidebar_navigation_browser.py](check_sidebar_navigation_browser.py#L37) | `start_server` | `core: Any` | `Any` | Implement `start_server`. |
@@ -214,6 +239,34 @@ python scripts/check_sidebar_navigation_browser.py
 | [check_versions.py](check_versions.py#L16) | `npm_version` | `pepit: str` | `str` | Convert the supported PEP 440 release-candidate form to SemVer. |
 | [check_versions.py](check_versions.py#L35) | `check_versions` | `None` | `list[str]` | Return one mismatch description for every stale version manifest. |
 | [check_versions.py](check_versions.py#L63) | `main` | `None` | `int` | Print version drift and return a conventional process status. |
+| [compact_execution_storage.py](compact_execution_storage.py#L45) | `_write_bytes_atomically` | `path: Path, data: bytes` | `None` | Durably replace one file without exposing a partial write. |
+| [compact_execution_storage.py](compact_execution_storage.py#L69) | `_sha256_bytes` | `data: bytes` | `str` | Implement `_sha256_bytes`. |
+| [compact_execution_storage.py](compact_execution_storage.py#L73) | `_json_files` | `graph_dir: Path` | `list[Path]` | Implement `_json_files`. |
+| [compact_execution_storage.py](compact_execution_storage.py#L82) | `_load_session_manifests` | `session_root: Path` | `tuple[list[Path], dict[Path, tuple[dict[str, Any], bytes]]]` | Implement `_load_session_manifests`. |
+| [compact_execution_storage.py](compact_execution_storage.py#L116) | `_graph_reference` | `attempt_root: Path, manifest: Mapping[str, Any]` | `tuple[Path, Mapping[str, Any], dict[str, Any]] \| None` | Implement `_graph_reference`. |
+| [compact_execution_storage.py](compact_execution_storage.py#L160) | `_normalize_graph` | `graph: Mapping[str, Any]` | `dict[str, Any]` | Implement `_normalize_graph`. |
+| [compact_execution_storage.py](compact_execution_storage.py#L176) | `_normalize_recovery` | `recovery: Mapping[str, Any]` | `dict[str, Any]` | Implement `_normalize_recovery`. |
+| [compact_execution_storage.py](compact_execution_storage.py#L198) | `_recovery_snapshot` | `projector: RunGraphProjector, session_root: Path, execution_id: str` | `tuple[str, Any]` | Implement `_recovery_snapshot`. |
+| [compact_execution_storage.py](compact_execution_storage.py#L205) | `_normalize_recovery_result` | `result: tuple[str, Any]` | `tuple[str, Any]` | Implement `_normalize_recovery_result`. |
+| [compact_execution_storage.py](compact_execution_storage.py#L212) | `_verify_candidate` | `projector: RunGraphProjector, session_root: Path, execution_id: str, baseline_graph: Mapping[str, Any], baseline_recovery: tuple[str, Any]` | `tuple[bool, str]` | Implement `_verify_candidate`. |
+| [compact_execution_storage.py](compact_execution_storage.py#L231) | `_restore_manifest` | `manifest_path: Path, original_bytes: bytes, candidate_path: Path \| None` | `bool` | Restore the original manifest and only then discard the new candidate. |
+| [compact_execution_storage.py](compact_execution_storage.py#L246) | `_write_candidate_snapshot` | `attempt_root: Path, manifest_path: Path, original_manifest_frame: tuple[dict[str, Any], bytes], snapshot: Mapping[str, Any], omit_tasks: bool, current_path: Path` | `Path` | Implement `_write_candidate_snapshot`. |
+| [compact_execution_storage.py](compact_execution_storage.py#L275) | `_plan_generation_prune` | `graph_dir: Path, current_path: Path, keep: int` | `tuple[list[Path], list[Path]]` | Implement `_plan_generation_prune`. |
+| [compact_execution_storage.py](compact_execution_storage.py#L285) | `_compact_execution` | `attempt_root: Path, session_root: Path, projector: RunGraphProjector, manifest_frame: tuple[dict[str, Any], bytes], apply: bool, keep: int, strip_tasks: bool` | `dict[str, Any]` | Implement `_compact_execution`. |
+| [compact_execution_storage.py](compact_execution_storage.py#L445) | `_compress_execution_artifacts` | `attempt_root: Path, apply: bool, threshold: int` | `dict[str, Any]` | Implement `_compress_execution_artifacts`. |
+| [compact_execution_storage.py](compact_execution_storage.py#L522) | `_session_report` | `session_root: Path, options: argparse.Namespace` | `dict[str, Any]` | Implement `_session_report`. |
+| [compact_execution_storage.py](compact_execution_storage.py#L605) | `_resolve_targets` | `target: Path, session_id: str \| None` | `list[Path]` | Implement `_resolve_targets`. |
+| [compact_execution_storage.py](compact_execution_storage.py#L632) | `main` | `argv: list[str] \| None` | `int` | Implement `main`. |
+| [compact_trace_v1_to_v2.py](compact_trace_v1_to_v2.py#L49) | `_copy_rows` | `source: sqlite3.Connection, target: sqlite3.Connection, table: str, columns: tuple[str, ...], batch: int` | `int` | Stream rows from one table preserving the supplied column order. |
+| [compact_trace_v1_to_v2.py](compact_trace_v1_to_v2.py#L65) | `_validate_content_block` | `media_type: str, codec: str, raw_bytes: int, stored_bytes: int, payload: bytes, content_id: str` | `None` | Verify one immutable content row before copying it. |
+| [compact_trace_v1_to_v2.py](compact_trace_v1_to_v2.py#L85) | `_build_schema` | `target: sqlite3.Connection` | `None` | Create the v2 schema without the DDL's own transaction wrappers. |
+| [compact_trace_v1_to_v2.py](compact_trace_v1_to_v2.py#L100) | `_migrate_request_nodes` | `source: sqlite3.Connection, target: sqlite3.Connection` | `tuple[int, int]` | Rebuild request_nodes and call_attempt head/count columns from v1 items. |
+| [compact_trace_v1_to_v2.py](compact_trace_v1_to_v2.py#L177) | `_migrate_events` | `source: sqlite3.Connection, target: sqlite3.Connection` | `int` | Copy events, moving the v1 metadata _fingerprint into the v2 BLOB column. |
+| [compact_trace_v1_to_v2.py](compact_trace_v1_to_v2.py#L213) | `_verify_nodes` | `target: sqlite3.Connection` | `None` | Recompute every stored node identity and parent/depth relation. |
+| [compact_trace_v1_to_v2.py](compact_trace_v1_to_v2.py#L246) | `_decode_content` | `payload: bytes, codec: str, media_type: str` | `object` | Implement `_decode_content`. |
+| [compact_trace_v1_to_v2.py](compact_trace_v1_to_v2.py#L252) | `_verify_request_hashes` | `target: sqlite3.Connection` | `int` | Reconstruct every stored request from v2 nodes and verify request_sha256. |
+| [compact_trace_v1_to_v2.py](compact_trace_v1_to_v2.py#L304) | `convert` | `source_path: Path, output_path: Path, verify_requests: bool` | `dict[str, object]` | Convert one v1 trace database into a verified v2 database. |
+| [compact_trace_v1_to_v2.py](compact_trace_v1_to_v2.py#L456) | `main` | `argv: list[str] \| None` | `int` | Implement `main`. |
 | [eval/f1_fidelity_check.py](eval/f1_fidelity_check.py#L63) | `_sha256_file` | `path: Path` | `str` | Implement `_sha256_file`. |
 | [eval/f1_fidelity_check.py](eval/f1_fidelity_check.py#L69) | `_recursive_diff` | `pre: Any, post: Any, path: str, diffs: list[tuple[str, str, str]]` | `None` | Collect field-level differences with a stable location string. |
 | [eval/f1_fidelity_check.py](eval/f1_fidelity_check.py#L85) | `run_fidelity_check` | `manifest: dict[str, Any]` | `int` | Execute the F1 comparator for one run manifest; return exit code. |
@@ -259,9 +312,12 @@ python scripts/check_sidebar_navigation_browser.py
 
 | Source | Class | Constructor / field input types | Base(s) | Semantics |
 |---|---|---|---|---|
+| [check_i18n_coverage.py](check_i18n_coverage.py#L70) | `TemplateScanner` | `runtime_ids: Any` | `HTMLParser` | Provide `TemplateScanner` behavior. |
 | [check_sql_binding.py](check_sql_binding.py#L117) | `Violation` | `path: str, line: int, rule: int, message: str` | `object` | One rule breach, located by file and line. |
 | [check_sql_binding.py](check_sql_binding.py#L130) | `_Scope` | `assignments: dict[str, list[tuple[int, ast.expr]]] \| None, parent: '_Scope \| None'` | `object` | Name bindings visible at a line, chained to the enclosing scope. |
 | [check_sql_binding.py](check_sql_binding.py#L197) | `_FileChecker` | `path: Path, tree: ast.Module` | `object` | Walk one module and apply the four rules to every SQL call site. |
+| [compact_execution_storage.py](compact_execution_storage.py#L37) | `_RefuseSession` | `None` | `Exception` | Session-level safety refusal. |
+| [compact_execution_storage.py](compact_execution_storage.py#L41) | `_SkipExecution` | `None` | `Exception` | Execution-level validation or verification failure. |
 | [eval/manifest.py](eval/manifest.py#L29) | `ManifestError` | `None` | `ValueError` | Raised when a run-manifest is missing or malformed. |
 | [spike_product_adapters/adapters.py](spike_product_adapters/adapters.py#L61) | `ClaudeAdapter` | `None` | `object` | Parse `~/.claude/projects/<cwd-hash>/<session>.jsonl` transcript lines. |
 | [spike_product_adapters/adapters.py](spike_product_adapters/adapters.py#L152) | `CodexAdapter` | `None` | `object` | Parse `~/.codex/sessions/<date>/rollout-*.jsonl` transcript lines. |
