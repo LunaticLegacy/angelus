@@ -148,6 +148,46 @@ class TraceStore:
         with self.connection() as db:
             return db.execute('SELECT 1 FROM executions WHERE execution_id=?',(execution_id,)).fetchone() is not None
 
+    def execution_status(self, execution_id: str) -> dict[str, Any] | None:
+        """Read one execution's lifecycle state, timing and terminal reason.
+
+        Returns ``None`` when this store is unavailable or has no row for the
+        identity. Corrupt databases, version/owner failures and missing
+        content blocks still raise so callers can isolate the affected
+        Session instead of interpreting an error as a missing execution.
+        """
+        if not self.available:
+            return None
+        with self.connection() as db:
+            row = db.execute(
+                'SELECT execution_id,state,started_at,finished_at,error_id '
+                'FROM executions WHERE execution_id=?',
+                (execution_id,),
+            ).fetchone()
+            if row is None:
+                return None
+            reason: str | None = None
+            if row['finished_at'] is not None:
+                terminal = db.execute(
+                    'SELECT metadata_json FROM events WHERE execution_id=? '
+                    'AND type IN (?,?,?,?) ORDER BY seq DESC LIMIT 1',
+                    (execution_id, 'execution_completed', 'execution_stopped',
+                     'execution_failed', 'execution_interrupted'),
+                ).fetchone()
+                if terminal is not None:
+                    metadata = json.loads(terminal['metadata_json'])
+                    value = metadata.get('reason') if isinstance(metadata, dict) else None
+                    if isinstance(value, str) and value:
+                        reason = value
+            return {
+                'execution_id': row['execution_id'],
+                'state': row['state'],
+                'started_at': row['started_at'],
+                'finished_at': row['finished_at'],
+                'error': self.get(db, row['error_id']),
+                'reason': reason,
+            }
+
     def last_seq(self, execution_id: str) -> int:
         """Return the committed per-execution sequence; an absent execution has zero facts."""
         if not self.available:
