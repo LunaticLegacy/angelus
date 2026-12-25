@@ -1,6 +1,6 @@
 import { $, escapeHtml } from "./dom.js?v=dom-selectors-1";
 import { createMarkdownStream, renderMarkdownInto } from "./markdown-renderer.js";
-import { attachmentImageUrl } from "./image-composer.js?v=pane-drafts-1";
+import { attachmentImageUrl } from "./image-composer.js?v=pane-drafts-2";
 
 /**
  * Create the transcript view for the Workbench chat panel.

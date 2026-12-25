@@ -57,6 +57,9 @@ with tempfile.TemporaryDirectory(prefix='dual-pane-browser-') as temporary:
         'addFiles() {}, beginSend() { return []; }, finishSend() {},'
         'get files() { return []; } }; }'
     )
+    legacy_image_composer = Path('frontend/static/components/image-composer.js').read_text().replace(
+        'if (draft.sending) return null;', 'if (isRunning()) return null;').replace(
+        'upload, resize })', 'upload, resize, isRunning })')
     cache_phase = {'legacy': True}
 
     @app.middleware('http')
@@ -70,6 +73,10 @@ with tempfile.TemporaryDirectory(prefix='dual-pane-browser-') as temporary:
                 and not request.url.query):
             return Response(legacy_file_composer, media_type='text/javascript',
                             headers={'Cache-Control': 'public, max-age=31536000'})
+        if (cache_phase['legacy'] and request.url.path == '/static/components/image-composer.js'
+                and request.url.query == 'v=pane-drafts-1'):
+            return Response(legacy_image_composer, media_type='text/javascript',
+                            headers={'Cache-Control': 'public, max-age=31536000'})
         return await call_next(request)
 
     @app.get('/module-cache-primer', include_in_schema=False)
@@ -78,6 +85,8 @@ with tempfile.TemporaryDirectory(prefix='dual-pane-browser-') as temporary:
         return HTMLResponse('<script type="module">'
                             'import * as api from "/static/runtime/session-api.js?v=project-membership-1";'
                             'import {createFileComposer} from "/static/components/file-composer.js";'
+                            'import * as imageComposer from "/static/components/image-composer.js?v=pane-drafts-1";'
+                            'window.__legacyImageCached = typeof imageComposer.createImageComposer === "function";'
                             'window.__legacyBootCacheReady = !("renameSession" in api)'
                             ' && typeof createFileComposer().setSession === "undefined";</script>')
 
@@ -144,7 +153,7 @@ with tempfile.TemporaryDirectory(prefix='dual-pane-browser-') as temporary:
             js("document.querySelectorAll('#recent-sessions [data-project-toggle][aria-expanded=\"false\"]').forEach(b=>b.click())")
 
         command('/url', {'url': f'http://127.0.0.1:{port}/module-cache-primer'})
-        wait('return window.__legacyBootCacheReady===true')
+        wait('return window.__legacyBootCacheReady===true && window.__legacyImageCached===true')
         cache_phase['legacy'] = False
         command('/url', {'url': f'http://127.0.0.1:{port}'})
         js("localStorage.setItem('angelusLocale','zh-CN')")
@@ -155,6 +164,32 @@ with tempfile.TemporaryDirectory(prefix='dual-pane-browser-') as temporary:
         wait("return document.getElementById('workspace-stage')?.dataset.paneCount==='1'")
         click('[data-session-select="alpha"]')
         wait("return (document.getElementById('agent-location')?.textContent||'').includes('Alpha')")
+
+        # Probe submission without a real run/model. A rejected request retains
+        # the draft and releases the sending lock, allowing a retry by Enter.
+        js("""window.__sendProbes=[];
+          const originalFetch=window.fetch;
+          window.fetch=(url, options)=>{
+            if(String(url)==='/api/runs' && options?.method==='POST') {
+              window.__sendProbes.push(JSON.parse(options.body));
+              return Promise.reject(new Error('Intentional send probe rejection'));
+            }
+            return originalFetch(url, options);
+          };""")
+        for send_kind in ('button', 'enter'):
+            js("const e=document.getElementById('message');e.value='composer send probe';e.dispatchEvent(new Event('input',{bubbles:true}))")
+            if send_kind == 'button':
+                element = command('/element', {'using': 'css selector', 'value': '#composer button[type=submit]'})
+                command('/element/' + element['element-6066-11e4-a52e-4f735466cecf'] + '/click', {})
+            else:
+                js("document.getElementById('message').focus()")
+                command('/actions', {'actions':[{'type':'key','id':'send-keyboard','actions':[
+                    {'type':'keyDown','value':'\ue007'},{'type':'keyUp','value':'\ue007'}]}]})
+            count = 1 if send_kind == 'button' else 2
+            wait(f"return window.__sendProbes.length==={count} && document.getElementById('status').classList.contains('error')")
+            assert js("return document.getElementById('message').value==='composer send probe'")
+        assert js("return window.__sendProbes.every(p=>p.session_id==='alpha' && p.message==='composer send probe')")
+        js("const e=document.getElementById('message');e.value='';e.dispatchEvent(new Event('input',{bubbles:true}))")
 
         # The row exposes only one button; seven actions live in its top-layer menu.
         assert js("return document.querySelector('[data-session-id=alpha] .recent-session-actions').querySelectorAll(':scope > button').length===1")
@@ -308,6 +343,9 @@ with tempfile.TemporaryDirectory(prefix='dual-pane-browser-') as temporary:
         assert js("return document.querySelector('[data-pane=primary] [data-pane-field=chat]').scrollTop===0")
         js("document.querySelectorAll('.test-scroll-content').forEach(e=>e.remove())")
 
+        # Negative control: the broken image module really remains cached.
+        js("window.__legacyImageStillCached=null; import('/static/components/image-composer.js?v=pane-drafts-1').then(api=>{window.__legacyImageStillCached=api.createImageComposer.toString().includes('isRunning()');})")
+        wait('return window.__legacyImageStillCached===true')
         # Negative control: the old URL still resolves to the cached module.
         js("window.__legacyStillCached=null; import('/static/runtime/session-api.js?v=project-membership-1').then(api=>{window.__legacyStillCached=!(\"renameSession\" in api);})")
         wait('return window.__legacyStillCached===true')
@@ -317,7 +355,7 @@ with tempfile.TemporaryDirectory(prefix='dual-pane-browser-') as temporary:
         severe = [entry for entry in command('/log', {'type': 'browser'}) if entry.get('level') == 'SEVERE' and 'favicon' not in entry.get('message', '')]
         print('console severe errors:', severe)
         assert not severe, severe
-        print('PASS: pane headings, other-pane and shared-Agent markers, focus ownership, cross-Session/narrow isolation, per-pane scroll geometry/click, menus, cached startup, drafts and refresh restoration')
+        print('PASS: cached image module isolation, button/Enter send and retry, pane headings, other-pane and shared-Agent markers, focus ownership, cross-Session/narrow isolation, per-pane scroll geometry/click, menus, cached startup, drafts and refresh restoration')
     finally:
         try:
             if sid:
