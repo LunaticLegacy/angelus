@@ -131,6 +131,46 @@ class WorkflowEditorTests(unittest.TestCase):
         self.assertEqual(response.json()['edges'],[])
         self.assertEqual([node['id'] for node in response.json()['nodes']],['coordinator'])
 
+    def _record_completed_execution(self, names):
+        session=self.core.sessions.get('editor');executor=session.execution
+        def seed(attempt):
+            for name in names:
+                attempt.journal.append('agent:completed',agent=name,data={'identity':{'origin':'blueprint','participation':'workflow','created_by':'user'}})
+        executor.start(lambda controller:None,before_start=seed)
+        self.assertTrue(executor.wait(5))
+        return executor.snapshot().execution_id
+
+    def test_workflow_save_refreshes_default_graph_and_agents_while_keeping_history(self):
+        self.assertEqual(self.put(self.two_nodes()).status_code,200)
+        execution_id=self._record_completed_execution(['coordinator','researcher'])
+        before=self.client.get('/api/sessions/editor/graph').json()
+        self.assertEqual({node['id'] for node in before['nodes']},{'coordinator','researcher'})
+        current=self.get();draft=body(current)
+        draft['nodes']=[{'id':'coordinator','system_prompt':''},{'id':'writer','system_prompt':'Write the final report'}]
+        draft['edges']=[{'source':'coordinator','target':'writer'}]
+        saved=self.put(draft,current['revision'])
+        self.assertEqual(saved.status_code,200,saved.text)
+        # Default idle projections must follow the saved blueprint even though a
+        # completed attempt exists on disk.
+        graph=self.client.get('/api/sessions/editor/graph').json()
+        self.assertEqual([node['id'] for node in graph['nodes']],['coordinator','writer'])
+        self.assertEqual(graph['edges'],[{'source':'coordinator','target':'writer','kind':'dependency'}])
+        agents=self.client.get('/api/sessions/editor/agents').json()['agents']
+        by_id={agent['id']:agent for agent in agents}
+        self.assertEqual(set(by_id),{'coordinator','writer'})
+        self.assertEqual(by_id['writer']['participation'],'workflow')
+        self.assertEqual(by_id['writer']['origin'],'blueprint')
+        # Existing agents keep their last execution state; new ones start idle.
+        self.assertEqual(by_id['coordinator']['state'],'succeeded')
+        self.assertIsNone(by_id['writer']['state'])
+        # Explicit history queries still expose the completed attempt.
+        for suffix in (f'?execution_id={execution_id}&execution_only=true',f'?execution_id={execution_id}'):
+            historical=self.client.get('/api/sessions/editor/graph'+suffix).json()
+            self.assertEqual({node['id'] for node in historical['nodes']},{'coordinator','researcher'})
+            self.assertEqual(historical['execution_id'],execution_id)
+        latest_only=self.client.get('/api/sessions/editor/graph?execution_only=true').json()
+        self.assertEqual({node['id'] for node in latest_only['nodes']},{'coordinator','researcher'})
+
     def test_idle_edit_serializes_attempt_start(self):
         import threading
         executor=self.core.sessions.get('editor').execution

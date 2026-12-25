@@ -656,7 +656,6 @@ export function createSessionPane({
  });
  }
  async function loadInspectorAgents() {
- if (!isActivePane()) return;
  if (!hasSelectedSession()) {
  currentRunGraph = DEFAULT_GRAPH();
  renderAgentTopology([], currentRunGraph);
@@ -667,8 +666,10 @@ export function createSessionPane({
  const [agentPayload, graphPayload] = await Promise.all([getAgents(requestedSession), getGraph(requestedSession)]);
  if (sessionId !== requestedSession) return;
  if (graphPayload?.kind === "angelus.run-graph") currentRunGraph = graphPayload;
- if (!isActivePane()) return;
  const agents = (agentPayload.agents || []).filter((agent) => agent.id !== "all");
+ // An inactive pane still owns its cached Agent filter and run graph so a
+ // workflow save refreshes both panes showing the same Session. Shared
+ // sidebar/Inspector DOM renders only from the active pane inside these calls.
  renderAgentTopology(agents, currentRunGraph);
  renderAgentSelector(agentPayload.agents);
  loadGraphEditInfo();

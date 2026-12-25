@@ -205,7 +205,7 @@ export function createAgentWorkspace({dialog,unsavedDialog,readSession,onSaved,o
       const oldAvailable=available;available=latest.editable;
       if(draft&&latest.revision!==base.revision){if(dirty()){remoteChanged=true;}else{base=copy(latest);draft=copy(latest);render();}}
       if(oldAvailable!==available)renderDetail();chrome();
-      if(runtime()){const response=await getExecutionAttempts(session.id);if(ticket!==serial||!dialog.open)return;attempts=response.attempts||[];paintAttempts();await loadRuntime();}
+      if(mode==="run"){const response=await getExecutionAttempts(session.id);if(ticket!==serial||!dialog.open)return;attempts=response.attempts||[];paintAttempts();await loadRuntime();}
     } catch(error){if(ticket===serial){available=false;chrome();failure(error);}}
     finally {polling=false;}
   }

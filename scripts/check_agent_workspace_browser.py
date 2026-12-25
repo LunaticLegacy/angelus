@@ -112,8 +112,39 @@ with tempfile.TemporaryDirectory(prefix='agent-workspace-browser-') as temporary
         wait("return !!document.querySelector('[data-context-agent=researcher]')")
         assert js("return document.querySelector('[data-context-agent=researcher]').textContent.includes('工作流 Agent')")
         assert js("return document.querySelector('[data-context-agent=researcher]').style.getPropertyValue('--agent-depth')==='0'")
+        # Saving an idle workflow refreshes the shared sidebar, Inspector,
+        # plan picker, entry summary, and navigation panel on next open.
+        click('close');wait("return !document.getElementById('agent-workspace-dialog').open")
+        js("document.getElementById('toggle-sidebar').click()")
+        wait("return document.body.classList.contains('sidebar-collapsed')")
+        js("document.querySelector('[data-rail-view=agent]').click()")
+        wait("return !!document.querySelector('#navigation-panel [data-panel-pick=agent][data-target-id=researcher]')")
+        js("document.querySelector('[data-panel-close]').click()")
+        wait("return document.getElementById('navigation-panel').hidden")
+        js("document.getElementById('toggle-sidebar').click()")
+        wait("return !document.body.classList.contains('sidebar-collapsed')")
+        js("document.getElementById('open-agent-workspace').click()")
+        wait("return document.querySelectorAll('#agent-workspace-dialog [data-agent-node]').length===2")
+        click('add');fill('[data-aw="new-id"]','auditor');fill('[data-aw="detail"] textarea','Audit evidence and write findings')
+        js("[...document.querySelectorAll('[data-aw=detail] button')].find(b=>b.textContent==='添加到草稿').click()")
+        wait("return document.querySelectorAll('#agent-workspace-dialog [data-agent-node]').length===3")
+        click('save');wait("return document.querySelector('[data-aw=feedback]').dataset.state==='success'")
+        wait("return !!document.querySelector('#agent-row [data-agent=auditor]')")
+        assert js("return !!document.querySelector('#inspector-agents-list [data-context-agent=auditor]')")
+        assert js("return !!document.querySelector('#plan-agent option[value=auditor]')")
+        assert js("return document.getElementById('agent-workspace-entry-summary').textContent.includes('3')")
+        click('close');wait("return !document.getElementById('agent-workspace-dialog').open")
+        js("document.getElementById('toggle-sidebar').click()")
+        wait("return document.body.classList.contains('sidebar-collapsed')")
+        js("document.querySelector('[data-rail-view=agent]').click()")
+        wait("return !!document.querySelector('#navigation-panel [data-panel-pick=agent][data-target-id=auditor]')")
+        js("document.querySelector('[data-panel-close]').click()")
+        wait("return document.getElementById('navigation-panel').hidden")
+        js("document.getElementById('toggle-sidebar').click()")
+        wait("return !document.body.classList.contains('sidebar-collapsed')")
+        js("document.getElementById('open-agent-workspace').click()")
+        wait("return document.getElementById('agent-workspace-dialog').open && !!document.querySelector('#agent-workspace-dialog [data-agent-node=auditor]')")
         # Reset mapper and distinguish explicit empty Router from no Router.
-        fill('[data-aw="detail"] select','default','change')
         js("document.querySelector('[data-agent-node=coordinator]').click()")
         js("{const e=document.querySelectorAll('[data-aw=detail] select')[1];e.value='custom';e.dispatchEvent(new Event('change',{bubbles:true}));}")
         js("{const e=document.querySelector('.agent-workspace-check input');e.checked=false;e.dispatchEvent(new Event('change',{bubbles:true}));}")
@@ -140,7 +171,7 @@ with tempfile.TemporaryDirectory(prefix='agent-workspace-browser-') as temporary
         assert js("return document.querySelector('[data-aw=detail] textarea').value")=='Local unsaved instructions'
         click('reload');wait("return document.getElementById('agent-workspace-unsaved').open")
         js("document.querySelector('#agent-workspace-unsaved [data-choice=discard]').click()")
-        wait("return document.querySelectorAll('#agent-workspace-dialog [data-agent-node]').length===3")
+        wait("return document.querySelectorAll('#agent-workspace-dialog [data-agent-node]').length===4")
         # Active startup states lock editing while keeping an existing draft.
         fill('[data-aw="detail"] textarea','Keep across execution')
         executor=core.sessions.get('editor').execution
@@ -157,6 +188,7 @@ with tempfile.TemporaryDirectory(prefix='agent-workspace-browser-') as temporary
         js("document.querySelector('#agent-workspace-unsaved [data-choice=save]').click()")
         wait("return !document.getElementById('agent-workspace-dialog').open")
         assert core.sessions.get('editor').console.blueprint().workers['researcher'].system_prompt=='Keep across execution'
+        assert 'auditor' in core.sessions.get('editor').console.blueprint().workers
         # Record a tiny non-model operation to exercise execution history.
         def seed(attempt):
             attempt.journal.append('agent:completed',agent='coordinator')
@@ -164,7 +196,7 @@ with tempfile.TemporaryDirectory(prefix='agent-workspace-browser-') as temporary
         attempt=executor.start(lambda controller:None,before_start=seed)
         assert executor.wait(5)
         js("document.getElementById('open-agent-workspace').click()")
-        wait("return document.querySelectorAll('#agent-workspace-dialog [data-agent-node]').length===3")
+        wait("return document.querySelectorAll('#agent-workspace-dialog [data-agent-node]').length===4")
         click('run-tab');wait("return document.querySelectorAll('#agent-workspace-dialog [data-agent-node]').length===2")
         assert js("return document.querySelector('[data-aw=add]').disabled && document.querySelector('[data-aw=save]').disabled")
         assert js("return document.querySelectorAll('.agent-graph-edge.delegation').length")>=1
@@ -177,19 +209,31 @@ with tempfile.TemporaryDirectory(prefix='agent-workspace-browser-') as temporary
         wait("return !!document.querySelector('.agent-task-history select')")
         assert js("return document.querySelector('.agent-task-history select').value==='probe-task' && document.querySelector('.agent-task-history').textContent.includes('coordinator')")
         assert not js("return !!document.querySelector('#agent-workspace-dialog [data-agent-node=external]')")
-        click('config-tab');wait("return document.querySelectorAll('#agent-workspace-dialog [data-agent-node]').length===3")
+        click('config-tab');wait("return document.querySelectorAll('#agent-workspace-dialog [data-agent-node]').length===4")
+        # The follow-up idle save kept the node added above in the shared graph.
+        assert js("return !!document.querySelector('#agent-row [data-agent=auditor]')")
         # Branch and merge must remain a four-edge DAG, never a parent tree.
         current=core.swarm_graph.topology('editor')
         document={'nodes':[{'id':n['id'],'system_prompt':n.get('system_prompt','')} for n in current['nodes']]+[{'id':'writer','system_prompt':'Combine upstream findings'}],
             'edges':[{'source':a,'target':b} for a,b in [('coordinator','researcher'),('coordinator','external'),('researcher','writer'),('external','writer')]],'mappers':{'writer':'json'},'routers':{}}
         core.swarm_graph.replace_workflow('editor',current['revision'],**document)
-        wait("return document.querySelectorAll('#agent-workspace-dialog [data-agent-node]').length===4 && document.querySelectorAll('.agent-graph-edge').length===4")
+        wait("return document.querySelectorAll('#agent-workspace-dialog [data-agent-node]').length===5 && document.querySelectorAll('.agent-graph-edge').length===4")
         js("document.querySelector('.agent-graph-edge').dispatchEvent(new MouseEvent('click',{bubbles:true}))")
         js("document.querySelector('[data-aw=delete-selection]').click()")
         assert js("return document.querySelectorAll('.agent-graph-edge').length")==3
         click('reload');wait("return document.getElementById('agent-workspace-unsaved').open")
         js("document.querySelector('#agent-workspace-unsaved [data-choice=discard]').click()")
         wait("return document.querySelectorAll('.agent-graph-edge').length===4")
+        assert js("return document.querySelectorAll('#agent-row [data-agent]').length===5 && !!document.querySelector('#agent-row [data-agent=auditor]')")
+        click('close');wait("return !document.getElementById('agent-workspace-dialog').open")
+        js("document.getElementById('toggle-sidebar').click()")
+        wait("return document.body.classList.contains('sidebar-collapsed')")
+        js("document.querySelector('[data-rail-view=agent]').click()")
+        wait("return !!document.querySelector('#navigation-panel [data-panel-pick=agent][data-target-id=auditor]')")
+        js("document.querySelector('[data-panel-close]').click()")
+        wait("return document.getElementById('navigation-panel').hidden")
+        js("document.getElementById('toggle-sidebar').click()")
+        wait("return !document.body.classList.contains('sidebar-collapsed')")
         Path('/tmp/angelus-agent-workspace.png').write_bytes(base64.b64decode(command('/screenshot')))
         command('/window/rect',{'width':600,'height':950})
         assert js("return getComputedStyle(document.querySelector('.composer-meta')).display!=='none' && document.querySelector('#composer-add').getBoundingClientRect().width>0 && !!document.querySelector('.composer-box #send')")
@@ -339,7 +383,7 @@ with tempfile.TemporaryDirectory(prefix='agent-workspace-browser-') as temporary
         logs=command('/log',{'type':'browser'})
         errors=[item['message'] for item in logs if item['level']=='SEVERE' and 'favicon' not in item['message']]
         assert not any('Uncaught' in message for message in errors),errors
-        print('PASS: real workflow add/connect/save/reset, conflicts, execution lock, unsaved choices, history/delegation, branch/merge DAG, edge removal, narrow layout, native node holds/refresh selection. Screenshot: /tmp/angelus-agent-workspace.png')
+        print('PASS: real workflow add/connect/save/reset, conflicts, execution lock, unsaved choices, history/delegation, idle-save surface refresh, branch/merge DAG, edge removal, narrow layout, native node holds/refresh selection. Screenshot: /tmp/angelus-agent-workspace.png')
     finally:
         if sid:
             try:req(base+'/session/'+sid,method='DELETE')

@@ -141,8 +141,40 @@ class SwarmGraphService:
             # current, possibly edited configuration.
             graph["source"] = "live" if live else "durable"
         else:
-            self._decorate(graph, blueprint, live)
+            # A default read represents the current Session graph.  When an
+            # idle Session still has a completed attempt, its checkpoint is
+            # history; only an explicit execution_id/execution_only query may
+            # expose that old topology without the current workflow overlay.
+            current_view = None
+            if not live and execution_id is None:
+                current_view = self._idle_view(session)
+            self._decorate(
+                graph,
+                blueprint,
+                live,
+                overlay_workflow=execution_id is None,
+                current_view=current_view,
+            )
         return graph
+
+    @staticmethod
+    def _idle_view(session: "Session") -> SwarmViewSnapshot | None:
+        """Read the materialized idle swarm view without changing its state.
+
+        A custom or externally materialized swarm can legally contain Agent
+        identities that predate the console blueprint (for example in
+        migration tests).  The default idle projection unions that current
+        view with the durable blueprint so topology stays aligned with saves
+        while preserving identities the swarm already owns.
+        """
+        view = getattr(getattr(session, "swarm", None), "view_snapshot", None)
+        if not callable(view):
+            return None
+        try:
+            candidate = view()
+        except Exception:
+            return None
+        return candidate if isinstance(candidate, SwarmViewSnapshot) else None
 
     def live_view(
         self, session_id: str, execution_id: str | None = None
@@ -639,13 +671,25 @@ class SwarmGraphService:
                 raise
             return SwarmGraphResult(status, self.snapshot(session_id))
 
-    def _decorate(self, graph: dict[str, object], blueprint: object, live: bool) -> None:
+    def _decorate(
+        self,
+        graph: dict[str, object],
+        blueprint: object,
+        live: bool,
+        *,
+        overlay_workflow: bool = True,
+        current_view: SwarmViewSnapshot | None = None,
+    ) -> None:
         """Attach roles, mappers, routers, revision and the data source.
 
         Args:
             graph: Mutable projector output for the current Session.
             blueprint: Durable console blueprint, or ``None`` when unavailable.
             live: Whether the graph was built from the live swarm.
+            overlay_workflow: Whether an idle graph should project the current
+                persisted workflow instead of an earlier attempt's topology.
+            current_view: Optional materialized idle swarm view to union with
+                the durable blueprint before replacing historical topology.
 
         Returns:
             None. ``graph`` is updated in place.
@@ -681,36 +725,135 @@ class SwarmGraphService:
                     node.setdefault("parent", node.get("parent_id"))
                     node.setdefault("dynamic", node.get("origin") == "runtime")
                     node.setdefault("role", roles.get(str(node.get("id")), "worker"))
-        # A durable RunGraph checkpoint can contain runtime nodes while its
-        # edge list is empty (for example, if SIGINT lands between a runtime
-        # snapshot and the next topology event).  The persisted workflow
-        # blueprint remains the source of truth for static dependency edges;
-        # restore those edges independently of whether nodes were checkpointed.
-        if not live and not graph.get("execution_id") and isinstance(workers, dict):
-            if not graph.get("nodes"):
-                graph["nodes"] = [
-                    {"id": "coordinator", "kind": "agent", "role": "coordinator"},
-                    *[
-                        {
-                            "id": worker.name,
-                            "kind": "agent",
-                            "role": worker.role,
-                            "dynamic": False,
-                            "origin": worker.origin,
-                            "created_by": worker.created_by,
-                            "participation": worker.participation,
-                            "parent": None,
-                            "parent_id": None,
-                        }
-                        for worker in sorted(workers.values(), key=lambda item: item.name)
-                    ],
+        # An idle default read must follow workflow saves even when an older
+        # completed attempt still exists on disk.  Historical node fields are
+        # retained only for agents that remain current; topology and identity
+        # metadata always come from the current durable workflow/materialized
+        # swarm.  Explicit execution_id/execution_only reads skip this overlay.
+        if not live and overlay_workflow and isinstance(workers, dict):
+            previous_nodes = [
+                node
+                for node in (graph.get("nodes") or [])
+                if isinstance(node, dict) and node.get("id")
+            ]
+            previous = {
+                str(node.get("id")): node
+                for node in previous_nodes
+            }
+            previous_edges = [
+                edge
+                for edge in (graph.get("edges") or [])
+                if isinstance(edge, dict)
+            ]
+            runtime_fields = (
+                "state", "message", "error", "reason", "updated_at",
+                "task_id", "plan_task_id", "reply_to", "dispatched_by",
+                "parent_id",
+            )
+            swarm_nodes: dict[str, dict[str, object]] = {}
+            if isinstance(current_view, SwarmViewSnapshot):
+                for raw in current_view.nodes:
+                    if getattr(raw, "kind", "agent") != "agent":
+                        continue
+                    name = str(getattr(raw, "id", "") or "")
+                    if not name:
+                        continue
+                    identity = raw.to_json()
+                    swarm_nodes[name] = {
+                        "id": name,
+                        "kind": "agent",
+                        "role": "coordinator" if name == "coordinator" else roles.get(name, "worker"),
+                        "dynamic": bool(identity.get("dynamic")),
+                        "origin": identity.get("origin", "unknown"),
+                        "created_by": identity.get("created_by"),
+                        "participation": identity.get("participation", "unknown"),
+                        "parent": identity.get("parent"),
+                        "parent_id": identity.get("reply_to"),
+                        "reply_to": identity.get("reply_to"),
+                        "dispatched_by": identity.get("dispatched_by"),
+                        "task_id": identity.get("task_id"),
+                    }
+            nodes: list[dict[str, object]] = []
+            seen: set[str] = set()
+            for name in ["coordinator", *sorted(workers)]:
+                if name in swarm_nodes:
+                    node = dict(swarm_nodes[name])
+                elif name == "coordinator":
+                    node = {"id": "coordinator", "kind": "agent", "role": "coordinator"}
+                else:
+                    worker = workers[name]
+                    node = {
+                        "id": worker.name,
+                        "kind": "agent",
+                        "role": worker.role,
+                        "dynamic": False,
+                        "origin": worker.origin,
+                        "created_by": worker.created_by,
+                        "participation": worker.participation,
+                        "parent": None,
+                        "parent_id": None,
+                    }
+                nodes.append(node)
+                seen.add(name)
+            for name in sorted(swarm_nodes):
+                if name not in seen:
+                    nodes.append(dict(swarm_nodes[name]))
+                    seen.add(name)
+            # Retain runtime-created agents and task participants from the
+            # latest attempt even though their identities are not part of the
+            # durable workflow blueprint.  Static workers removed from the
+            # saved workflow are intentionally omitted.
+            for prior in previous_nodes:
+                name = str(prior.get("id"))
+                if name in seen:
+                    continue
+                runtime_agent = (
+                    prior.get("origin") == "runtime"
+                    or bool(prior.get("dynamic"))
+                    or prior.get("participation") == "task"
+                    or prior.get("task_id") is not None
+                    or prior.get("dispatched_by") is not None
+                )
+                if not runtime_agent:
+                    continue
+                nodes.append(dict(prior))
+                seen.add(name)
+            for node in nodes:
+                prior = previous.get(str(node["id"]))
+                if not isinstance(prior, dict):
+                    continue
+                for field in runtime_fields:
+                    if node.get(field) is None and prior.get(field) is not None:
+                        node[field] = prior[field]
+                if node.get("parent_id") is not None:
+                    node["parent"] = node["parent_id"]
+            graph["nodes"] = nodes
+            connections = blueprint.connections
+            edges = [
+                {"source": edge.source, "target": edge.target, "kind": "dependency"}
+                for edge in (connections if isinstance(connections, list) else [])
+            ]
+            if isinstance(current_view, SwarmViewSnapshot) and not edges:
+                edges = [
+                    {"source": edge.source, "target": edge.target, "kind": edge.kind}
+                    for edge in current_view.edges
                 ]
-            if not graph.get("edges"):
-                connections = blueprint.connections
-                graph["edges"] = [
-                    {"source": edge.source, "target": edge.target, "kind": "dependency"}
-                    for edge in (connections if isinstance(connections, list) else [])
-                ]
+            # Dependency edges follow the saved workflow; runtime delegation
+            # and report facts stay visible for the retained attempt nodes.
+            known_edges = {
+                (str(edge.get("source")), str(edge.get("target")), str(edge.get("kind", "dependency")))
+                for edge in edges
+            }
+            for edge in previous_edges:
+                kind = str(edge.get("kind", "dependency"))
+                if kind == "dependency":
+                    continue
+                source, target = str(edge.get("source")), str(edge.get("target"))
+                if source not in seen or target not in seen or (source, target, kind) in known_edges:
+                    continue
+                edges.append({"source": source, "target": target, "kind": kind})
+                known_edges.add((source, target, kind))
+            graph["edges"] = edges
         graph["source"] = "live" if live else "durable"
         graph["mappers"] = mappers
         graph["routers"] = routers

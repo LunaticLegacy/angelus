@@ -8,7 +8,7 @@
 import { $, escapeHtml } from "../components/dom.js?v=dom-selectors-1";
 import { createContextReader } from "../components/context-reader.js?v=trace-1";
 import { createCallReader } from "../components/call-reader.js?v=trace-1";
-import { createAgentWorkspace } from "../components/agent-workspace.js?v=creation-tree-3";
+import { createAgentWorkspace } from "../components/agent-workspace.js?v=workflow-refresh-1";
 import {
  getContext,
  previewContext,
@@ -143,7 +143,7 @@ function renderCompactionInput(payload) {
   $("context-compaction-stats").innerHTML=`<span>输入 <b>${characters.toLocaleString()}</b> 字符</span><span>预算 <b>${threshold.toLocaleString()}</b> 字符</span><span>占用 <b>${ratio}</b></span><span>省略 <b>${omitted}</b> 条</span><span>估算 <b>≈${estimatedTokens.toLocaleString()}</b> tokens</span><span>轮次 <b>${round}</b></span>`;
 }
 
-export function createSessionDialogs({ getActivePane, shell = {}, settings = {} } = {}) {
+export function createSessionDialogs({ getActivePane, getPanes, shell = {}, settings = {} } = {}) {
  const trace = typeof shell.trace === "function" ? shell.trace : () => {};
  const workspaceController = shell.workspaceController;
  const activePane = () => getActivePane?.() || null;
@@ -300,6 +300,19 @@ function isContextTarget(sessionId, agentId) {
  return Boolean(contextTarget && contextTarget.sessionId===sessionId && contextTarget.agent===agentId);
 }
 
+function panesShowingSession(savedSessionId) {
+ const panes = typeof getPanes === "function" ? (getPanes() || []) : [];
+ if (panes.length) return panes.filter((pane) => pane && (!savedSessionId || pane.getSessionId?.() === savedSessionId));
+ const fallback = activePane();
+ if (!fallback) return [];
+ if (savedSessionId && fallback.getSessionId?.() && fallback.getSessionId() !== savedSessionId) return [];
+ return [fallback];
+}
+function refreshWorkflowSurfaces(savedSessionId) {
+ const panes = panesShowingSession(savedSessionId);
+ return Promise.all(panes.map((pane) => Promise.resolve(pane?.loadInspectorAgents?.())))
+ .catch(error=>trace("执行图加载失败",error.message));
+}
 function ensureAgentWorkspace() {
  if(agentWorkspace) return agentWorkspace;
  const dialog=$("agent-workspace-dialog"), unsavedDialog=$("agent-workspace-unsaved");
@@ -307,11 +320,7 @@ function ensureAgentWorkspace() {
  agentWorkspace = createAgentWorkspace({
  dialog, unsavedDialog,
  readSession:()=>agentWorkspaceSessionId?{id:agentWorkspaceSessionId,name:(workspaceController?.getSessions?.()||[]).find(row=>row.id===agentWorkspaceSessionId)?.name||agentWorkspaceSessionId}:null,
- onSaved:savedSessionId=>{
- const pane=activePane(), activeSessionId=pane?.getSessionId?.();
- if(savedSessionId && activeSessionId && savedSessionId!==activeSessionId) return;
- Promise.resolve(pane?.loadInspectorAgents?.()).catch(error=>trace("执行图加载失败",error.message));
- },
+ onSaved:savedSessionId=>refreshWorkflowSurfaces(savedSessionId),
  onContext:id=>Promise.resolve(openAgentContextInspector(id, agentWorkspaceSessionId)).catch(error=>trace("上下文加载失败",error.message)),
  onSettings:()=>settings?.openSettings?.("agent"),
  });
