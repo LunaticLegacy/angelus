@@ -22,6 +22,7 @@
   };
   const ACTIVE = new Set(["queued", "running"]);
   const ABNORMAL = new Set(["failed", "timed_out", "cancelled", "interrupted"]);
+  const PAGE_SIZE = 5;
 
   const el = (tag, className = "", content) => {
     const node = document.createElement(tag);
@@ -128,6 +129,10 @@
         <button type="button" data-filter="done" aria-pressed="false">完成</button>
         <button type="button" data-filter="error" aria-pressed="false">异常</button></div></div>
       <div class="atw-list" data-list role="list" aria-live="polite"></div>
+      <div class="atw-pager" data-pager hidden>
+        <button type="button" data-page="prev" aria-label="上一页">‹ 上一页</button>
+        <span class="atw-page-info" data-page-info role="status"></span>
+        <button type="button" data-page="next" aria-label="下一页">下一页 ›</button></div>
       <div class="atw-empty" data-empty hidden>暂无后台任务。点击右上方“新建”提交一条本地命令。</div>
       <div class="atw-footer"><span data-updated></span></div>
       <div class="atw-message" data-message role="status" hidden></div>
@@ -136,7 +141,7 @@
     let snapshot = { tasks: [] };
     const details = new Map();
     const drafts = new Map();
-    let filter = "all", busy = false, selected = "", disposed = false;
+    let filter = "all", busy = false, selected = "", disposed = false, page = 1;
     const one = (selector) => root.querySelector(selector);
     const say = (message, tone = "info") => {
       const target = one("[data-message]");
@@ -234,8 +239,16 @@
         if (filter === "error") return ABNORMAL.has(row.status);
         return row.status === "succeeded";
       });
+      const pages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+      page = Math.min(Math.max(1, page), pages);
+      const visible = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
       one("[data-empty]").hidden = filtered.length !== 0;
-      for (const data of filtered) {
+      const pager = one("[data-pager]");
+      pager.hidden = filtered.length <= PAGE_SIZE;
+      one("[data-page-info]").textContent = `第 ${page} / ${pages} 页 · 共 ${filtered.length} 条`;
+      pager.querySelector('[data-page="prev"]').disabled = page <= 1;
+      pager.querySelector('[data-page="next"]').disabled = page >= pages;
+      for (const data of visible) {
         const state = STATUS[data.status] || STATUS.unknown;
         const card = el("article", "atw-task"); card.setAttribute("role", "listitem");
         if (selected === data.id) card.classList.add("atw-selected");
@@ -313,8 +326,16 @@
       if (!button || !root.contains(button)) return;
       if (button.dataset.filter) {
         filter = button.dataset.filter;
+        page = 1;
         root.querySelectorAll("[data-filter]").forEach((x) => x.setAttribute("aria-pressed", x === button ? "true" : "false"));
         paint(); return;
+      }
+      if (button.dataset.page) {
+        const pager = one("[data-pager]");
+        if (button.dataset.page === "next") page += 1; else page -= 1;
+        paint();
+        pager.scrollIntoView({ block: "nearest" });
+        return;
       }
       const action = button.dataset.action, target = button.dataset.id;
       if (action === "new" || action === "close-new") {
@@ -373,6 +394,7 @@
         const task = value.task || {};
         say(`已提交：${task.id || ""}`, "success");
         form.reset(); form.hidden = true;
+        page = 1;
         if (task.id) { selected = task.id; details.delete(task.id); }
         await refresh();
         if (selected) void loadDetail(selected);
