@@ -279,7 +279,13 @@ class ExecutionService:
                     session.console.update_assignment_status(assignment_id, plan_status)
             event_type = str(event.event_type or "")
             sequence = int(journaled.get("seq", attempt.journal.cursor)) if isinstance(journaled, dict) else attempt.journal.cursor
-            with checkpoint_lock:
+            # Facts above are already durable. A checkpoint is a replay
+            # optimization, so a concurrent emitter must not wait for it:
+            # dispatch can hold Console while a snapshot is reading Console.
+            # Waiting here would invert those locks and freeze the Session.
+            if not checkpoint_lock.acquire(blocking=False):
+                return
+            try:
                 now = time.monotonic()
                 if not cadence.should_commit(event_type, sequence, now):
                     return
@@ -314,6 +320,8 @@ class ExecutionService:
                     recovery=recovery_descriptor,
                 )
                 cadence.committed(attempt.journal.cursor, time.monotonic(), context_safe=first_context)
+            finally:
+                checkpoint_lock.release()
         def journal_hook(event):
             from llmfetcher.events import TracePersistenceError
             try:

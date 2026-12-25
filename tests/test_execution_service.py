@@ -109,6 +109,86 @@ class ExecutionServiceTests(unittest.TestCase):
             self.assertIn("provider unavailable", snapshot.error or "")
             self.assertEqual(swarm.hooks, [])
 
+    def test_concurrent_dispatch_does_not_wait_for_checkpoint_under_console_lock(self) -> None:
+        """A console owner must journal without waiting on a blocked snapshot."""
+        with TemporaryDirectory() as directory:
+            core = AngelusCore(state_root=Path(directory) / "state")
+            core.session_service.create("demo", "Demo")
+            session = core.sessions.get("demo")
+            swarm = _FailingSwarm()
+            release_run = threading.Event()
+            run_entered = threading.Event()
+
+            def run(_message: object, **_kwargs: object) -> dict[str, str]:
+                """Keep the fake run alive while two event callbacks contend."""
+                run_entered.set()
+                release_run.wait(10)
+                return {"coordinator": "ok"}
+
+            swarm.run = run
+            session.swarm = swarm
+            session.agents = [object()]
+            core.session_service.ensure_coordinator = lambda _id: None
+            core.execution_service.start("demo", "test")
+            self.assertTrue(run_entered.wait(2))
+            hook = swarm.hooks[0]
+            errors: list[BaseException] = []
+            blocked_reader = threading.Event()
+            dispatch_done = threading.Event()
+            blueprint = session.console.blueprint
+
+            def read_blueprint():
+                """Expose the checkpoint reader's attempt to acquire Console."""
+                if threading.current_thread().name == "checkpoint-reader":
+                    blocked_reader.set()
+                return blueprint()
+
+            def emit(kind: str, done: threading.Event | None = None) -> None:
+                """Publish one event and retain thread errors for assertions."""
+                try:
+                    hook(SimpleNamespace(event_type=kind, data={},
+                                         agent_name="coordinator", message=kind))
+                except BaseException as error:
+                    errors.append(error)
+                finally:
+                    if done is not None:
+                        done.set()
+
+            threads: list[threading.Thread] = []
+            try:
+                # Establish a recoverable context boundary before structural events.
+                emit("agent:context_checkpoint")
+                with patch.object(session.console, "blueprint", side_effect=read_blueprint):
+                    with session.console.transaction():
+                        reader = threading.Thread(target=emit, args=("agent:submitted",),
+                                                  name="checkpoint-reader", daemon=True)
+                        threads.append(reader)
+                        reader.start()
+                        self.assertTrue(blocked_reader.wait(2))
+                        dispatcher = threading.Thread(target=emit,
+                            args=("task:dispatched", dispatch_done), daemon=True)
+                        threads.append(dispatcher)
+                        dispatcher.start()
+                        # It must finish while Console is still held; otherwise
+                        # the real dispatch caller and checkpoint reader deadlock.
+                        self.assertTrue(dispatch_done.wait(2), "dispatch waited on checkpoint")
+                for thread in threads:
+                    thread.join(2)
+                    self.assertFalse(thread.is_alive())
+                self.assertEqual(errors, [])
+                attempt = session.execution.attempt
+                events = list(attempt.journal.events())
+                self.assertTrue(any(e["type"] == "task:dispatched" for e in events))
+                self.assertTrue(any(e["type"] == "agent:submitted" for e in events))
+                self.assertIsNotNone(json.loads(attempt.checkpoints.manifest_path.read_text())["checkpoint"])
+            finally:
+                # Releasing Console above lets even the unfixed implementation
+                # unwind after a failed assertion; no abandoned test worker.
+                for thread in threads:
+                    thread.join(2)
+                release_run.set()
+                self.assertTrue(session.execution.wait(3))
+
     def test_recovery_starts_a_new_attempt_from_verified_run_graph_checkpoint(self) -> None:
         """Recovery journals its source and never tries to revive old threads."""
         with TemporaryDirectory() as directory:
