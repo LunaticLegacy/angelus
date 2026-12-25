@@ -30,12 +30,18 @@ for name in ("angelus", "angelus.modules", "angelus.modules.plugin_module"):
         fake = types.ModuleType(name)
         fake.__path__ = []
         sys.modules[name] = fake
-sys.modules["angelus.modules.plugin_module"].PluginUiActionResult = FakeActionResult
+plugin_module = sys.modules["angelus.modules.plugin_module"]
+original_result = getattr(plugin_module, "PluginUiActionResult", None)
+plugin_module.PluginUiActionResult = FakeActionResult
 
 spec = spec_from_file_location("deepseek_balance_plugin_test", PLUGIN_DIR / "main.py")
 module = module_from_spec(spec)
 sys.modules[spec.name] = module
-spec.loader.exec_module(module)
+try:
+    spec.loader.exec_module(module)
+finally:
+    if original_result is not None:
+        plugin_module.PluginUiActionResult = original_result
 
 
 class Request:
