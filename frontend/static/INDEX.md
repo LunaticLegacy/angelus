@@ -1,5 +1,19 @@
 # frontend/static/ — Browser Runtime INDEX
 
+Live chat scopes tool updates by Agent, invocation and round. Tool batches
+inherit ownership from their enclosing lifecycle event. Completed rounds ignore
+late deltas. Tool cards and live Agent navigation coalesce updates per frame.
+
+Workflow save refresh (2026-12-23): session-dialogs-controller, session-pane-controller,
+agent-workspace, pane-manager-controller, app.js, app-loader and loader URLs advance
+together (workflow-refresh-1 / pane-9 / loader-44). Saving an idle workflow reloads every
+pane bound to that Session so the Agent selector, navigation panel, Inspector graph,
+plan picker and graph-edit summary all follow the committed blueprint.
+
+Composer send repair (2026-12-23): image-composer uses `pane-drafts-2`;
+SessionPane, pane manager, app and loader URLs advance together. The old
+`pane-drafts-1` may require an absent `isRunning` callback and must not be reused.
+
 Inspector navigation uses one delegated listener in inspector-controller, including
 plugin tabs added after init. The plugin bridge owns panel contributions only.
 When Agents is active, the business surface is bounded to the viewport and only

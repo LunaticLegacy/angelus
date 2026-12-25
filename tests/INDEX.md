@@ -7,7 +7,7 @@ real API credentials or mutate the repository's `.angelus-state` directory.
 |---|---|
 | `test_agent_semantics.py` | Explicit Agent identity/participation, task actors, report-target validation, task-history restore, removal projection, dispatch rollback, bounded task API and blueprint identity schema. |
 | `test_execution_attempt.py` | Controller stop/force-stop, journal/checkpoint retention, SIGINT and Session-owned executor shutdown. |
-| `test_execution_service.py` | Root failure vs local cancellation, isolated selected-Agent stop, durable stopped manifest/journal, and attempt-scoped hook cleanup. |
+| `test_execution_service.py` | Root failure vs local cancellation, isolated selected-Agent stop, durable stopped manifest/journal, attempt-scoped hook cleanup, and concurrent dispatch/checkpoint progress while Console is held. |
 | `test_workspace_service.py` | Durable workspace creation, restart rehydration, legacy migration and confirmed deletion. |
 | `test_system_resource_manager.py` | Windows/macOS/Linux system folder-picker dispatch, cancellation, availability, and path validation. |
 | `test_conversation_store.py` | Legacy transcript pagination/projection and root-confined deletion. |
@@ -26,6 +26,7 @@ real API credentials or mutate the repository's `.angelus-state` directory.
 | `test_image_tool_provider.py` | `view_image` authorization/roles, native `ImageToolResult` reference, confined project import and byte isolation. |
 | `test_native_vision_payload.py` | End-to-end native vision payload: real Session attachment store resolver drives real OpenAI/Anthropic handlers into a fake SDK transport, proving wire bytes exist only at dispatch and request snapshots/text-only turns stay byte-free. |
 | `test_plugin_manager.py` | Strict plugin manifest discovery, settings/theme lifecycle, namespaced POFP/GZCTF tool publication, and declarative transient-panel action dispatch. |
+| `test_mcp_tool_error.py` | MCP runtime connect failure raises `MCPToolError` (not `NameError`) when a bound server cannot start. |
 | `test_session_archive.py` | Native `.angelus-session` export manifest/checksums/redaction/SQLite snapshots, external-workspace omission, preview read-only, free/conflicting ID import with reference and run-graph hash rewriting, rollback, ZIP safety/limits and HTTP status contract. |
 
 Run from repository root:

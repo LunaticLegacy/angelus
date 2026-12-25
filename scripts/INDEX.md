@@ -1,5 +1,13 @@
 # scripts/ — Desktop Build Scripts INDEX
 
+`check_stream_rounds.mjs` covers tool batch ownership across rounds, stable
+tool identity, queued updates after settlement and durable stream recovery.
+
+Dual-pane checks also prime a broken cached image composer requiring
+`isRunning()`. Real WebDriver button and Enter submissions must reach the run
+transport through the new component. Requests are intercepted and rejected
+without a model call; drafts survive and retry releases the sending lock.
+
 Integration browser checks additionally insert a late Inspector tab and verify
 open/toggle/aria state, then scroll 40 Agent cards and compare heading/workflow
 entry positions while asserting no outer scroll. No real plugin is loaded.
