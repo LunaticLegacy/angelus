@@ -468,7 +468,7 @@ class TraceStore:
             except UnicodeDecodeError as exc:
                 if exc.reason=='unexpected end of data':text=raw[:exc.start].decode('utf-8')
                 else:raise ValueError('stream cursor is not a UTF-8 boundary') from exc
-            owner=db.execute('SELECT i.agent_id,c.round,t.provider_call_id FROM call_attempts a JOIN calls c USING(call_id) JOIN invocations i USING(invocation_id) LEFT JOIN tool_calls t ON t.tool_id=? WHERE a.attempt_id=?',(row['tool_id'],row['attempt_id'])).fetchone()
+            owner=db.execute('SELECT i.agent_id,i.invocation_id,c.round,t.provider_call_id FROM call_attempts a JOIN calls c USING(call_id) JOIN invocations i USING(invocation_id) LEFT JOIN tool_calls t ON t.tool_id=? WHERE a.attempt_id=?',(row['tool_id'],row['attempt_id'])).fetchone()
             return {**dict(row),**dict(owner),'text':text,'byte_start':after_byte,'next_byte':after_byte+len(text.encode('utf-8'))}
 
     def stream_headers(self, execution_id: str) -> list[dict[str, Any]]:

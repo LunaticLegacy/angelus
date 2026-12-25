@@ -5,17 +5,17 @@
  * Shared shell modules supply navigation, settings, global dialogs and the
  * single Inspector; this controller must never read state from another pane.
  */
-import { createTraceStreamReader } from "../runtime/trace-stream-reader.js?v=trace-1";
+import { createTraceStreamReader } from "../runtime/trace-stream-reader.js?v=round-stream-1";
 import { initComposerAdd } from "../components/composer-add.js?v=composer-2";
 import { agentIdentity } from "../components/agent-identity.js?v=agent-semantics-1";
 import { escapeHtml } from "../components/dom.js?v=dom-selectors-1";
-import { createChatView } from "../components/chat-view.js?v=all-agents-9";
+import { createChatView } from "../components/chat-view.js?v=round-stream-1";
 import { createSlashPalette } from "../components/slash-palette.js?v=slash-palette-1";
 import { createComposerScope } from "../components/composer-scope.js?v=composer-scope-7";
 import { createImageComposer } from "../components/image-composer.js?v=pane-drafts-1";
 import { createFileComposer } from "../components/file-composer.js?v=pane-drafts-1";
 import { renderTaskPlanItem } from "../components/task-plan-view.js?v=task-plan-1";
-import { createStreamController } from "./stream-controller.js";
+import { createStreamController, streamRoundKey } from "./stream-controller.js?v=round-stream-1";
 import { createRunStreamController } from "./run-stream-controller.js?v=combined-1";
 import { createRunController } from "./run-controller.js?v=mcp-approval-1";
 import { createAgentStateController } from "./agent-state-controller.js";
@@ -328,13 +328,19 @@ export function createSessionPane({
  const scroller = row.querySelector(".session-subagent-list");
  if (scroller) scroller.scrollTop = scrollTop;
  if (focusAgent) row.querySelector(`[data-agent="${CSS.escape(focusAgent)}"]`)?.focus({ preventScroll: true });
- row.querySelectorAll("[data-agent]").forEach((control) => control.addEventListener("click", () => selectAgent(control.dataset.agent)));
+ row.querySelectorAll("[data-agent]").forEach((control) => control.addEventListener("click", () => {
+ if (!isActivePane()) return;
+ if (sessionSwitching && sessionId !== switchingTarget) return;
+ selectAgent(control.dataset.agent);
+ }));
  row.querySelectorAll("[data-agent-split]").forEach((button) => button.addEventListener("click", (event) => {
  event.stopPropagation();
- if (!button.disabled) shell.onSplitAgent?.(sessionId, button.dataset.agentSplit);
+ if (!isActivePane() || sessionSwitching || button.disabled) return;
+ shell.onSplitAgent?.(sessionId, button.dataset.agentSplit);
  }));
  row.querySelectorAll("[data-ack-agent]").forEach((dot) => dot.addEventListener("click", (event) => {
  event.stopPropagation();
+ if (!isActivePane() || sessionSwitching) return;
  const agentId = dot.dataset.ackAgent;
  if (agentStateView(agentId).canonical === "succeeded") acknowledgeAgent(agentId);
  }));
@@ -436,9 +442,11 @@ export function createSessionPane({
  const status = composedEl("steer-status");
  if (status && !status.classList.contains("error") && !status.classList.contains("applied")) status.textContent = steerHintText;
  }
- async function sendActiveMessage(message, images = []) {
- if (targetControlMode() === "invoke") return sendInvoke(message, images);
- return sendSteer(message, images);
+ async function sendActiveMessage(message, images = [], target = {}) {
+ const { targetSession, targetAgent } = controlTarget(target);
+ if (targetSession !== sessionId) throw new Error("会话已切换，草稿已保留");
+ if (targetControlMode(targetAgent) === "invoke") return sendInvoke(message, images, { sessionId: targetSession, agentId: targetAgent });
+ return sendSteer(message, images, { sessionId: targetSession, agentId: targetAgent });
  }
 
  function liveTools(data) {
@@ -1084,34 +1092,31 @@ export function createSessionPane({
  const agent = event.agent || "coordinator";
  if (selectedAgent === "all" || selectedAgent === agent) renderStreamTool(agent, event.data || {}, "执行中");
  }
- if (event.type === "agent:tools_requested") {
- pendingRoundTools.set(`${event.agent || "coordinator"}:${event.data?.round || ""}`, liveTools(event.data));
- }
- if (event.type === "agent:tools_completed") {
- pendingRoundTools.set(`${event.agent || "coordinator"}:${event.data?.round || ""}`, liveTools(event.data));
+ if (event.type === "agent:tools_requested" || event.type === "agent:tools_completed") {
  const agent = event.agent || "coordinator";
- for (const tool of (event.data?.tool_calls || [])) {
- if (selectedAgent === "all" || selectedAgent === agent) renderStreamTool(agent, { ...tool, arguments: tool.args, status: tool.ok === false ? "失败" : "已完成" }, tool.ok === false ? "失败" : "已完成");
+ const data = event.data || {};
+ const roundKey = streamRoundKey(agent, data);
+ const completed = event.type === "agent:tools_completed";
+ if (roundKey !== null && (selectedAgent === "all" || selectedAgent === agent)) {
+ pendingRoundTools.set(roundKey, liveTools(data));
+ streamController.updateToolBatch(agent, data, completed);
  }
- if ((event.data?.tool_calls || []).some((tool) => String(tool?.name || "").startsWith("graph_"))) dialogs?.refreshOpenContextGraph?.(sessionId);
+ if (completed && (data.tool_calls || []).some((tool) => String(tool?.name || "").startsWith("graph_"))) dialogs?.refreshOpenContextGraph?.(sessionId);
  }
  if (event.type === "agent:round") {
- const roundAgent = event.agent || "coordinator";
- settleStream(roundAgent, (event.data || {}).round || "");
- if (selectedAgent === "all" || selectedAgent === roundAgent) {
- const roundData = event.data || {};
- const roundContent = String(roundData.assistant_content || "");
- const roundReasoning = String(roundData.reasoning_content || "");
- const roundKey = roundData.round || "";
- settleStream(roundAgent, roundKey);
- const roundTools = pendingRoundTools.get(`${roundAgent}:${roundKey}`) || liveTools(roundData);
- if (roundKey) pendingRoundTools.delete(`${roundAgent}:${roundKey}`);
- if (roundContent || roundReasoning || roundTools.length) {
- const dedupeKey = `${event.timestamp || ""}:${roundAgent}:${roundKey}:${roundContent}`;
- if (!renderedRoundEvents.has(dedupeKey)) {
+ const agent = event.agent || "coordinator";
+ const data = event.data || {};
+ const roundKey = streamRoundKey(agent, data);
+ settleStream(agent, data);
+ const tools = pendingRoundTools.get(roundKey) || liveTools(data);
+ pendingRoundTools.delete(roundKey);
+ if (selectedAgent === "all" || selectedAgent === agent) {
+ const content = String(data.assistant_content || "");
+ const reasoning = String(data.reasoning_content || "");
+ const dedupeKey = event.event_id || roundKey || `${event.timestamp || ""}:${agent}`;
+ if ((content || reasoning || tools.length) && !renderedRoundEvents.has(dedupeKey)) {
  renderedRoundEvents.add(dedupeKey);
- appendMessage("assistant", roundContent, roundReasoning, roundTools, roundAgent, roundData.round_usage, roundData.model_duration_ms, roundData.round_duration_ms ?? roundData.duration_ms, event.timestamp);
- }
+ appendMessage("assistant", content, reasoning, tools, agent, data.round_usage, data.model_duration_ms, data.round_duration_ms ?? data.duration_ms, event.timestamp);
  }
  }
  }
@@ -1154,6 +1159,8 @@ export function createSessionPane({
  }
 
  function finish() {
+ traceStreamReader?.reset();
+ pendingRoundTools.clear();
  clearCompactStatus();
  streamController.clear();
  runStreamController?.closeAll?.();
@@ -1189,22 +1196,29 @@ export function createSessionPane({
  await shell.deleteSession?.(target.id, target.name);
  }
  async function runStop() {
- const receipt = await runController.control({ agent_id: selectedAgent, action: "stop", reason: "user_requested" });
+ const targetSession = sessionId;
+ const targetAgent = selectedAgent;
+ if (!targetSession) throw new Error("尚未选择会话");
+ const receipt = await runController.control({ agent_id: targetAgent, action: "stop", reason: "user_requested" }, targetSession);
  const stop = composedEl("stop");
- if (stop) stop.disabled = true;
- setStatus(selectedAgent === "all" ? "等待全部 Agent 安全停止" : `等待 ${selectedAgent} 安全停止`, "running");
+ if (stop && targetSession === sessionId) stop.disabled = true;
+ if (targetSession === sessionId) setStatus(targetAgent === "all" ? "等待全部 Agent 安全停止" : `等待 ${targetAgent} 安全停止`, "running");
  return receipt;
  }
  async function runForceStop() {
- const label = selectedAgent === "all" ? "整个运行" : selectedAgent;
+ const targetSession = sessionId;
+ const targetAgent = selectedAgent;
+ if (!targetSession) throw new Error("尚未选择会话");
+ const label = targetAgent === "all" ? "整个运行" : targetAgent;
  if (!confirm(`强行停止 ${label}？`)) return;
  const stop = composedEl("stop"), force = composedEl("force-stop");
  if (stop) stop.disabled = true;
  if (force) force.disabled = true;
- return runController.control({ agent_id: selectedAgent, action: "force_stop", reason: "user_requested" });
+ return runController.control({ agent_id: targetAgent, action: "force_stop", reason: "user_requested" }, targetSession);
  }
  async function runCompact(agent = "coordinator") {
  if (compacting) { setStatus("压缩已在进行中…", "running"); return; }
+ if (!sessionId) { setStatus("尚未选择会话", "error"); return; }
  const composer = composedEl("composer"), input = composedEl("message");
  if (composer?.hidden) { setStatus("运行结束后才能压缩上下文", "error"); return; }
  compacting = true;
@@ -1374,8 +1388,8 @@ export function createSessionPane({
  const settings = { ...(profile.effective || {}), context_block_order: priorities };
  ["connector_id", "provider", "model", "api_url", "api_key", "context_settings", "enable_shell", "enable_swarm"].forEach((key) => delete settings[key]);
  const saved = await saveRunProfile(url, { settings });
- if (currentProfile && (settingsShell.getProfileWorkspaceId() || sessionId) === target && composedEl("profile-scope")?.value !== "global") {
- settingsShell.applyProfile(saved);
+ if (currentProfile && sessionId === target) {
+ settingsShell.applyProfile(saved, paneScope, target, true);
  }
  return saved;
  }
@@ -1579,9 +1593,11 @@ export function createSessionPane({
  getCurrentAgents: () => currentAgents,
  getCurrentRunGraph: () => currentRunGraph,
  getTraceEvents: () => traceEvents,
+ isActive: isActivePane,
  hasSelectedSession,
  getConnectorId: () => connectorId,
  setConnectorId: (value) => { connectorId = value || ""; },
+ isSwitchingSession: () => sessionSwitching,
  getCurrentProfile: () => currentProfile,
  setCurrentProfile: (profile) => { currentProfile = profile || null; },
  refreshComposer: () => { composerScope?.refresh(); },

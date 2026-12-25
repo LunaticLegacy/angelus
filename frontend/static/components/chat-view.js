@@ -570,7 +570,9 @@ export function createChatView({ getAgentLabel, getSessionId = () => null, onFol
       const result = tool.result;
       const preview = toolPreview({...tool, arguments: args});
       const previewMarkup = preview ? `<span class="tool-call-preview">${escapeHtml(preview)}</span>` : "";
+      const detailsOpen = card.querySelector(".tool-call-details")?.open;
       card.innerHTML = `<div class="tool-call-summary"><span class="tool-call-icon" aria-hidden="true">↳</span><strong>${escapeHtml(tool.name || "工具调用")}</strong><span class="tool-live-status">${escapeHtml(status)}</span>${duration != null ? `<span class="tool-duration">${escapeHtml(formatDuration(duration))}</span>` : ""}${previewMarkup}</div><details class="tool-call-details"><summary>查看参数与结果</summary><p>参数</p>${renderToolPayload(args, "正在接收参数…")}${result !== undefined ? `<p>结果</p>${renderToolPayload(result, "无返回内容")}` : ""}</details>`;
+      if (detailsOpen) card.querySelector(".tool-call-details").open = true;
       if (started > 0 && ["running", "执行中"].includes(status) && !toolTimers.has(id)) {
         // Tick only the duration node. Re-rendering the whole card on every
         // tick would rebuild the <details> element and collapse the payload
@@ -585,17 +587,18 @@ export function createChatView({ getAgentLabel, getSessionId = () => null, onFol
       if (!["running", "执行中"].includes(status) && toolTimers.has(id)) {
         clearInterval(toolTimers.get(id)); toolTimers.delete(id);
       }
-      scrollToLatestIfFollowing();
     }
     return {
       update(content, reasoning) {
         const reasoningSection = element.querySelector(".reasoning");
         reasoningSection.hidden = !reasoning;
-        if (reasoning) reasoningSection.open = true;
         reasoningRenderer.update(reasoning);
         contentRenderer.update(content);
       },
-      updateTool,
+      updateTools(tools) {
+        for (const tool of tools) updateTool(tool);
+        scrollToLatestIfFollowing();
+      },
       flush() { reasoningRenderer.flush(); contentRenderer.flush(); },
       remove() { for (const timer of toolTimers.values()) clearInterval(timer); toolTimers.clear(); reasoningTarget.removeEventListener("scroll", updateReasoningFollow); reasoningRenderer.dispose(); contentRenderer.dispose(); element.remove(); },
     };
