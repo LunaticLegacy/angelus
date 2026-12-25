@@ -1473,7 +1473,7 @@ button.connector-primary { background:color-mix(in srgb,var(--purple) 18%,var(--
 .session-subagent-list { display:grid; align-content:start; gap:3px; max-height:min(280px,30dvh); overflow-y:auto; overscroll-behavior:contain; scrollbar-width:thin; min-width:0; }
 .session-subagent-list:focus-visible { outline:2px solid var(--purple); outline-offset:-2px; }
 .session-agent-empty { margin:8px 5px; color:var(--muted); font-size:var(--fs-small); }
-@media(max-width:700px) { .session-subagent-list { max-height:160px; } }
+@media(max-width:700px) { .session-agent-list .session-subagent-list { max-height:60px; overflow-y:auto; } }
 
 .session-agent-search > span { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
 
