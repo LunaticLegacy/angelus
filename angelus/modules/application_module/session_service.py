@@ -11,7 +11,7 @@ from dataclasses import dataclass, replace
 from uuid import uuid4
 import hashlib
 from contextlib import contextmanager
-from typing import TYPE_CHECKING, Callable, Iterator
+from typing import TYPE_CHECKING, Any, Callable, Iterator
 
 from ..workspace_module import Workspace
 from ..execution_module import ExecutionState

@@ -17,7 +17,7 @@ from llmfetcher.llm_types import JsonValue, ToolCallable
 
 from ..tool_module import ToolCategory, ToolPolicy
 from ..tool_module.tool_registry import ToolProviderRegistration
-from .bridge import MCPToolBridge
+from .bridge import MCPToolBridge, MCPToolError
 from .records import (
     MCPBinding,
     MCPCapabilities,
