@@ -736,8 +736,8 @@ export function createAppShell({
  await pane?.loadWorkspaces?.();
  loadGraphEditInfo();
  const toolsReady = settingsShell.loadToolRegistry().catch((error) => traceLog("工具目录加载失败，已继续加载工作区", error.message));
- await settingsShell.restoreSettings().catch((error) => traceLog("加载运行档案失败", error.message));
- await settingsShell.loadConnectors(pane?.getConnectorId?.() || "").catch((error) => traceLog("加载连接列表失败", error.message));
+ await settingsShell.restoreSettings(pane).catch((error) => traceLog("加载运行档案失败", error.message));
+ await settingsShell.loadConnectors(pane?.getConnectorId?.() || "", pane).catch((error) => traceLog("加载连接列表失败", error.message));
  await toolsReady;
  if (pane?.hasSelectedSession?.()) {
  await pane.loadAgents();

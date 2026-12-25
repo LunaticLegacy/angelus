@@ -6,7 +6,7 @@
  * pane is cloned from <template id="session-pane-template"> with scoped
  * data-pane-field attributes and no duplicate IDs.
  */
-import { createSessionPane } from "./session-pane-controller.js?v=pane-7";
+import { createSessionPane } from "./session-pane-controller.js?v=split-routing-2";
 import { hydrateIcons } from "../ui/icons.js?v=icon-9";
 import { t } from "../i18n.js";
 
@@ -218,17 +218,26 @@ export function createPaneManager({
 
  async function loadSecondary(entry, target, agentId = "all") {
  const controller = entry.controller;
+ let loaded = false;
  try {
- if (target) await controller.switchSession(target);
- else await controller.loadWorkspaces(null);
- if (!entry.destroyed && controller.getSessionId?.() === target) await controller.selectAgent(agentId);
+ if (target) loaded = await controller.switchSession(target) !== false;
+ else {
+ await controller.loadWorkspaces(null);
+ loaded = true;
+ }
+ if (!entry.destroyed && loaded && controller.getSessionId?.() === target) await controller.selectAgent(agentId);
  } catch (error) {
  shell.trace?.("右侧窗格加载失败", error.message);
  }
  if (entry.destroyed) return;
- // switchSession handles the shared sidebar/Inspector/settings sync for the
- // session it opens. For the empty-session branch, still notify listeners.
- if (!target) onActiveChange(controller, entry);
+ // A brand-new secondary pane that could not load a Session must not stay
+ // active with an empty controller: the shared sidebar/Inspector still
+ // describe the primary pane, so sends or Agent clicks would route there.
+ if (!loaded && !controller.getSessionId?.() && isActiveEntry(entry)) {
+ activate("primary");
+ return;
+ }
+ if (isActiveEntry(entry)) onActiveChange(controller, entry);
  }
 
  function openSecondary({ sessionId = null, agentId = null, activatePane = true } = {}) {
@@ -243,7 +252,7 @@ export function createPaneManager({
  if (!element) return null;
  const target = pickSecondarySession(sessionId);
  const targetAgent = agentId ?? (target === readSecondarySession() ? store.get(SECONDARY_AGENT_KEY) || "all" : "all");
- const entry = createEntry("secondary", element, { initialSessionId: target });
+ const entry = createEntry("secondary", element, { initialSessionId: null });
  stageEl.append(element);
  stageEl.dataset.paneCount = "2";
  if (resizerEl) resizerEl.hidden = false;
@@ -251,9 +260,10 @@ export function createPaneManager({
  desiredSplit = true;
  store.set(SPLIT_KEY, "true");
  if (activatePane) {
- // The new pane becomes active before its async session load so shared
- // settings/inspector helpers read the right pane during switchSession.
- activate("secondary", { notify: false });
+ // Notify synchronously as soon as the active pane changes. The pane's
+ // switchSession guard blocks sends until the target Session is ready, so
+ // shared sidebar/Inspector/settings can never remain bound to the old pane.
+ activate("secondary");
  } else {
  updateSplitButtons();
  }
@@ -313,17 +323,22 @@ export function createPaneManager({
  entry = openSecondary({ sessionId, agentId, activatePane: true });
  return entry;
  }
- if (activeId !== "secondary") activate("secondary", { notify: false });
+ if (activeId !== "secondary") activate("secondary");
  const target = sessionId;
  const run = async () => {
  if (entry.destroyed) return;
  try {
- if (entry.controller.getSessionId?.() !== target) await entry.controller.switchSession(target);
+ if (entry.controller.getSessionId?.() !== target) {
+ const switched = await entry.controller.switchSession(target);
+ if (switched === false) return;
+ }
  if (entry.destroyed || entry.controller.getSessionId?.() !== target) return;
  await entry.controller.selectAgent(agentId);
- if (!entry.destroyed && isActiveEntry(entry)) onActiveChange(entry.controller, entry);
  }
  catch (error) { shell.trace?.("切换右侧窗格失败", error.message); }
+ finally {
+ if (!entry.destroyed && isActiveEntry(entry)) onActiveChange(entry.controller, entry);
+ }
  };
  entry.pendingSwitch = (entry.pendingSwitch || entry.ready || Promise.resolve()).then(run, run);
  return entry;

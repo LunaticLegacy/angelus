@@ -12,11 +12,15 @@ export function createRunController({ getSessionId }) {
     start(payload) {
       return startRun(payload);
     },
-    control(payload) {
-      return controlRun(session(), payload);
+    control(payload, targetSessionId = null) {
+      const target = targetSessionId || session();
+      if (!target) throw new Error("尚未选择会话");
+      return controlRun(target, payload);
     },
-    compact(agent) {
-      return openCompactionStream(session(), agent);
+    compact(agent, targetSessionId = null) {
+      const target = targetSessionId || session();
+      if (!target) throw new Error("尚未选择会话");
+      return openCompactionStream(target, agent);
     },
   };
 }

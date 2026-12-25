@@ -17,7 +17,7 @@ import { createFileComposer } from "../components/file-composer.js?v=pane-drafts
 import { renderTaskPlanItem } from "../components/task-plan-view.js?v=task-plan-1";
 import { createStreamController, streamRoundKey } from "./stream-controller.js?v=round-stream-1";
 import { createRunStreamController } from "./run-stream-controller.js?v=combined-1";
-import { createRunController } from "./run-controller.js?v=mcp-approval-1";
+import { createRunController } from "./run-controller.js?v=split-routing-2";
 import { createAgentStateController } from "./agent-state-controller.js";
 import { createEventStream, EVENT_STREAM_CLOSED } from "../runtime/backend-bridge.js";
 import { listMessages, uploadSessionImage, uploadSessionArtifact } from "../runtime/session-api.js?v=session-archive-2";
@@ -92,6 +92,8 @@ export function createSessionPane({
  let pendingRoundTools = new Map();
  let selectedPlanAgent = localStorage.llmfetcherPlanAgent || "coordinator";
  let switchTicket =0;
+ let sessionSwitching = false;
+ let switchingTarget = null;
  let runActive = false;
  let runRetryCount =0;
  let contextOrderTicket =0;
@@ -153,6 +155,17 @@ export function createSessionPane({
  let composerScope = null;
  let traceStreamReader = null;
  let runStreamController = null;
+ const paneScope = {
+ isActive: () => isActivePane(),
+ getSessionId: () => sessionId,
+ hasSelectedSession: () => Boolean(sessionId),
+ getConnectorId: () => connectorId,
+ setConnectorId: (value) => { connectorId = value || ""; },
+ isSwitchingSession: () => sessionSwitching,
+ getCurrentProfile: () => currentProfile,
+ setCurrentProfile: (profile) => { currentProfile = profile || null; },
+ refreshComposer: () => { composerScope?.refresh(); },
+ };
 
  const agentStateController = createAgentStateController({
  getSessionId: () => sessionId,
@@ -289,6 +302,7 @@ export function createSessionPane({
  marker.setAttribute("aria-label", t("pane.focusOther"));
  marker.addEventListener("click", (event) => {
  event.stopPropagation();
+ if (!isActivePane() || sessionSwitching) return;
  shell.onFocusPane?.(peer.id);
  });
  item.querySelector("[data-agent-split]")?.before(marker);
@@ -351,6 +365,20 @@ export function createSessionPane({
  shell.onViewChange?.();
  if (isActivePane() && navigationPanel?.getView?.() === "agent") navigationPanel.refresh();
  }
+ let agentRenderFrame = null;
+ let topologyRenderPending = false;
+ function scheduleLiveAgentRender(includeTopology = false) {
+ topologyRenderPending ||= includeTopology;
+ if (agentRenderFrame !== null) return;
+ agentRenderFrame = requestAnimationFrame(() => {
+ agentRenderFrame = null;
+ if (destroyed) return;
+ const renderTopology = topologyRenderPending;
+ topologyRenderPending = false;
+ renderAgentSelector(currentAgents);
+ if (renderTopology && currentAgents.length) renderAgentTopology(currentAgents.filter((agent) => agent.id !== "all"), currentRunGraph);
+ });
+ }
  function acknowledgeAgent(agentId) {
  agentStateController.acknowledge(agentId, currentAgents);
  renderAgentSelector(currentAgents);
@@ -408,24 +436,34 @@ export function createSessionPane({
  function imageReferences(images = []) {
  return (images || []).map(({ attachment_id, media_type }) => ({ attachment_id, media_type, detail: "auto" }));
  }
- async function sendSteer(message, images = []) {
- const payload = { agent_id: selectedAgent, action: "steer", message, reason: "user_steer" };
- if (images.length) payload.images = imageReferences(images);
- const receipt = await runController.control(payload);
- const target = selectedAgent === "all" ? "全部活跃 Agent" : selectedAgent;
- setSteerStatus(`已发送给 ${target}（${(receipt.target_agents || []).length} 个目标）`, "applied");
+ function controlTarget(target = {}) {
+ const targetSession = target.sessionId || sessionId;
+ const targetAgent = target.agentId || selectedAgent;
+ if (!targetSession) throw new Error("尚未选择会话");
+ if (!targetAgent) throw new Error("尚未选择 Agent");
+ return { targetSession, targetAgent };
  }
- async function sendInvoke(message, images = []) {
- const target = selectedAgent;
- const payload = { agent_id: target, action: "invoke", message, reason: "user_invoke" };
+ async function sendSteer(message, images = [], target = {}) {
+ const { targetSession, targetAgent } = controlTarget(target);
+ const payload = { agent_id: targetAgent, action: "steer", message, reason: "user_steer" };
  if (images.length) payload.images = imageReferences(images);
- await runController.control(payload);
- setSteerStatus(`已唤醒 ${target}，等待调度`, "applied");
+ const receipt = await runController.control(payload, targetSession);
+ if (targetSession === sessionId) {
+ const label = targetAgent === "all" ? "全部活跃 Agent" : targetAgent;
+ setSteerStatus(`已发送给 ${label}（${(receipt.target_agents || []).length} 个目标）`, "applied");
  }
- function targetControlMode() {
+ }
+ async function sendInvoke(message, images = [], target = {}) {
+ const { targetSession, targetAgent } = controlTarget(target);
+ const payload = { agent_id: targetAgent, action: "invoke", message, reason: "user_invoke" };
+ if (images.length) payload.images = imageReferences(images);
+ await runController.control(payload, targetSession);
+ if (targetSession === sessionId) setSteerStatus(`已唤醒 ${targetAgent}，等待调度`, "applied");
+ }
+ function targetControlMode(agentId = selectedAgent) {
  if (!runActive) return "start";
- if (selectedAgent === "all") return "steer";
- const state = agentStateView(selectedAgent).canonical;
+ if (agentId === "all") return "steer";
+ const state = agentStateView(agentId).canonical;
  return ["running", "queued"].includes(state) ? "steer" : "invoke";
  }
  function refreshSteerMode() {
@@ -467,8 +505,7 @@ export function createSessionPane({
  }
  const renderStreamDelta = (agent, data) => streamController.updateDelta(agent, data);
  const renderStreamTool = (agent, data, status) => streamController.updateTool(agent, data, status);
- const discardStream = (agent, round) => streamController.discard(agent, round);
- const settleStream = (agent, round) => streamController.settle(agent, round);
+ const settleStream = (agent, data) => streamController.settle(agent, data);
  const discardAgentStreams = (agent) => streamController.discardAgent(agent);
  function appendRunErrorBlock(title, message, rawContent = "") { chatView.appendError(title, message, rawContent); }
  function upsertSteering(record) {
@@ -528,13 +565,14 @@ export function createSessionPane({
  }
  async function selectAgent(agentId) {
  if (!agentId || agentId === selectedAgent) return;
+ if (sessionSwitching && sessionId !== switchingTarget) return;
  if (!currentAgents.some((agent) => agent.id === agentId)) agentId = "all";
  selectedAgent = agentId;
  renderAgentSelector(currentAgents);
  refreshSteerMode();
  try { await rehydrateSelectedView({ reloadAgents: true }); }
  catch (error) { trace("Agent 会话加载失败", error.message); }
- shell.onAgentChange?.(selectedAgent);
+ if (selectedAgent === agentId) shell.onAgentChange?.(agentId);
  }
 
  async function loadGraph() {
@@ -858,7 +896,7 @@ export function createSessionPane({
  return result;
  }
  applySelectedSession(result.selectedId);
- if (!settingsShell.getProfileWorkspaceId()) settingsShell.setProfileWorkspaceId(result.selectedId);
+ if (isActivePane() && settingsShell.getProfileWorkspaceId() !== result.selectedId) settingsShell.setProfileWorkspaceId(result.selectedId);
  if (!isSecondaryPane()) localStorage.llmfetcherSession = result.selectedId;
  imageComposer.setSession(result.selectedId);
  fileComposer.setSession(result.selectedId);
@@ -867,21 +905,24 @@ export function createSessionPane({
  }
 
  async function switchSession(selected) {
+ const ticket = ++switchTicket;
+ sessionSwitching = true;
+ switchingTarget = selected;
+ settingsShell.setConnectorsLoading(true, paneScope);
+ try {
  if (dialogs?.beforeSessionChange && !await dialogs.beforeSessionChange()) {
  const workspace = composedEl("workspace");
  if (workspace) workspace.value = sessionId || "";
- return;
+ return false;
  }
- const ticket = ++switchTicket;
  if (!workspaceController.getSessions().some((item) => item.id === selected)) {
  await loadWorkspaces(selected);
- if (ticket !== switchTicket) return;
+ if (ticket !== switchTicket) return false;
  if (!workspaceController.getSessions().some((item) => item.id === selected)) throw new Error("未知会话");
  }
  clearCompactStatus();
  slashPalette?.close();
- settingsShell.setProfileWorkspaceId(selected);
- settingsShell.setConnectorsLoading(true);
+ if (isActivePane()) settingsShell.setProfileWorkspaceId(selected);
  composerScope?.refresh();
  contextOrderTicket +=1;
  contextOrder = { sessionId: "", rows: [], handler: "", error: "", busy: false };
@@ -890,7 +931,6 @@ export function createSessionPane({
  streamController.reset();
  setRunning(false);
  setStatus("正在打开会话", "running");
- selectedAgent = "all";
  selectedPlanAgent = "coordinator";
  traceBefore = null;
  messagesBefore = null;
@@ -898,27 +938,47 @@ export function createSessionPane({
  durableEventCount =0;
  durableEventOffset =0;
  await loadWorkspaces(selected);
- if (ticket !== switchTicket) return;
+ if (ticket !== switchTicket) return false;
+ if (selected && sessionId !== selected) return false;
+ selectedAgent = "all";
  const history = loadHistory();
  await Promise.all([
- settingsShell.restoreSettings().catch((error) => trace("加载运行档案失败", error.message))
- .then(() => settingsShell.loadConnectors(connectorId)).catch((error) => trace("加载连接列表失败", error.message)),
+ settingsShell.restoreSettings(paneScope, { targetSessionId: selected }).catch((error) => trace("加载运行档案失败", error.message))
+ .then(() => settingsShell.loadConnectors(connectorId, paneScope)).catch((error) => trace("加载连接列表失败", error.message)),
  loadAgents().catch((error) => trace("Agent 列表加载失败", error.message)),
  ]);
- if (ticket !== switchTicket) return;
+ if (ticket !== switchTicket) return false;
  await history;
- if (ticket !== switchTicket) return;
+ if (ticket !== switchTicket) return false;
  await restoreRunState();
- if (ticket !== switchTicket) return;
+ if (ticket !== switchTicket) return false;
  refreshActiveInspector();
  if (!runActive) setStatus("准备就绪");
+ return true;
+ } finally {
+ if (ticket === switchTicket) {
+ sessionSwitching = false;
+ switchingTarget = null;
+ settingsShell.setConnectorsLoading(false, paneScope);
+ }
+ }
  }
 
- async function start(message, images = [], targetSession = sessionId, files = []) {
+ async function start(message, images = [], targetSession = sessionId, files = [], targetAgent = selectedAgent) {
+ if (!targetSession) {
+ setStatus("尚未选择会话", "error");
+ return false;
+ }
+ if (sessionSwitching) {
+ if (targetSession === sessionId) setStatus("正在切换会话，请稍后发送", "running");
+ return false;
+ }
  let runConfig;
- try { runConfig = settingsShell.getRunConfig(); } catch (error) {
+ try { runConfig = settingsShell.getRunConfig(paneScope); } catch (error) {
  setStatus("MCP 配置无效", "error"); trace("MCP 配置无效", error.message); alert(error.message); return false;
  }
+ const submittedAgent = targetAgent || selectedAgent || "all";
+ const requestAgent = submittedAgent === "all" ? null : submittedAgent;
  runStreamController.reset(); runRetryCount =0; setStatus("正在提交", "running");
  try {
  const references = [];
@@ -927,8 +987,7 @@ export function createSessionPane({
  references.push(`[附件：${artifact.logical_name || file.name} (${artifact.relative_path})]`);
  }
  if (references.length) message = [message, ...references].filter(Boolean).join("\n");
- const targetAgent = selectedAgent === "all" ? null : selectedAgent;
- await runController.start({ session_id: targetSession, connector_id: connectorId || null, message, images: imageReferences(images), target_agent: targetAgent });
+ await runController.start({ session_id: targetSession, connector_id: connectorId || null, message, images: imageReferences(images), target_agent: requestAgent });
  setWorkspaceIndicator(targetSession, "running");
  if (targetSession === sessionId) {
  streamController.reset();
@@ -941,9 +1000,10 @@ export function createSessionPane({
  const detail = String(error?.message || "");
  if (targetSession === sessionId && detail.includes("already has a live attempt")) {
  await restoreRunState();
+ if (targetSession !== sessionId || sessionSwitching) return false;
  if (runActive) {
  try {
- await sendActiveMessage(message, images);
+ await sendActiveMessage(message, images, { sessionId: targetSession, agentId: submittedAgent });
  streamController.reset();
  chatView.append({ role: "user", content: message, images });
  setRunning(true);
@@ -1044,7 +1104,7 @@ export function createSessionPane({
  return;
  }
  if (event.type === "context:compact_delta") { compactCardEvent(event); return; }
- pushTraceEvent(event); indexTraceEvent(event); tracePayload(event); renderAgentSelector(currentAgents);
+ pushTraceEvent(event); indexTraceEvent(event); tracePayload(event); scheduleLiveAgentRender();
  if (event.type.startsWith("context:compact_")) {
  const cagent = event.agent || "coordinator";
  compactCardEvent(event);
@@ -1227,11 +1287,13 @@ export function createSessionPane({
  try {
  setStatus("正在压缩上下文…", "running");
  trace("上下文压缩", `开始压缩 ${agent} 的上下文…`);
- const response = await runController.compact(agent);
+ const response = await runController.compact(agent, startedSession);
+ if (sessionId !== startedSession) return;
  if (!response.ok || !response.body) {
  const payload = await response.json().catch(() => ({}));
  const detail = payload.detail || `${response.status} ${response.statusText}`;
- setStatus(`压缩失败：${detail}`, "error"); trace("压缩失败", detail); return;
+ if (sessionId === startedSession) { setStatus(`压缩失败：${detail}`, "error"); trace("压缩失败", detail); }
+ return;
  }
  const reader = response.body.getReader(), decoder = new TextDecoder();
  let buffer = "";
@@ -1246,7 +1308,7 @@ export function createSessionPane({
  handleCompactStage(record, startedSession, agent);
  }
  }
- } catch (error) { setStatus(`压缩失败：${error.message}`, "error"); trace("压缩失败", error.message); }
+ } catch (error) { if (sessionId === startedSession) setStatus(`压缩失败：${error.message}`, "error"); trace("压缩失败", error.message); }
  finally { compacting = false; if (sessionId === startedSession && input) input.disabled = false; }
  }
  function handleCompactStage(record, startedSession, requestedAgent = "coordinator") {
@@ -1309,8 +1371,7 @@ export function createSessionPane({
  node.updated_at = event.occurred_at || node.updated_at;
  currentRunGraph = { ...currentRunGraph, nodes };
  }
- renderAgentSelector(currentAgents);
- if (currentAgents.length) renderAgentTopology(currentAgents.filter((agent) => agent.id !== "all"), currentRunGraph);
+ scheduleLiveAgentRender(true);
  }
  function handleRunGraphEvent(event) {
  applyRunGraphEvent(event);
@@ -1446,15 +1507,26 @@ export function createSessionPane({
  readState: () => ({
  connectors: settingsShell.getConnectorChoices(),
  connectorId,
- connectorsLoading: settingsShell.isConnectorsLoading(),
+ connectorsLoading: settingsShell.isConnectorsLoading(paneScope),
  policy: currentProfile?.effective?.tool_permissions || {},
  catalog: settingsShell.getToolRegistryGroups(),
  systemPrompt: composedEl("system-prompt")?.value ?? "",
  order: contextOrder,
  }),
- onConnector: (id) => { settingsShell.selectConnector(id).catch((error) => trace("切换连接器失败", error.message)); },
- onPermission: (patch) => settingsShell.applyToolPermission(patch).catch((error) => trace("保存工具权限失败", error.message)),
- onSystemPrompt: (text) => { const field = composedEl("system-prompt"); if (field) field.value = text; settingsShell.persistSettings().catch((error) => trace("保存运行档案失败", error.message)); },
+ onConnector: (id) => {
+ if (sessionSwitching) return;
+ settingsShell.selectConnector(id, { pane: paneScope }).catch((error) => trace("切换连接器失败", error.message));
+ },
+ onPermission: (patch) => {
+ if (sessionSwitching) return;
+ settingsShell.applyToolPermission(patch, paneScope).catch((error) => trace("保存工具权限失败", error.message));
+ },
+ onSystemPrompt: (text) => {
+ if (sessionSwitching) return;
+ const field = composedEl("system-prompt");
+ if (field) field.value = text;
+ settingsShell.persistSettings({}, paneScope).catch((error) => trace("保存运行档案失败", error.message));
+ },
  onReorder: (from, to) => { reorderContextBlocks(from, to).catch((error) => trace("保存上下文块顺序失败", error.message)); },
  onResetOrder: () => { resetContextOrder().catch((error) => trace("重置上下文块顺序失败", error.message)); },
  onOpen: (target) => { composerAdd.close(); slashPalette?.close(); if (target === "tools") loadContextOrder().catch((error) => trace("读取上下文块失败", error.message)); },
@@ -1490,30 +1562,36 @@ export function createSessionPane({
  const composer = composedEl("composer"), input = composedEl("message"), chat = composedEl("chat");
  composer?.addEventListener("submit", async (event) => {
  event.preventDefault();
+ if (sessionSwitching) {
+ setSteerStatus("正在切换会话，请稍后发送", "error");
+ return;
+ }
  const snapshot = imageComposer.beginSend();
  const fileSnapshot = fileComposer.beginSend();
  const files = fileSnapshot?.files || [];
  if (!snapshot && !files.length) return;
  const draft = snapshot || { sessionId: fileSnapshot?.sessionId || sessionId, message: input?.value || "", images: [] };
+ const submission = { sessionId: draft.sessionId, agentId: selectedAgent, message: draft.message, images: draft.images, files };
  let accepted = false;
  try {
  if (runActive) {
-   try { await sendActiveMessage(draft.message, draft.images); accepted = true; }
+   try { await sendActiveMessage(submission.message, submission.images, { sessionId: submission.sessionId, agentId: submission.agentId }); accepted = true; }
    catch (error) {
      const detail = String(error?.message || "");
      if (detail.includes("no active Agent control boundary") || detail.includes("run is finishing")) {
        await restoreRunState();
-       if (!runActive) accepted = await start(draft.message, draft.images, draft.sessionId, files);
+       if (submission.sessionId !== sessionId || sessionSwitching) accepted = false;
+       else if (!runActive) accepted = await start(submission.message, submission.images, submission.sessionId, submission.files, submission.agentId);
        else throw error;
      } else throw error;
    }
  }
  else {
- const parsed = draft.images.length || files.length ? null : parseSlashCommand(draft.message);
+ const parsed = submission.images.length || submission.files.length ? null : parseSlashCommand(submission.message);
  if (parsed) { dispatchSlashCommand(parsed); accepted = true; }
- else accepted = await start(draft.message, draft.images, draft.sessionId, files);
+ else accepted = await start(submission.message, submission.images, submission.sessionId, submission.files, submission.agentId);
  }
- } catch (error) { if (draft.sessionId === sessionId) setSteerStatus(`发送失败：${error.message}`, "error"); }
+ } catch (error) { if (submission.sessionId === sessionId) setSteerStatus(`发送失败：${error.message}`, "error"); }
  finally {
  if (snapshot) imageComposer.finishSend(snapshot, accepted);
  fileComposer.finishSend(fileSnapshot, accepted);
@@ -1561,6 +1639,7 @@ export function createSessionPane({
  function destroy() {
  if (destroyed) return;
  destroyed = true;
+ if (agentRenderFrame !== null) cancelAnimationFrame(agentRenderFrame);
  // Cancel in-flight session/history/context work before closing transports.
  switchTicket +=1;
  historyGeneration +=1;

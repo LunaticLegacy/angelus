@@ -14,8 +14,8 @@ import { createConnectorWorkspace } from "../components/connector-workspace.js";
 import { createModelPicker } from "../components/model-picker.js";
 import { createConnector as saveNewConnector, updateConnector, deleteConnector as removeSavedConnector, testConnector, fetchModels } from "../runtime/connector-api.js";
 import { deleteRunProfile, loadProviders as loadProvidersRequest, saveSessionPreferences } from "../runtime/settings-api.js";
-import { createConnectorController } from "./connector-controller.js";
-import { createSettingsController } from "./settings-controller.js";
+import { createConnectorController } from "./connector-controller.js?v=split-routing-2";
+import { createSettingsController } from "./settings-controller.js?v=split-routing-2";
 import { createPluginMcpSettings } from "./plugin-mcp-settings-controller.js?v=inspector-tabs-2";
 
 const KIMI_CODE_PROVIDER = "kimi-code";
@@ -33,20 +33,27 @@ export function createSettingsShell({ getActivePane, shell = {} } = {}) {
  const trace = shell.trace || (() => {});
  const workspaceController = shell.workspaceController;
  const activePane = () => getActivePane?.() || null;
- const getSessionId = () => activePane()?.getSessionId?.() ?? "";
- const getConnectorId = () => activePane()?.getConnectorId?.() ?? "";
- const setConnectorId = (next) => { activePane()?.setConnectorId?.(next); };
- const getCurrentProfile = () => activePane()?.getCurrentProfile?.() ?? null;
- const setCurrentProfile = (profile) => { activePane()?.setCurrentProfile?.(profile); };
- const hasSelectedSession = () => {
- const pane = activePane();
- return Boolean(pane?.hasSelectedSession ? pane.hasSelectedSession() : pane?.getSessionId?.());
+ const resolvePane = (pane = null) => pane || activePane();
+ const isPaneActive = (pane = null) => {
+ if (!pane) return true;
+ if (typeof pane.isActive === "function") return Boolean(pane.isActive());
+ return resolvePane(pane) === activePane();
  };
- const refreshComposer = () => { activePane()?.refreshComposer?.(); };
+ const getSessionId = (pane = null) => resolvePane(pane)?.getSessionId?.() ?? "";
+ const getConnectorId = (pane = null) => resolvePane(pane)?.getConnectorId?.() ?? "";
+ const setConnectorId = (next, pane = null) => { resolvePane(pane)?.setConnectorId?.(next); };
+ const getCurrentProfile = (pane = null) => resolvePane(pane)?.getCurrentProfile?.() ?? null;
+ const setCurrentProfile = (profile, pane = null) => { resolvePane(pane)?.setCurrentProfile?.(profile); };
+ const hasSelectedSession = (pane = null) => {
+ const target = resolvePane(pane);
+ return Boolean(target?.hasSelectedSession ? target.hasSelectedSession() : target?.getSessionId?.());
+ };
+ const refreshComposer = (pane = null) => { resolvePane(pane)?.refreshComposer?.(); };
 
  let connectorChoices = [];
  let connectorsLoading = true;
  let pendingConnectorLoads =0;
+ const paneConnectorLoading = new Set();
  let profileWorkspaceId = "";
  let toolRegistryGroups = [];
  let contextHandlerSpecs = [];
@@ -58,28 +65,37 @@ export function createSettingsShell({ getActivePane, shell = {} } = {}) {
  const pluginMcp = createPluginMcpSettings({ getActivePane, shell });
 
  const connectorController = createConnectorController({
- getSelectedId: () => getConnectorId(),
- setSelectedId: (next) => { setConnectorId(next); },
+ getSelectedId: (pane) => getConnectorId(pane),
+ setSelectedId: (next, pane) => { setConnectorId(next, pane); },
  setChoices: (next) => { connectorChoices = next; },
  getSelect: () => lookup("connector"),
  buildPayload: (name) => connectorPayload(name),
- applyConnector: () => updateModelSummary(),
- clearConnectorFields: () => updateModelSummary(),
- savePreference: (id) => saveSessionConnectorPreference(id),
- refreshComposer: () => { refreshComposer(); connectorWorkspace?.refresh(); },
+ renderSelect: (connectors, selectedId, pane) => {
+ if (isPaneActive(pane)) renderConnectorSelect(lookup("connector"), connectors, selectedId);
+ },
+ applyConnector: (connector, pane) => {
+ if (isPaneActive(pane)) { updateModelSummary(); connectorWorkspace?.refresh(); }
+ },
+ clearConnectorFields: (pane) => {
+ if (isPaneActive(pane)) { updateModelSummary(); connectorWorkspace?.refresh(); }
+ },
+ savePreference: (id, pane) => saveSessionConnectorPreference(id, getSessionId(pane)),
+ refreshComposer: (pane) => { refreshComposer(pane); if (isPaneActive(pane)) connectorWorkspace?.refresh(); },
  });
 
  const settingsController = createSettingsController({
- getProfileUrl: () => profileUrl(),
- getProfilePayload: (overrides) => profilePayload(overrides),
- applyProfile,
- applySessionConnector: async () => {
- renderContextHandlerOptions();
- const target = profileWorkspaceId || getSessionId();
+ getProfileUrl: (context = {}) => profileUrl(context.pane, context.targetSessionId, Boolean(context.explicitPane)),
+ getProfilePayload: (overrides, context = {}) => profilePayload(overrides, context.pane),
+ applyProfile: (profile, context = {}) => applyProfile(profile, context.pane, context.targetSessionId, Boolean(context.explicitPane)),
+ applySessionConnector: async (_profile, context = {}) => {
+ const targetPane = context.pane || null;
+ if (isPaneActive(targetPane)) renderContextHandlerOptions();
+ const target = context.targetSessionId || (context.explicitPane ? getSessionId(targetPane) : (profileWorkspaceId || getSessionId(targetPane)));
+ const expectedSession = context.targetSessionId || (context.explicitPane ? target : null);
  if (target && lookup("profile-scope")?.value !== "global") {
  try {
  const preferences = await settingsController.loadPreferences(target);
- setConnectorId(preferences.default_connector_id || "");
+ if (!expectedSession || getSessionId(targetPane) === expectedSession) setConnectorId(preferences.default_connector_id || "", targetPane);
  } catch (error) {
  trace("加载会话连接器偏好失败", error.message);
  }
@@ -92,9 +108,10 @@ export function createSettingsShell({ getActivePane, shell = {} } = {}) {
  },
  });
 
- function getRunConfig() {
- const connectorId = getConnectorId();
- const currentProfile = getCurrentProfile();
+ function getRunConfig(pane = null) {
+ const targetPane = resolvePane(pane);
+ const connectorId = getConnectorId(targetPane);
+ const currentProfile = getCurrentProfile(targetPane);
  const connector = connectorChoices.find((row) => row.id === connectorId);
  return {
  provider: connector?.provider || "openai",
@@ -116,10 +133,10 @@ export function createSettingsShell({ getActivePane, shell = {} } = {}) {
  enable_shell: Boolean(currentProfile?.effective?.enable_shell),
  enable_swarm: Boolean(currentProfile?.effective?.enable_swarm),
  max_swarm_agents: Number(lookup("max-swarm-agents")?.value),
- session_memory_search_sessions: selectedMemorySessions(),
- session_memory_read_sessions: selectedMemorySessions(),
- session_artifact_search_sessions: selectedMemorySessions(),
- session_artifact_open_sessions: selectedMemorySessions(),
+ session_memory_search_sessions: selectedMemorySessions(targetPane),
+ session_memory_read_sessions: selectedMemorySessions(targetPane),
+ session_artifact_search_sessions: selectedMemorySessions(targetPane),
+ session_artifact_open_sessions: selectedMemorySessions(targetPane),
  };
  }
 
@@ -131,8 +148,8 @@ export function createSettingsShell({ getActivePane, shell = {} } = {}) {
  saving writes them into the connector record. The per-session default
  connector is stored through /preferences, so it never leaks into the
  run-profile schema. */
- function profileSettings(overrides = {}) {
- const currentProfile = getCurrentProfile();
+ function profileSettings(overrides = {}, pane = null) {
+ const currentProfile = getCurrentProfile(pane);
  const effective = { ...(currentProfile?.effective || {}) };
  delete effective.connector_id;
  delete effective.provider;
@@ -160,18 +177,22 @@ export function createSettingsShell({ getActivePane, shell = {} } = {}) {
  // catalog is rendered cannot overwrite the user's choice with an empty string.
  context_handler: value("context-handler") || currentProfile?.effective?.context_handler || "",
  context_handler_settings: collectContextSettings(),
- session_memory_search_sessions: selectedMemorySessions(),
- session_memory_read_sessions: selectedMemorySessions(),
- session_artifact_search_sessions: selectedMemorySessions(),
- session_artifact_open_sessions: selectedMemorySessions(),
+ session_memory_search_sessions: selectedMemorySessions(pane),
+ session_memory_read_sessions: selectedMemorySessions(pane),
+ session_artifact_search_sessions: selectedMemorySessions(pane),
+ session_artifact_open_sessions: selectedMemorySessions(pane),
  ...overrides,
  };
  }
 
- function profilePayload(overrides = {}) { return { settings: profileSettings(overrides) }; }
+ function profilePayload(overrides = {}, pane = null) { return { settings: profileSettings(overrides, pane) }; }
 
- function profileUrl() {
- const target = profileWorkspaceId || getSessionId();
+ function profileUrl(pane = null, targetSessionId = null, explicitPane = false) {
+ const targetPane = resolvePane(pane);
+ const paneSession = getSessionId(targetPane);
+ const target = explicitPane
+ ? (targetSessionId || paneSession)
+ : (profileWorkspaceId || paneSession);
  return lookup("profile-scope")?.value === "global"
  ? "/api/settings/run-profile"
  : `/api/sessions/${encodeURIComponent(target)}/run-profile`;
@@ -182,9 +203,12 @@ export function createSettingsShell({ getActivePane, shell = {} } = {}) {
  await saveSessionPreferences(target, { default_connector_id: id || null });
  }
 
- function applyProfile(profile) {
+ function applyProfile(profile, pane = null, targetSessionId = null, explicitPane = false) {
  const settings = profile.effective || {};
- setCurrentProfile(profile);
+ const targetPane = resolvePane(pane);
+ if (targetSessionId && getSessionId(targetPane) !== targetSessionId) return profile;
+ setCurrentProfile(profile, targetPane);
+ if (!isPaneActive(pane)) return profile;
  agentSettingsIds.forEach((id) => {
  const key = id.replaceAll("-", "_");
  const target = lookup(id);
@@ -192,7 +216,7 @@ export function createSettingsShell({ getActivePane, shell = {} } = {}) {
  });
  const status = lookup("profile-status");
  const scope = lookup("profile-scope");
- const target = profileWorkspaceId || getSessionId();
+ const target = (explicitPane ? getSessionId(targetPane) : profileWorkspaceId) || getSessionId(targetPane);
  const targetName = workspaceController?.getSessions?.().find((item) => item.id === target)?.name || target;
  if (status) status.innerHTML = scope?.value === "global"
  ? "<b>全局默认</b> · 新 Agent 会继承这些值。"
@@ -200,17 +224,24 @@ export function createSettingsShell({ getActivePane, shell = {} } = {}) {
  ? `<b>${escapeHtml(targetName)} · 继承全局默认</b> · 有效值由默认档案提供。`
  : `<b>${escapeHtml(targetName)} · Coordinator 覆盖</b> · 正在编辑该会话的完整 Agent 档案。`;
  renderToolPermissions(settings.tool_permissions || {});
- renderMemorySessionPicker();
- refreshComposer();
+ renderMemorySessionPicker(targetPane);
+ refreshComposer(targetPane);
  return profile;
  }
 
- async function persistSettings(overrides = {}) { return settingsController.persist(overrides); }
+ async function persistSettings(overrides = {}, pane = null) {
+ const targetPane = resolvePane(pane);
+ const targetSessionId = getSessionId(targetPane);
+ return settingsController.persist(overrides, { pane: targetPane, targetSessionId, explicitPane: Boolean(pane) });
+ }
 
- async function restoreSettings() {
+ async function restoreSettings(pane = null, { targetSessionId = null } = {}) {
  if (!lookup("profile-scope")) return;
- if (lookup("profile-scope").value !== "global" && !(profileWorkspaceId || getSessionId())) return;
- return settingsController.restore();
+ const targetPane = resolvePane(pane);
+ const target = targetSessionId || (pane && !isPaneActive(pane) ? getSessionId(targetPane) : (profileWorkspaceId || getSessionId(targetPane)));
+ if (lookup("profile-scope").value !== "global" && !target) return;
+ const guardSession = targetSessionId || (pane ? getSessionId(targetPane) : null);
+ return settingsController.restore({ pane: targetPane, targetSessionId: guardSession, explicitPane: Boolean(pane) });
  }
 
  function bindSettingsPersistence() {
@@ -270,14 +301,21 @@ export function createSettingsShell({ getActivePane, shell = {} } = {}) {
  * whichever surface is on screen. Each call reads the stored policy rather than
  * a render-time snapshot, so two quick toggles cannot drop one another.
  */
- async function applyToolPermission({ category = "", tool = "", enabled = false } = {}) {
- const stored = getCurrentProfile()?.effective?.tool_permissions || {};
+ async function applyToolPermission({ category = "", tool = "", enabled = false } = {}, pane = null) {
+ const targetPane = resolvePane(pane);
+ const targetSessionId = getSessionId(targetPane);
+ const stored = getCurrentProfile(targetPane)?.effective?.tool_permissions || {};
  const next = { categories: { ...(stored.categories || {}) }, tools: { ...(stored.tools || {}) } };
  if (category) {
  next.categories[category] = enabled;
  for (const [toolId] of toolRegistryGroups.find((group) => group.id === category)?.tools || []) next.tools[toolId] = enabled;
  } else if (tool) next.tools[tool] = enabled;
- await settingsController.persist({ tool_permissions: next });
+ const overrides = { tool_permissions: next };
+ if (pane) {
+ await settingsController.persist(overrides, { pane: targetPane, targetSessionId, explicitPane: true });
+ return;
+ }
+ await settingsController.persist(overrides, { pane: targetPane, targetSessionId, explicitPane: false });
  }
 
  function providerLabel(provider) { return provider === KIMI_CODE_PROVIDER ? "Kimi Code" : provider; }
@@ -316,21 +354,22 @@ export function createSettingsShell({ getActivePane, shell = {} } = {}) {
  }
 
  /** Return explicitly selected, non-current session IDs for run-scoped memory grants. */
- function selectedMemorySessions() {
+ function selectedMemorySessions(pane = null) {
  const raw = lookup("session-memory-sessions")?.value || "";
- return [...new Set(raw.split(",").map((item) => item.trim()).filter((item) => item && item !== getSessionId()))];
+ const currentSession = getSessionId(pane);
+ return [...new Set(raw.split(",").map((item) => item.trim()).filter((item) => item && item !== currentSession))];
  }
 
  /** Render searchable session choices and removable selections without exposing session content. */
- function renderMemorySessionPicker() {
+ function renderMemorySessionPicker(pane = null) {
  const options = lookup("session-memory-options");
  const selected = lookup("session-memory-selected");
  const search = lookup("session-memory-search");
  if (!options || !selected || !search) return;
- const chosen = selectedMemorySessions();
+ const chosen = selectedMemorySessions(pane);
  const query = search.value.trim().toLowerCase();
  const sessions = workspaceController?.getSessions?.() || [];
- const sessionId = getSessionId();
+ const sessionId = getSessionId(pane);
  const candidates = sessions.filter((item) => item.id !== sessionId && (`${item.name} ${item.id}`).toLowerCase().includes(query));
  selected.innerHTML = chosen.length
  ? chosen.map((id) => {
@@ -346,8 +385,8 @@ export function createSettingsShell({ getActivePane, shell = {} } = {}) {
  const next = chosen.includes(id) ? chosen.filter((item) => item !== id) : [...chosen, id];
  const input = lookup("session-memory-sessions");
  if (input) input.value = next.join(",");
- persistSettings();
- renderMemorySessionPicker();
+ persistSettings({}, pane);
+ renderMemorySessionPicker(pane);
  }));
  }
 
@@ -355,24 +394,36 @@ export function createSettingsShell({ getActivePane, shell = {} } = {}) {
  function markConnectorDirty() { connectorWorkspace?.markDirty(); }
 
  /** Binding a saved connector never replaces the independent editor draft. */
- async function selectConnector(id, { persist = true } = {}) {
- if (persist) await saveSessionConnectorPreference(id || "");
- setConnectorId(id || "");
+ async function selectConnector(id, { persist = true, pane = null } = {}) {
+ const targetPane = resolvePane(pane);
+ const targetSessionId = getSessionId(targetPane);
+ if (persist) await saveSessionConnectorPreference(id || "", targetSessionId);
+ if (targetSessionId && getSessionId(targetPane) !== targetSessionId) return;
+ setConnectorId(id || "", targetPane);
+ if (isPaneActive(targetPane)) {
  const select = lookup("connector");
  if (select) select.value = id || "";
- refreshComposer();
+ refreshComposer(targetPane);
  connectorWorkspace?.refresh();
+ } else {
+ refreshComposer(targetPane);
+ }
  }
 
- async function loadConnectors(selected = getConnectorId()) {
+ async function loadConnectors(selected = null, pane = null) {
+ const targetPane = resolvePane(pane);
+ const requested = selected ?? getConnectorId(targetPane);
  pendingConnectorLoads +=1;
  connectorsLoading = true;
- refreshComposer();
- try { return await connectorController.load(selected); }
+ paneConnectorLoading.add(targetPane);
+ refreshComposer(targetPane);
+ try { return await connectorController.load(requested, targetPane); }
  finally {
- connectorsLoading = --pendingConnectorLoads >0;
- refreshComposer();
- connectorWorkspace?.refresh();
+ pendingConnectorLoads = Math.max(0, pendingConnectorLoads -1);
+ connectorsLoading = pendingConnectorLoads >0;
+ paneConnectorLoading.delete(targetPane);
+ refreshComposer(targetPane);
+ if (isPaneActive(targetPane)) connectorWorkspace?.refresh();
  }
  }
 
@@ -383,9 +434,10 @@ export function createSettingsShell({ getActivePane, shell = {} } = {}) {
  /** Open the connector workspace without overwriting any unsaved draft. */
  function openSettings(section = "connection") {
  const dialog = lookup("settings-dialog");
+ const pane = resolvePane();
  showSettingsSection(section);
  if (dialog && !dialog.open) dialog.showModal();
- restoreSettings().then(() => loadConnectors(getConnectorId())).catch((error) => trace("加载设置失败", error.message));
+ restoreSettings(pane).then(() => loadConnectors(getConnectorId(pane), pane)).catch((error) => trace("加载设置失败", error.message));
  }
 
  function openConnectorDialog() { openSettings("connection"); connectorWorkspace?.newDraft(); }
@@ -525,18 +577,21 @@ export function createSettingsShell({ getActivePane, shell = {} } = {}) {
  readTemporary: () => ({ provider: "openai", model: "", api_url: "", api_key: "" }),
  onDraftChange: () => modelPicker?.invalidate(),
  onSave: async (id, draft) => {
+ const pane = resolvePane();
  const row = id ? await updateConnector(id, draft) : await saveNewConnector(draft);
- await loadConnectors(getConnectorId());
+ await loadConnectors(getConnectorId(pane), pane);
  return row;
  },
  onRemove: async (id) => {
+ const pane = resolvePane();
  await removeSavedConnector(id);
- if (getConnectorId() === id) setConnectorId("");
- await loadConnectors(getConnectorId());
+ if (getConnectorId(pane) === id) setConnectorId("", pane);
+ await loadConnectors(getConnectorId(pane), pane);
  },
  onUse: async (id) => {
- if (!getSessionId()) throw new Error(t("connectors.needSession"));
- await selectConnector(id);
+ const pane = resolvePane();
+ if (!getSessionId(pane)) throw new Error(t("connectors.needSession"));
+ await selectConnector(id, { pane });
  },
  onTest: testConnector,
  confirmLeave: confirmConnectorLeave,
@@ -568,14 +623,18 @@ export function createSettingsShell({ getActivePane, shell = {} } = {}) {
  // Desktop sidecars can briefly serve a cached template while a fresh script
  // is loaded. Optional profile controls must not prevent every later event
  // binding in that mixed-version window.
- lookup("profile-scope")?.addEventListener("change", () => restoreSettings().then(() => loadConnectors(getConnectorId())).catch((error) => trace("加载运行档案失败", error.message)));
+ lookup("profile-scope")?.addEventListener("change", () => {
+ const pane = resolvePane();
+ restoreSettings(pane).then(() => loadConnectors(getConnectorId(pane), pane)).catch((error) => trace("加载运行档案失败", error.message));
+ });
  lookup("restore-profile-inheritance")?.addEventListener("click", async () => {
  if (lookup("profile-scope")?.value === "global") return;
+ const pane = resolvePane();
  try {
- const target = profileWorkspaceId || getSessionId();
+ const target = profileWorkspaceId || getSessionId(pane);
  const profile = await deleteRunProfile(target);
- applyProfile(profile);
- await loadConnectors(getConnectorId());
+ if (getSessionId(pane) === target) applyProfile(profile, pane, target);
+ await loadConnectors(getConnectorId(pane), pane);
  } catch (error) {
  trace("恢复默认档案失败", error.message);
  }
@@ -633,8 +692,16 @@ export function createSettingsShell({ getActivePane, shell = {} } = {}) {
  openAgentProfile,
  showSettingsSection,
  getConnectorChoices: () => connectorChoices,
- isConnectorsLoading: () => connectorsLoading,
- setConnectorsLoading: (loading) => { connectorsLoading = Boolean(loading); },
+ isConnectorsLoading: (pane = null) => {
+ if (!pane) return connectorsLoading;
+ return paneConnectorLoading.has(resolvePane(pane)) || (isPaneActive(pane) && connectorsLoading);
+ },
+ setConnectorsLoading: (loading, pane = null) => {
+ if (!pane) { connectorsLoading = Boolean(loading); return; }
+ const targetPane = resolvePane(pane);
+ if (loading) paneConnectorLoading.add(targetPane);
+ else paneConnectorLoading.delete(targetPane);
+ },
  getProfileWorkspaceId: () => profileWorkspaceId,
  setProfileWorkspaceId: (id) => { profileWorkspaceId = id || ""; },
  getToolRegistryGroups: () => toolRegistryGroups,
