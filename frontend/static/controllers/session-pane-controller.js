@@ -9,13 +9,14 @@ import { createTraceStreamReader } from "../runtime/trace-stream-reader.js?v=rou
 import { initComposerAdd } from "../components/composer-add.js?v=composer-2";
 import { agentIdentity } from "../components/agent-identity.js?v=agent-semantics-1";
 import { escapeHtml } from "../components/dom.js?v=dom-selectors-1";
-import { createChatView } from "../components/chat-view.js?v=round-stream-1";
+import { createChatView } from "../components/chat-view.js?v=round-stream-2";
 import { createSlashPalette } from "../components/slash-palette.js?v=slash-palette-1";
 import { createComposerScope } from "../components/composer-scope.js?v=composer-scope-7";
 import { createImageComposer } from "../components/image-composer.js?v=pane-drafts-2";
 import { createFileComposer } from "../components/file-composer.js?v=pane-drafts-1";
 import { renderTaskPlanItem } from "../components/task-plan-view.js?v=task-plan-1";
-import { createStreamController, streamRoundKey } from "./stream-controller.js?v=round-stream-1";
+import { isRuntimeWarning, runtimeWarningPresentation } from "../components/runtime-notice.js?v=runtime-notice-1";
+import { createStreamController, streamRoundKey } from "./stream-controller.js?v=round-stream-2";
 import { createRunStreamController } from "./run-stream-controller.js?v=combined-1";
 import { createRunController } from "./run-controller.js?v=split-routing-2";
 import { createAgentStateController } from "./agent-state-controller.js";
@@ -89,6 +90,8 @@ export function createSessionPane({
  let durableEventOffset =0;
  let steeringRecords = new Map();
  let renderedRoundEvents = new Set();
+ let renderedTerminatedRounds = new Set();
+ let renderedWarningEvents = new Set();
  let pendingRoundTools = new Map();
  let selectedPlanAgent = localStorage.llmfetcherPlanAgent || "coordinator";
  let switchTicket =0;
@@ -493,11 +496,91 @@ export function createSessionPane({
  return calls.filter((item) => item && typeof item === "object").map((item) => ({
  call_id: item.call_id,
  stream_call_id: item.stream_call_id,
+ trace_tool_id: item.trace_tool_id,
  name: String(item.name || "unknown"),
  arguments: item.args ?? item.arguments ?? {},
  result: item.result ?? item.output ?? "",
+ status: item.status || undefined,
+ ok: item.ok,
  duration_ms: Number.isFinite(Number(item.duration_ms)) ? Number(item.duration_ms) : null,
  }));
+ }
+ /** Turn an error value (object, exception shape, string) into readable text. */
+ function terminalErrorText(value, fallback = "") {
+ if (value === undefined || value === null || value === "") return fallback;
+ if (typeof value === "string") return value;
+ if (typeof value === "object") {
+ const inner = value.message ?? value.detail ?? value.reason ?? value.error;
+ if (inner !== undefined && inner !== null && inner !== "") return terminalErrorText(inner, fallback);
+ if (value.type) return String(value.type);
+ try { return JSON.stringify(value); } catch { return fallback; }
+ }
+ return String(value);
+ }
+ function terminatedCardFromEvent(event) {
+ const data = event.data || {};
+ const agent = event.agent || "coordinator";
+ return {
+ role: "assistant",
+ kind: "terminated_round",
+ terminated: true,
+ agent,
+ content: String(data.assistant_content || ""),
+ reasoning: String(data.reasoning_content || ""),
+ tool_arguments: String(data.tool_arguments || ""),
+ images: [],
+ tools: liveTools(data),
+ round: data.round,
+ round_id: String(data.round_id || `${data.invocation_id || ""}:${data.round || ""}`),
+ invocation_id: data.invocation_id || event.invocation_id,
+ execution_id: event.execution_id,
+ phase: data.phase || "unknown",
+ outcome: data.outcome || "interrupted",
+ reason: data.reason || "",
+ error: data.error || null,
+ stop_requested: Boolean(data.stop_requested),
+ force_stopped: Boolean(data.force_stopped),
+ committed: false,
+ save_failed: Boolean(data.save_failed),
+ save_error: data.save_error || null,
+ context_timeline: data.context_timeline,
+ timestamp: data.timestamp || event.timestamp,
+ event_id: event.event_id,
+ termination: {
+ outcome: data.outcome || "interrupted",
+ phase: data.phase || "unknown",
+ reason: data.reason || "",
+ error: data.error || null,
+ stop_requested: Boolean(data.stop_requested),
+ force_stopped: Boolean(data.force_stopped),
+ committed: false,
+ save_failed: Boolean(data.save_failed),
+ save_error: data.save_error || null,
+ },
+ };
+ }
+ function terminatedCardKey(card, event = {}) {
+ return String(event.event_id || card.round_id || `${card.invocation_id || ""}:${card.round || ""}`);
+ }
+ function hasTerminatedCard(card) {
+ if (!card?.round_id) return false;
+ const chat = composedEl("chat");
+ return Boolean(chat?.querySelector(`[data-round-id="${CSS.escape(card.round_id)}"]`));
+ }
+ function trackTerminatedCards(messages) {
+ for (const message of messages || []) {
+ if (message?.role === "assistant" && (message.kind === "terminated_round" || message.terminated === true)) {
+ const key = terminatedCardKey(message);
+ if (key) renderedTerminatedRounds.add(key);
+ }
+ }
+ }
+ function appendTerminatedRoundCard(card, event = {}) {
+ const key = terminatedCardKey(card, event);
+ if (!key || renderedTerminatedRounds.has(key) || hasTerminatedCard(card)) return false;
+ renderedTerminatedRounds.add(key);
+ chatView.append(messageForChat(card), card.agent);
+ return true;
  }
  function appendMessage(role, content, reasoning = "", tools = [], agentName = "", usage = null, modelDurationMs = null, roundDurationMs = null, timestamp = null) {
  if (role === "steer") return upsertSteering({ id: `legacy:${Date.now()}`, text: content, applied_agents: [] });
@@ -508,6 +591,7 @@ export function createSessionPane({
  const settleStream = (agent, data) => streamController.settle(agent, data);
  const discardAgentStreams = (agent) => streamController.discardAgent(agent);
  function appendRunErrorBlock(title, message, rawContent = "") { chatView.appendError(title, message, rawContent); }
+ function appendRunWarning(title, message = "") { chatView.appendWarning?.(title, message); }
  function upsertSteering(record) {
  if (!record?.id) return;
  steeringRecords.set(record.id, record);
@@ -644,7 +728,8 @@ export function createSessionPane({
  for (const event of events) {
  const lifecycle = event.event === "lifecycle";
  const type = String(event.type || event.event || "event");
- const title = lifecycle ? type.replace("agent:", "").replaceAll("_", " ") : type;
+ const notice = isRuntimeWarning(event) ? runtimeWarningPresentation(event) : null;
+ const title = notice ? notice.title : lifecycle ? type.replace("agent:", "").replaceAll("_", " ") : type;
  fragment.append(traceView.build(title, event.message || "", event.data || event.usage || null, traceView.kindFor(event), { time: traceView.formatTime(event.timestamp), agent: lifecycle && event.agent ? event.agent : "" }));
  }
  target.append(fragment);
@@ -783,14 +868,16 @@ export function createSessionPane({
  }
 
  async function loadAllAgentBehavior(snapshot) {
- renderMessagesInto([], "coordinator");
  try {
  const page = await listMessages(snapshot.session, { agent: snapshot.agent });
  if (snapshot.generation !== historyGeneration || snapshot.session !== sessionId || snapshot.agent !== selectedAgent) return;
  messagesBefore = page.next_cursor ?? null;
  steeringRecords.clear();
  renderedRoundEvents.clear();
+ renderedTerminatedRounds.clear();
+ renderedWarningEvents.clear();
  pendingRoundTools.clear();
+ trackTerminatedCards(page.messages || []);
  renderMessagesInto(page.messages || [], "coordinator");
  (page.steering || []).forEach(upsertSteering);
  setMessageHistoryButton(Boolean(page.has_more));
@@ -814,6 +901,8 @@ export function createSessionPane({
  messagesBefore = page.next_cursor ?? null;
  steeringRecords.clear();
  renderedRoundEvents.clear();
+ renderedTerminatedRounds.clear();
+ renderedWarningEvents.clear();
  pendingRoundTools.clear();
  const chat = composedEl("chat");
  if (!chat) return;
@@ -827,6 +916,7 @@ export function createSessionPane({
  return;
  }
  const fragment = document.createDocumentFragment();
+ trackTerminatedCards(messages);
  for (const message of messages) fragment.append(chatView.buildMessage(messageForChat(message), selectedAgent));
  loadMore.after(fragment);
  (page.steering || []).forEach(upsertSteering);
@@ -852,6 +942,7 @@ export function createSessionPane({
  const older = page.messages || [];
  messagesBefore = page.next_cursor ?? null;
  if (!older.length) { button.hidden = true; return; }
+ trackTerminatedCards(older);
  const fragment = document.createDocumentFragment();
  for (const message of older) fragment.append(chatView.buildMessage(messageForChat(message), message.agent || (snapshot.agent === "all" ? "coordinator" : snapshot.agent)));
  button.after(fragment);
@@ -935,6 +1026,7 @@ export function createSessionPane({
  traceBefore = null;
  messagesBefore = null;
  traceEvents = [];
+ renderedWarningEvents.clear();
  durableEventCount =0;
  durableEventOffset =0;
  await loadWorkspaces(selected);
@@ -1062,13 +1154,14 @@ export function createSessionPane({
  if (traceEvents.length >2000) traceEvents.length =2000;
  }
  function indexTraceEvent(event) {
- if (!event) return;
+ if (!event || isRuntimeWarning(event)) return;
  if (event.event === "lifecycle") traceEventIndex.set(event.agent || "coordinator", event);
  else if (event.event === "error") traceEventIndex.set("coordinator", event);
  }
  function rebuildTraceEventIndex() {
  traceEventIndex = new Map();
  for (const event of traceEvents) {
+ if (isRuntimeWarning(event)) continue;
  if (event.event === "lifecycle") {
  const agent = event.agent || "coordinator";
  if (!traceEventIndex.has(agent)) traceEventIndex.set(agent, event);
@@ -1105,6 +1198,16 @@ export function createSessionPane({
  }
  if (event.type === "context:compact_delta") { compactCardEvent(event); return; }
  pushTraceEvent(event); indexTraceEvent(event); tracePayload(event); scheduleLiveAgentRender();
+ if (isRuntimeWarning(event)) {
+  const data = event.data || {};
+  const warningKey = event.event_id || `${event.agent || ""}:${event.type || ""}:${data.source || ""}:${data.code || ""}:${data.message || event.message || ""}`;
+  if (!renderedWarningEvents.has(warningKey)) {
+   renderedWarningEvents.add(warningKey);
+   const notice = runtimeWarningPresentation(event);
+   appendRunWarning(notice.title, terminalErrorText(notice.message, t("run.warningUnknown")));
+   setStatus(t("run.warningTitle"), "warning");
+  }
+ }
  if (event.type.startsWith("context:compact_")) {
  const cagent = event.agent || "coordinator";
  compactCardEvent(event);
@@ -1117,11 +1220,16 @@ export function createSessionPane({
  const retryAgent = event.agent || "coordinator";
  runRetryCount +=1;
  const attempt = event.data?.attempt ?? runRetryCount;
+ if (event.data?.scope === "round") {
+   discardAgentStreams(retryAgent);
+   const roundKey = streamRoundKey(retryAgent, event.data || {});
+   if (roundKey !== null) pendingRoundTools.delete(roundKey);
+ }
  setStatus(`正在重试（${retryAgent} 第 ${attempt} 次）…`, "running");
  }
  if (event.type === "agent:failed") {
  const agent = event.agent || "coordinator";
- appendRunErrorBlock(`Agent ${agent} 运行失败`, String(event.data?.error || event.message || "未知错误"));
+ appendRunErrorBlock(`Agent ${agent} 运行失败`, terminalErrorText(event.data?.error ?? event.message, "未知错误"));
  scheduleGraphPlanReload();
  }
  if (event.type === "agent:control" && event.data?.action === "steer") {
@@ -1163,6 +1271,17 @@ export function createSessionPane({
  }
  if (completed && (data.tool_calls || []).some((tool) => String(tool?.name || "").startsWith("graph_"))) dialogs?.refreshOpenContextGraph?.(sessionId);
  }
+ if (event.type === "agent:round_terminated") {
+ const agent = event.agent || "coordinator";
+ const data = event.data || {};
+ const roundKey = streamRoundKey(agent, data);
+ if (roundKey !== null) pendingRoundTools.delete(roundKey);
+ settleStream(agent, data);
+ discardAgentStreams(agent);
+ const card = terminatedCardFromEvent(event);
+ if (selectedAgent === "all" || selectedAgent === agent) appendTerminatedRoundCard(card, event);
+ scheduleGraphPlanReload();
+ }
  if (event.type === "agent:round") {
  const agent = event.agent || "coordinator";
  const data = event.data || {};
@@ -1201,7 +1320,7 @@ export function createSessionPane({
  const errorEvent = { ...event, type: "agent:error", agent: event.agent || "coordinator" };
  pushTraceEvent(errorEvent); indexTraceEvent(errorEvent); tracePayload(errorEvent); renderAgentSelector(currentAgents);
  const retryNote = runRetryCount >0 ? `（已重试 ${runRetryCount} 次后失败）` : "";
- appendRunErrorBlock("运行失败", `${event.message}${retryNote}`);
+ appendRunErrorBlock("运行失败", `${terminalErrorText(event.message ?? event.data?.error, "未知错误")}${retryNote}`);
  setStatus("运行失败", "error");
  finish();
  return;
@@ -1376,7 +1495,7 @@ export function createSessionPane({
  function handleRunGraphEvent(event) {
  applyRunGraphEvent(event);
  scheduleGraphPlanReload();
- if (event.type === "node.state_changed" && event.data?.to === "failed") appendRunErrorBlock(`Agent ${event.node_id || "未知"} 运行失败`, String(event.data?.error || event.data?.message || "未知错误"));
+ if (event.type === "node.state_changed" && event.data?.to === "failed") appendRunErrorBlock(`Agent ${event.node_id || "未知"} 运行失败`, terminalErrorText(event.data?.error ?? event.data?.message, "未知错误"));
  if (event.type === "run.state_changed" && ["completed", "failed", "stopped", "interrupted"].includes(event.data?.to)) {
  loadHistory().catch((error) => trace("会话历史刷新失败", error.message));
  loadTrace(true).catch((error) => trace("Trace 刷新失败", error.message));
@@ -1405,7 +1524,7 @@ export function createSessionPane({
  if (["failed", "interrupted"].includes(runState)) {
  setWorkspaceIndicator(requestedSession, "error");
  setStatus("上次运行失败", "error");
- appendRunErrorBlock("上次运行失败", status?.error || currentRunGraph.error || "");
+ appendRunErrorBlock("上次运行失败", terminalErrorText(status?.error ?? currentRunGraph.error, ""));
  } else if (runState === "completed") { setWorkspaceIndicator(requestedSession, "done"); setStatus("已完成"); }
  else if (runState === "stopped") { setWorkspaceIndicator(requestedSession, "done"); setStatus("已停止"); }
  else { setWorkspaceIndicator(requestedSession, "idle"); setRunning(false); }

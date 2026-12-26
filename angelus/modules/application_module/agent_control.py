@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import threading
 import uuid
+from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
@@ -37,15 +38,15 @@ class SteeringSubmission:
 class _CombinedForceEvent:
     """Expose the force state of a global and local controller as one event."""
 
-    def __init__(self, global_control: ExecutionController, local_control: ExecutionController) -> None:
-        """Retain the two cancellation sources.
+    def __init__(self, global_control: ExecutionController, view: "AgentControlView") -> None:
+        """Retain the global source and the invocation view owning local state.
 
         Args:
             global_control: Session-wide attempt controller.
-            local_control: One Agent-only controller.
+            view: Agent control view whose current invocation is observed.
         """
         self._global_control = global_control
-        self._local_control = local_control
+        self._view = view
 
     def is_set(self) -> bool:
         """Return whether either force-stop source is active.
@@ -53,7 +54,10 @@ class _CombinedForceEvent:
         Returns:
             ``True`` when this Agent's provider I/O must be cancelled.
         """
-        return self._global_control.force_stopped.is_set() or self._local_control.force_stopped.is_set()
+        return (
+            self._global_control.force_stopped.is_set()
+            or self._view._effective_local().force_stopped.is_set()
+        )
 
     def wait(self, timeout: float | None = None) -> bool:
         """Wait briefly for either force-stop source.
@@ -91,8 +95,54 @@ class AgentControlView:
         """
         self._owner = owner
         self._agent_id = agent_id
+        self._lock = threading.RLock()
+        # Local stop/steer state belongs to one invocation.  A fresh explicit
+        # invoke/revive replaces it after the previous invocation exits; a
+        # controller queued while the old invocation still runs is kept
+        # separately so a stop received after queueing reaches that invocation.
         self._local = ExecutionController()
-        self.force_stopped = _CombinedForceEvent(owner.global_control, self._local)
+        self._queued_locals: deque[ExecutionController] = deque()
+        self._active = False
+        self.force_stopped = _CombinedForceEvent(owner.global_control, self)
+
+    def _effective_local(self) -> ExecutionController:
+        """Return the local controller owning the next or active invocation."""
+        with self._lock:
+            if not self._active and self._queued_locals:
+                return self._queued_locals[0]
+            return self._local
+
+    def reset_for_new_invocation(self) -> None:
+        """Register fresh local state when a new invocation is accepted.
+
+        The caller invokes this atomically with queue admission so a stop
+        arriving after the new invocation is queued applies to the new local
+        controller and is never cleared by its start.
+        """
+        fresh = ExecutionController()
+        with self._lock:
+            if self._active or self._queued_locals:
+                self._queued_locals.append(fresh)
+            else:
+                self._local = fresh
+
+    def begin_invocation(self) -> None:
+        """Activate the local controller selected for the next submitted run."""
+        with self._lock:
+            if self._queued_locals:
+                self._local = self._queued_locals.popleft()
+            self._active = True
+
+    def end_invocation(self) -> None:
+        """Mark the current invocation as exited without discarding queued state."""
+        with self._lock:
+            self._active = False
+
+    def abandon_queued_invocation(self) -> None:
+        """Drop the local controller of a queued invocation skipped by stop."""
+        with self._lock:
+            if self._queued_locals:
+                self._queued_locals.popleft()
 
     def should_stop(self) -> bool:
         """Return whether global or local cooperative stop is requested.
@@ -113,8 +163,8 @@ class AgentControlView:
         Returns:
             The effective request, or ``None`` while this Agent may continue.
         """
+        local_request = self._effective_local().stop_request
         global_request = self._owner.global_control.stop_request
-        local_request = self._local.stop_request
         if global_request is not None and global_request.mode is StopMode.FORCE:
             return global_request
         if local_request is not None and local_request.mode is StopMode.FORCE:
@@ -128,7 +178,7 @@ class AgentControlView:
             Pending user instructions for this Agent only. Each item may carry
             durable image references in its ``images`` attribute.
         """
-        return self._local.drain_steers()
+        return self._effective_local().drain_steers()
 
     def steer(
         self,
@@ -144,7 +194,7 @@ class AgentControlView:
             steer_id: Durable delivery identity shared by broadcast recipients.
             images: Validated Session image references to apply with the text.
         """
-        self._local.steer(SteeringInstruction(message, steer_id, images))
+        self._effective_local().steer(SteeringInstruction(message, steer_id, images))
 
     def request_stop(self, force: bool, reason: str) -> None:
         """Request a local cooperative or forceful stop.
@@ -153,7 +203,13 @@ class AgentControlView:
             force: Whether active provider and tool resources must be cancelled.
             reason: Journal-safe explanation for the interruption.
         """
-        self._local.request_stop(StopMode.FORCE if force else StopMode.GRACEFUL, reason=reason)
+        with self._lock:
+            targets = (self._local, *self._queued_locals)
+        mode = StopMode.FORCE if force else StopMode.GRACEFUL
+        # A stop applies to the active invocation and to a newly queued
+        # invocation so the queued call cannot start with cleared state.
+        for target in targets:
+            target.request_stop(mode, reason=reason)
 
     def register_force_canceller(self, cancel: Callable[[StopRequest], None]) -> Callable[[], None]:
         """Register a resource canceller with both global and local scope.
@@ -164,7 +220,9 @@ class AgentControlView:
         Returns:
             Idempotent callback removing both registrations.
         """
-        unregister_local = self._local.register_force_canceller(cancel)
+        with self._lock:
+            local = self._effective_local()
+        unregister_local = local.register_force_canceller(cancel)
         unregister_global = self._owner.global_control.register_force_canceller(cancel)
 
         def unregister() -> None:
@@ -196,6 +254,10 @@ class SessionRunControl:
         self.connector_id = connector_id
         # Live scheduler callback registered for the current execution attempt.
         self._invoker: Callable[[str, Any], bool] | None = None
+        # Incremented when an accepted invocation resets an Agent's local
+        # control state; lets invoke avoid clearing a stop that raced in after
+        # the scheduler already registered the new invocation.
+        self._reset_epoch = 0
 
     def for_agent(self, agent_id: str) -> AgentControlView:
         """Return the persistent local control view for one Agent.
@@ -212,6 +274,31 @@ class SessionRunControl:
                 view = AgentControlView(self, agent_id)
                 self._agents[agent_id] = view
             return view
+
+    def reset_for_new_invocation(self, agent_id: str) -> None:
+        """Give one Agent fresh local stop state for an accepted invocation.
+
+        Args:
+            agent_id: Concrete Agent identity whose next invocation starts.
+        """
+        with self._lock:
+            view = self._agents.get(agent_id)
+            if view is None:
+                return
+            view.reset_for_new_invocation()
+            self._reset_epoch += 1
+
+    def abandon_queued_invocation(self, agent_id: str) -> None:
+        """Consume a queued invocation's local state after a skip by stop.
+
+        Args:
+            agent_id: Concrete Agent identity whose queued turn was skipped.
+        """
+        with self._lock:
+            view = self._agents.get(agent_id)
+            if view is None:
+                return
+            view.abandon_queued_invocation()
 
     def bind_invoker(self, invoker: Callable[[str, Any], bool] | None) -> None:
         """Bind the live scheduler callback used to wake an idle Agent.
@@ -256,15 +343,27 @@ class SessionRunControl:
             raise ValueError("message or image is required")
         if agent_id == "all":
             raise ValueError("invoke requires a concrete agent_id")
+        if self.global_control.should_stop():
+            raise RuntimeError("Session is stopping; cannot invoke another Agent")
         with self._lock:
             if agent_id not in self._agents:
                 raise KeyError(agent_id)
             invoker = self._invoker
+            epoch = self._reset_epoch
         if invoker is None:
             raise RuntimeError("Session has no active Agent invocation boundary")
         user_input: Any = UserMessage(text=message, images=image_refs) if image_refs else message
         if not invoker(agent_id, user_input):
             raise RuntimeError("Agent invocation could not be scheduled; the run is finishing")
+        # A live ExecutionGraph coordinates the reset with queue admission.
+        # Simpler host invokers cannot do that, so reset after acceptance when
+        # no reset was recorded during the call.
+        with self._lock:
+            if self._reset_epoch == epoch:
+                view = self._agents.get(agent_id)
+                if view is not None:
+                    view.reset_for_new_invocation()
+                    self._reset_epoch += 1
         return (agent_id,)
 
     def forget_agent(self, agent_id: str) -> None:

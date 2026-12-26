@@ -320,6 +320,9 @@ def _run_graph_event(
     data = _mapping(journal.get("data"))
     agent = _string(journal.get("agent")) or _string(data.get("agent"))
     journal_type = str(journal.get("type", ""))
+    if journal_type == "runtime:warning":
+        # Warnings are lifecycle notices; keep them off node activity events.
+        agent = None
     node = graph.nodes.get(agent) if agent else None
     payload: dict[str, object] = {"journal_type": journal_type}
     # Carry delegation facts on every event so SSE consumers can build the

@@ -361,6 +361,12 @@ class ExecutionService:
                 self._core.session_service.ensure_coordinator(session_id)
             if not session.agents:
                 raise RuntimeError("Session coordinator could not be constructed")
+            # A cached coordinator may skip MCP tool materialization; replay
+            # its cached degradation warnings so this attempt still records
+            # why an MCP server is absent without failing the run.
+            self._core.mcp_service.report_warnings(
+                session, "coordinator", session.coordinator_name
+            )
             attempt.transition(ExecutionState.CONNECTING_MCP)
             # MCP bridges are created by tool materialization above; this state
             # is emitted separately so slow discovery is visible to clients.

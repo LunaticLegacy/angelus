@@ -15,6 +15,7 @@ from llmfetcher.agent import AgentRunStopped
 
 from .checkpoint_store import CheckpointStore, _write_json_atomically
 from .journal import ExecutionJournal
+from .notice import RUNTIME_WARNING_EVENT, RuntimeNotice, RuntimeSeverity
 from .state import ExecutionSnapshot, ExecutionState
 from .trace_buffer import TraceBuffer
 from .trace_store import TraceStore
@@ -129,6 +130,45 @@ class ExecutionAttempt(Generic[ResultT]):
             if len(self._ephemeral_events) > 4096:
                 del self._ephemeral_events[:-2048]
 
+
+    def warn(
+        self,
+        code: str,
+        message: str,
+        *,
+        source: str,
+        details: dict[str, Any] | None = None,
+        agent: str = "",
+        event_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Persist one non-terminal runtime warning without changing run state.
+
+        Args:
+            code: Stable reason code owned by the emitting subsystem.
+            message: Human-readable detail shown to the user.
+            source: Subsystem that produced the warning, such as ``mcp``.
+            details: Small structured fields for localized titles and Trace.
+            agent: Agent associated with the warning, when one exists.
+            event_id: Optional idempotency key supplied by the caller.
+
+        Returns:
+            The committed journal event envelope.
+        """
+        notice = RuntimeNotice(
+            severity=RuntimeSeverity.WARNING,
+            code=code,
+            source=source,
+            message=message,
+            agent=agent,
+            details=dict(details or {}),
+        )
+        return self.journal.append(
+            RUNTIME_WARNING_EVENT,
+            notice.as_data(),
+            agent=agent,
+            message=message,
+            event_id=event_id,
+        )
 
     def flush_trace(self) -> None:
         self._stream.flush()

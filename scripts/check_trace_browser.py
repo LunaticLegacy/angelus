@@ -38,6 +38,10 @@ with tempfile.TemporaryDirectory(prefix='trace-browser-') as temporary:
     journal.append('agent:model_response',{**ids,'assistant_content':'Persisted answer 中文','reasoning_content':'Reasoning','usage':{'input':10,'output':2,'total':12}},agent='coordinator')
     journal.append('agent:usage',{**ids,'kind':'primary','usage':{'input':10,'output':2,'total':12}},agent='coordinator')
     journal.append('agent:complete',{'invocation_id':'inv'},agent='coordinator')
+    journal.append('runtime:warning', {
+        'severity':'warning', 'code':'connection_failed', 'source':'mcp',
+        'message':'connection refused', 'details':{'server':'broken','transport':'stdio'},
+    }, agent='coordinator', message='connection refused')
     journal.append('execution_completed',{})
     (directory/'execution-manifest.json').write_text(json.dumps({'execution_id':'run-one','attempt':1,'state':'completed','started_at':1,'finished_at':2}))
     app=FastAPI();include_api_routes(app,core)
@@ -70,6 +74,11 @@ with tempfile.TemporaryDirectory(prefix='trace-browser-') as temporary:
         command('/url',{'url':f'http://127.0.0.1:{port}'})
         js("localStorage.setItem('angelusLocale','zh-CN')");command('/refresh',{})
         wait("return document.querySelectorAll('#recent-sessions [data-session-select]').length===1")
+        js("document.querySelector('[data-inspector-panel=inspector-trace]').click()")
+        wait("return document.querySelectorAll('#trace .trace-event.kind-warning').length===1")
+        assert js("return document.querySelector('#trace .trace-event.kind-warning').textContent.includes('MCP 服务器 broken 连接失败，已跳过')")
+        assert js("return document.querySelector('#trace .trace-event.kind-warning').textContent.includes('connection refused')")
+        assert js("return !document.getElementById('status').classList.contains('error')")
         def open_calls():
             js("document.querySelector('[data-inspector-panel=inspector-agents]').click()")
             wait("return !!document.querySelector('[data-context-agent=coordinator]')")
@@ -97,7 +106,7 @@ with tempfile.TemporaryDirectory(prefix='trace-browser-') as temporary:
         logs=command('/log',{'type':'browser'})
         assert not any(item['level']=='SEVERE' and 'Uncaught' in item['message'] for item in logs),logs
         assert not list(root.rglob('*.ndjson'))
-        print('PASS: durable call list, lazy request/output, exact full request copy, browser refresh, search, no model APIs or NDJSON writes')
+        print('PASS: durable runtime warning trace, durable call list, lazy request/output, exact full request copy, browser refresh, search, no model APIs or NDJSON writes')
     finally:
         if sid:
             try:req(base+'/session/'+sid,method='DELETE')

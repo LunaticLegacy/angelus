@@ -1,4 +1,5 @@
 import { $, escapeHtml } from "./dom.js";
+import { isRuntimeWarning, runtimeWarningPresentation } from "./runtime-notice.js?v=runtime-notice-1";
 
 /**
  * Create the expandable event Trace view.
@@ -10,6 +11,7 @@ export function createTraceView() {
   function kindFor(event) {
     const type = String(event?.type || event?.event || "event");
     if (event?.event === "error") return "error";
+    if (isRuntimeWarning(event)) return "warning";
     if (event?.event === "result") return "result";
     if (event?.event === "stopped") return "stopped";
     return type.includes("tool") ? "tool" : "status";
@@ -26,7 +28,7 @@ export function createTraceView() {
   function build(title, message = "", data = null, kind = "status", meta = {}) {
     const element = document.createElement("article");
     element.className = `trace-event kind-${kind || "status"}`;
-    const labels = { status: "状态", tool: "工具", result: "结果", error: "错误", stopped: "已停止" };
+    const labels = { status: "状态", tool: "工具", result: "结果", warning: "警告", error: "错误", stopped: "已停止" };
     const detail = data ? `<pre>${escapeHtml(JSON.stringify(data, null, 2))}</pre>` : "";
     const agent = meta.agent ? `<span class="trace-agent">${escapeHtml(meta.agent)}</span>` : "";
     const time = meta.time ? `<time class="trace-time">${escapeHtml(meta.time)}</time>` : "";
@@ -47,7 +49,8 @@ export function createTraceView() {
   function appendEvent(event, position = "prepend") {
     const lifecycle = event.event === "lifecycle";
     const type = String(event.type || event.event || "event");
-    const title = lifecycle ? type.replace("agent:", "").replaceAll("_", " ") : type;
+    const warning = isRuntimeWarning(event) ? runtimeWarningPresentation(event) : null;
+    const title = warning ? warning.title : lifecycle ? type.replace("agent:", "").replaceAll("_", " ") : type;
     const node = build(title, event.message || "", event.data || event.usage || null,
       kindFor(event), { time: formatTime(event.timestamp), agent: lifecycle ? event.agent : "" });
     const target = $("trace");

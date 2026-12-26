@@ -297,6 +297,42 @@ export function createChatView({ getAgentLabel, getSessionId = () => null, onFol
     return `<pre class="tool-stdout">${escapeHtml(String(value))}</pre>`;
   }
 
+  /** Convert an error value into readable text instead of ``[object Object]``. */
+  function errorText(value, fallback = "") {
+    if (value === undefined || value === null || value === "") return fallback;
+    if (typeof value === "string") return value;
+    if (typeof value === "object") {
+      const message = value.message ?? value.detail ?? value.reason ?? value.error;
+      if (message !== undefined && message !== null && message !== "") return errorText(message, fallback);
+      const type = value.type ?? value.name;
+      if (type) return String(type);
+      try { return JSON.stringify(value); } catch { return fallback; }
+    }
+    return String(value);
+  }
+
+  const TERMINATED_PHASE_LABELS = {
+    preparing: "准备阶段",
+    model_generation: "模型生成",
+    tool_arguments: "工具参数生成",
+    tool_execution: "工具执行",
+    context_commit: "上下文提交",
+    round_boundary: "轮次边界",
+  };
+  const TERMINATED_OUTCOME_LABELS = {
+    stopped: "已停止",
+    failed: "失败",
+    interrupted: "中断",
+  };
+  const TOOL_STATUS_LABELS = {
+    completed: "已完成",
+    failed: "失败",
+    unconfirmed: "结果未确认",
+    not_started: "未开始",
+    running: "执行中",
+    generating: "参数生成中",
+  };
+
   /** Format a wall-clock duration in milliseconds as a compact human label. */
   function formatDuration(durationMs) {
     const ms = Number(durationMs);
@@ -330,12 +366,19 @@ export function createChatView({ getAgentLabel, getSessionId = () => null, onFol
       const badge = duration ? `<span class="tool-duration">${escapeHtml(duration)}</span>` : "";
       const preview = toolPreview(tool);
       const previewMarkup = preview ? `<span class="tool-call-preview">${escapeHtml(preview)}</span>` : "";
+      const rawStatus = String(tool.status || (tool.ok === false ? "failed" : "completed"));
+      const status = /^[a-z_]+$/.test(rawStatus)
+        ? (TOOL_STATUS_LABELS[rawStatus] || rawStatus)
+        : rawStatus;
+      const hasResult = tool.result !== undefined && tool.result !== null && tool.result !== "";
+      const resultBlock = hasResult
+        ? `<p>结果</p>${renderToolPayload(tool.result, "无返回内容")}`
+        : (rawStatus === "completed" ? `<p>结果</p>${renderToolPayload(tool.result, "无返回内容")}` : "");
       return `
-      <article class="tool-call">
-        <div class="tool-call-summary"><span class="tool-call-icon" aria-hidden="true">↳</span><strong>${escapeHtml(tool.name)}</strong><span class="tool-call-status">已完成</span>${badge}${previewMarkup}</div>
+      <article class="tool-call" data-tool-status="${escapeHtml(rawStatus)}">
+        <div class="tool-call-summary"><span class="tool-call-icon" aria-hidden="true">↳</span><strong>${escapeHtml(tool.name || "工具调用")}</strong><span class="tool-call-status">${escapeHtml(status)}</span>${badge}${previewMarkup}</div>
         <details class="tool-call-details"><summary>查看参数与结果</summary><p>参数</p>
-        ${renderToolPayload(tool.arguments, "无参数")}<p>结果</p>
-        ${renderToolPayload(tool.result, "无返回内容")}</details>
+        ${renderToolPayload(tool.arguments, "无参数")}${resultBlock}</details>
       </article>`;
     }).join("");
     return `<section class="tool-calls" aria-label="工具调用"><div class="tool-calls-heading"><span>工具调用</span><b>${tools.length}</b></div><div class="tool-call-list">${calls}</div></section>`;
@@ -417,6 +460,9 @@ export function createChatView({ getAgentLabel, getSessionId = () => null, onFol
       model_duration_ms = null, round_duration_ms = null, duration_ms = null,
       timestamp = null, created_at = null } = message;
     if (role === "steer") return buildSteer(message);
+    if (role === "assistant" && (message.kind === "terminated_round" || message.terminated === true)) {
+      return buildTerminatedMessage(message, agentName);
+    }
 
     const element = document.createElement("article");
     element.className = `message ${role}`;
@@ -440,6 +486,48 @@ export function createChatView({ getAgentLabel, getSessionId = () => null, onFol
     const reasoningTarget = element.querySelector("[data-message-reasoning]");
     const gallery = buildImageGallery(message.images);
     if (gallery) element.append(gallery);
+    if (reasoningTarget) renderMarkdownInto(reasoningTarget, reasoning);
+    element.querySelector(".copy-result")?.addEventListener("click", () =>
+      copyResult(content, element.querySelector(".copy-result")));
+    return element;
+  }
+
+  /** Build one durable card for a round that never committed. */
+  function buildTerminatedMessage(message, agentName = "") {
+    const content = String(message.content || "");
+    const reasoning = String(message.reasoning || "");
+    const tools = Array.isArray(message.tools) ? message.tools : [];
+    const termination = message.termination && typeof message.termination === "object" ? message.termination : message;
+    const phase = String(termination.phase || message.phase || "unknown");
+    const outcome = String(termination.outcome || message.outcome || "interrupted");
+    const phaseLabel = TERMINATED_PHASE_LABELS[phase] || phase;
+    const outcomeLabel = TERMINATED_OUTCOME_LABELS[outcome] || outcome;
+    const safeOutcome = ["stopped", "failed", "interrupted"].includes(outcome) ? outcome : "interrupted";
+    const reason = errorText(termination.reason ?? message.reason ?? "", "");
+    const error = errorText(termination.error ?? message.error, "");
+    const saveError = errorText(termination.save_error ?? message.save_error, "");
+    const speaker = agentName || getAgentLabel() || "Coordinator";
+    const element = document.createElement("article");
+    element.className = `message assistant terminated-round ${safeOutcome}`;
+    const roundId = String(message.round_id || `${message.invocation_id || ""}:${message.round || ""}`);
+    if (roundId) element.dataset.roundId = roundId;
+    if (message.event_id) element.dataset.eventId = String(message.event_id);
+    const copy = content ? '<button class="copy-result" type="button">复制内容</button>' : "";
+    const details = [
+      `<span class="terminated-phase">${escapeHtml(phaseLabel)}</span>`,
+      `<span class="terminated-outcome">${escapeHtml(outcomeLabel)}</span>`,
+    ].join("");
+    const reasonBlock = reason ? `<p class="terminated-reason">${escapeHtml(reason)}</p>` : "";
+    const errorBlock = error && error !== reason ? `<p class="terminated-reason">${escapeHtml(error)}</p>` : "";
+    const saveBlock = (message.save_failed || termination.save_failed)
+      ? `<p class="terminated-save-error">上下文保存失败：${escapeHtml(saveError || "无法写入上下文检查点")}</p>`
+      : "";
+    const args = String(message.tool_arguments || "");
+    const argsBlock = args ? `<details class="terminated-tool-args"><summary>已收到的工具参数片段</summary><pre>${escapeHtml(args)}</pre></details>` : "";
+    element.innerHTML = `<div class="message-meta"><div class="role role-agent"><i></i><span>${escapeHtml(speaker)}</span></div><small>未完成轮次 · ${escapeHtml(outcomeLabel)}</small>${copy}</div><div class="terminated-banner"><div class="terminated-title"><strong>轮次中断于 ${escapeHtml(phaseLabel)}</strong><span>${details}</span></div>${reasonBlock}${errorBlock}${saveBlock}</div>${reasoning ? '<details class="reasoning" aria-label="思考过程" open><summary>思考过程</summary><div class="markdown" data-message-reasoning></div></details>' : ""}${content ? '<div class="bubble markdown" data-message-content></div>' : ""}${argsBlock}${renderTools(tools)}`;
+    const contentTarget = element.querySelector("[data-message-content]");
+    if (contentTarget) renderMarkdownInto(contentTarget, content);
+    const reasoningTarget = element.querySelector("[data-message-reasoning]");
     if (reasoningTarget) renderMarkdownInto(reasoningTarget, reasoning);
     element.querySelector(".copy-result")?.addEventListener("click", () =>
       copyResult(content, element.querySelector(".copy-result")));
@@ -612,7 +700,19 @@ export function createChatView({ getAgentLabel, getSessionId = () => null, onFol
     const raw = rawContent
       ? `<details class="run-error-raw"><summary>查看 Agent 原始返回</summary><pre>${escapeHtml(rawContent)}</pre></details>`
       : "";
-    element.innerHTML = `<strong>⚠ ${escapeHtml(title)}</strong><p>${escapeHtml(message || "未提供错误详情。")}</p>${raw}`;
+    const readable = errorText(message, "");
+    element.innerHTML = `<strong>⚠ ${escapeHtml(title)}</strong><p>${escapeHtml(readable || "未提供错误详情。")}</p>${raw}`;
+    chatRoot().append(element);
+    scrollToLatestIfFollowing();
+  }
+
+  function appendWarning(title, message = "") {
+    /** Display a non-fatal run warning without presenting the run as failed. */
+    removeWelcome();
+    const element = document.createElement("article");
+    element.className = "run-warning";
+    const readable = errorText(message, "");
+    element.innerHTML = `<strong>⚠ ${escapeHtml(title)}</strong><p>${escapeHtml(readable || "—")}</p>`;
     chatRoot().append(element);
     scrollToLatestIfFollowing();
   }
@@ -656,5 +756,5 @@ export function createChatView({ getAgentLabel, getSessionId = () => null, onFol
     applyScroll();
   }
 
-  return { append, appendError, beginStream, buildMessage, followLatest, isFollowing, removeWelcome, render, scrollToLatestIfFollowing, upsertSteer, upsertCompaction };
+  return { append, appendError, appendWarning, beginStream, buildMessage, followLatest, isFollowing, removeWelcome, render, scrollToLatestIfFollowing, upsertSteer, upsertCompaction };
 }

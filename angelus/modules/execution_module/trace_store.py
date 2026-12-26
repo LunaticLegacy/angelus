@@ -272,6 +272,33 @@ class TraceStore:
                 'usage':usage,'duration_ms':data.get('duration_ms'), 'data':data,'seq':row['seq'],'offset':row['seq'],
                 **{key:row[key] for key in ('invocation_id','call_id','attempt_id','tool_id') if row[key] is not None}}
 
+    def terminated_rounds(self, *, agent: str | None = None, limit: int = 500) -> list[dict[str, Any]]:
+        """List persisted ``agent:round_terminated`` facts, newest first.
+
+        This reads only the verified trace store and never synthesizes a
+        termination from an unrelated failure. Returned events are hydrated so
+        partial content and tool confirmation rows are available to the
+        history projection.
+
+        Args:
+            agent: Optional Agent identity filter.
+            limit: Maximum number of facts to return.
+
+        Returns:
+            Hydrated termination events ordered by event sequence descending.
+        """
+        if not self.available:
+            return []
+        query = "SELECT * FROM events WHERE type='agent:round_terminated'"
+        args: list[Any] = []
+        if agent:
+            query += " AND agent_id=?"
+            args.append(agent)
+        query += " ORDER BY timestamp DESC, seq DESC LIMIT ?"
+        args.append(max(1, min(int(limit), 1000)))
+        with self.connection() as db:
+            return [self._event(db, row, hydrate=True) for row in db.execute(query, args)]
+
     def events(self, execution_id: str, *, after: int = 0, before: int | None = None, limit: int = 500, reverse: bool = False, hydrate: bool = False, types: tuple[str, ...] | None = None) -> list[dict[str, Any]]:
         """Seek bounded indexed seq ranges in one snapshot; before is exclusive."""
         if not self.available:

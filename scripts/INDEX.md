@@ -3,6 +3,11 @@
 `check_stream_rounds.mjs` covers tool batch ownership across rounds, stable
 tool identity, queued updates after settlement and durable stream recovery.
 
+`check_terminated_rounds_browser.py` uses temporary Sessions and Chromium to
+verify the restored terminated-round card, readable error/save objects, partial
+tool confirmation status, live stream-card replacement and duplicate-frame
+suppression. No real model call is used.
+
 Dual-pane checks also prime a broken cached image composer requiring
 `isRunning()`. Real WebDriver button and Enter submissions must reach the run
 transport through the new component. Requests are intercepted and rejected
@@ -11,6 +16,11 @@ without a model call; drafts survive and retry releases the sending lock.
 Integration browser checks additionally insert a late Inspector tab and verify
 open/toggle/aria state, then scroll 40 Agent cards and compare heading/workflow
 entry positions while asserting no outer scroll. No real plugin is loaded.
+
+`check_trace_browser.py` seeds a durable `runtime:warning` event and verifies the
+Trace renders its localized warning title and detail without marking the run as
+failed. The integrations browser check separately verifies warning/error styles
+in MCP settings.
 
 `check_integrations_settings_browser.py` verifies redesigned MCP/plugin settings
 using temporary state and mocked integration APIs: independent connection/access
@@ -246,6 +256,9 @@ python scripts/check_sidebar_navigation_browser.py
 | [check_sql_binding.py](check_sql_binding.py#L527) | `check_file` | `path: Path` | `_FileChecker` | Parse and check one file, recording an unparsable file as a violation. |
 | [check_sql_binding.py](check_sql_binding.py#L654) | `_self_test` | `None` | `int` | Check the planted cases and return a process exit status. |
 | [check_sql_binding.py](check_sql_binding.py#L689) | `main` | `argv: list[str] \| None` | `int` | Run the checker over the repository and return a process exit status. |
+| [check_stream_rounds.mjs](check_stream_rounds.mjs#L12) | `flush` | `None` | `unknown` | Perform the browser runtime operation: flush. |
+| [check_terminated_rounds_browser.py](check_terminated_rounds_browser.py#L27) | `freeport` | `None` | `int` | Return one unused local TCP port. |
+| [check_terminated_rounds_browser.py](check_terminated_rounds_browser.py#L34) | `req` | `url: str, data: Any, method: Any` | `Any` | Send one JSON HTTP request to the driver or app. |
 | [check_trace_browser.py](check_trace_browser.py#L15) | `freeport` | `None` | `Any` | Implement `freeport`. |
 | [check_trace_browser.py](check_trace_browser.py#L20) | `req` | `url: Any, data: Any, method: Any` | `Any` | Implement `req`. |
 | [check_versions.py](check_versions.py#L16) | `npm_version` | `pepit: str` | `str` | Convert the supported PEP 440 release-candidate form to SemVer. |

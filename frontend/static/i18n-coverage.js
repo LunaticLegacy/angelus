@@ -3,38 +3,38 @@ export default {
   "schema": 1,
   "generatedBy": "scripts/check_i18n_coverage.py",
   "overall": {
-    "percent": 47.2,
+    "percent": 47.1,
     "displayPercent": 47,
-    "covered": 685,
-    "uncovered": 766,
-    "total": 1451,
+    "covered": 695,
+    "uncovered": 782,
+    "total": 1477,
     "uncoveredTemplate": 167,
-    "uncoveredScript": 599,
-    "templateCovered": 131,
+    "uncoveredScript": 615,
+    "templateCovered": 135,
     "templateRuntimeCovered": 20
   },
   "keys": {
-    "total": 704,
-    "used": 685,
+    "total": 714,
+    "used": 695,
     "unused": 19,
-    "literal": 373
+    "literal": 383
   },
   "locales": {
     "zh-CN": {
-      "translated": 704,
-      "total": 704,
+      "translated": 714,
+      "total": 714,
       "percent": 100.0
     },
     "en": {
-      "translated": 704,
-      "total": 704,
+      "translated": 714,
+      "total": 714,
       "percent": 100.0
     }
   },
   "areas": [
     {
       "id": "shell",
-      "count": 296
+      "count": 307
     },
     {
       "id": "template",
@@ -42,7 +42,7 @@ export default {
     },
     {
       "id": "chat",
-      "count": 91
+      "count": 96
     },
     {
       "id": "externalHub",
@@ -63,12 +63,12 @@ export default {
   ],
   "topFiles": [
     {
-      "file": "templates/index.html",
+      "file": "controllers/session-pane-controller.js",
       "count": 167
     },
     {
-      "file": "controllers/session-pane-controller.js",
-      "count": 161
+      "file": "templates/index.html",
+      "count": 167
     },
     {
       "file": "components/external-agent-hub-view.js",
@@ -96,7 +96,7 @@ export default {
     },
     {
       "file": "components/chat-view.js",
-      "count": 25
+      "count": 31
     },
     {
       "file": "components/note-index-settings.js",
@@ -116,25 +116,25 @@ export default {
     },
     {
       "file": "components/image-composer.js",
-      "count": 11
+      "count": 9
     },
     {
       "file": "components/task-plan-view.js",
       "count": 7
     },
     {
-      "file": "app.js",
-      "count": 6
+      "file": "components/trace-view.js",
+      "count": 7
     }
   ],
   "files": [
     {
-      "file": "templates/index.html",
+      "file": "controllers/session-pane-controller.js",
       "count": 167
     },
     {
-      "file": "controllers/session-pane-controller.js",
-      "count": 161
+      "file": "templates/index.html",
+      "count": 167
     },
     {
       "file": "components/external-agent-hub-view.js",
@@ -162,7 +162,7 @@ export default {
     },
     {
       "file": "components/chat-view.js",
-      "count": 25
+      "count": 31
     },
     {
       "file": "components/note-index-settings.js",
@@ -182,18 +182,18 @@ export default {
     },
     {
       "file": "components/image-composer.js",
-      "count": 11
+      "count": 9
     },
     {
       "file": "components/task-plan-view.js",
       "count": 7
     },
     {
-      "file": "app.js",
-      "count": 6
+      "file": "components/trace-view.js",
+      "count": 7
     },
     {
-      "file": "components/trace-view.js",
+      "file": "app.js",
       "count": 6
     },
     {
@@ -205,7 +205,15 @@ export default {
       "count": 5
     },
     {
+      "file": "controllers/stream-controller.js",
+      "count": 4
+    },
+    {
       "file": "components/navigation-panel.js",
+      "count": 3
+    },
+    {
+      "file": "controllers/run-controller.js",
       "count": 3
     },
     {
@@ -233,14 +241,6 @@ export default {
       "count": 1
     },
     {
-      "file": "controllers/run-controller.js",
-      "count": 1
-    },
-    {
-      "file": "controllers/stream-controller.js",
-      "count": 1
-    },
-    {
       "file": "runtime/inspector-api.js",
       "count": 1
     },
@@ -254,13 +254,13 @@ export default {
     }
   ],
   "unfinished": {
-    "total": 766,
+    "total": 782,
     "template": 167,
-    "script": 599,
+    "script": 615,
     "areas": [
       {
         "id": "shell",
-        "count": 296
+        "count": 307
       },
       {
         "id": "template",
@@ -268,7 +268,7 @@ export default {
       },
       {
         "id": "chat",
-        "count": 91
+        "count": 96
       },
       {
         "id": "externalHub",
@@ -351,22 +351,22 @@ export default {
     },
     {
       "file": "app.js",
-      "line": 130,
+      "line": 132,
       "text": "服务未启动"
     },
     {
       "file": "app.js",
-      "line": 130,
+      "line": 132,
       "text": "请通过 llmfetcher web 启动控制台，而不是直接打开 HTML 文件。"
     },
     {
       "file": "app.js",
-      "line": 148,
+      "line": 150,
       "text": "工作空间/会话加载失败："
     },
     {
       "file": "app.js",
-      "line": 149,
+      "line": 151,
       "text": "工作空间/会话加载失败"
     }
   ]

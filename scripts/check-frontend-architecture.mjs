@@ -32,6 +32,7 @@ const active = [
   "components/composer-scope.js",
   "components/agent-workspace.js",
   "components/context-reader.js",
+ "components/runtime-notice.js",
   "components/call-reader.js",
   "components/agent-graph-view.js",
   "components/agent-identity.js",

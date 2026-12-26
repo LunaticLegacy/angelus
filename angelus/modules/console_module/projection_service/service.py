@@ -1054,6 +1054,193 @@ class ConsoleProjectionService:
                 }
         raise ConsoleDomainError(f"unsupported context item kind: {entry.kind!r}")
 
+    def _terminated_round_cards(self, session_id: str, agent: str | None = None) -> list[dict[str, object]]:
+        """Project durable uncommitted round terminations into chat cards.
+
+        The Trace is the execution-history source, independent of whether the
+        incomplete transcript rows ever reached the model context checkpoint.
+        """
+        root = self._execution_root(session_id)
+        store = TraceStore(root)
+        if not store.available:
+            return []
+        try:
+            events = store.terminated_rounds(agent=agent, limit=1000)
+        except (OSError, sqlite3.Error, ValueError):
+            return []
+        cards: list[dict[str, object]] = []
+        by_key: dict[tuple[str, int], int] = {}
+        for event in reversed(events):
+            data = event.get("data") if isinstance(event.get("data"), dict) else {}
+            invocation_id = str(
+                data.get("invocation_id") or event.get("invocation_id") or ""
+            )
+            raw_round = data.get("round")
+            round_number = (
+                int(raw_round)
+                if isinstance(raw_round, int) and not isinstance(raw_round, bool)
+                else 0
+            )
+            round_id = str(
+                data.get("round_id")
+                or f"{invocation_id}:{round_number}"
+            )
+            tools: list[dict[str, object]] = []
+            raw_tools = data.get("tool_calls")
+            if isinstance(raw_tools, list):
+                for raw in raw_tools:
+                    if not isinstance(raw, dict):
+                        continue
+                    tools.append({
+                        "name": str(raw.get("name") or ""),
+                        "arguments": raw.get("arguments", raw.get("args")),
+                        "result": raw.get("result"),
+                        "images": [],
+                        "status": str(raw.get("status") or "unknown"),
+                        "ok": raw.get("ok"),
+                        "duration_ms": raw.get("duration_ms"),
+                        "call_id": raw.get("call_id"),
+                    })
+            error = data.get("error")
+            if not isinstance(error, dict):
+                error = None
+            save_error = data.get("save_error")
+            if not isinstance(save_error, dict):
+                save_error = None
+            phase = str(data.get("phase") or "unknown")
+            outcome = str(data.get("outcome") or "interrupted")
+            reason = str(data.get("reason") or (error or {}).get("message") or "")
+            card: dict[str, object] = {
+                "role": "assistant",
+                "kind": "terminated_round",
+                "terminated": True,
+                "content": str(data.get("assistant_content") or ""),
+                "reasoning": str(data.get("reasoning_content") or ""),
+                "tool_arguments": str(data.get("tool_arguments") or ""),
+                "images": [],
+                "tools": tools,
+                "round": round_number,
+                "invocation_id": invocation_id or None,
+                "execution_id": event.get("execution_id"),
+                "round_id": round_id,
+                "agent": event.get("agent") or agent or "",
+                "phase": phase,
+                "outcome": outcome,
+                "reason": reason,
+                "error": error,
+                "stop_requested": bool(data.get("stop_requested")),
+                "force_stopped": bool(data.get("force_stopped")),
+                "committed": False,
+                "save_failed": bool(data.get("save_failed")),
+                "save_error": save_error,
+                "context_timeline": data.get("context_timeline"),
+                "timestamp": data.get("timestamp") or event.get("timestamp"),
+                "created_at": data.get("timestamp") or event.get("timestamp"),
+                "termination": {
+                    "outcome": outcome,
+                    "phase": phase,
+                    "reason": reason,
+                    "error": error,
+                    "stop_requested": bool(data.get("stop_requested")),
+                    "force_stopped": bool(data.get("force_stopped")),
+                    "committed": False,
+                    "save_failed": bool(data.get("save_failed")),
+                    "save_error": save_error,
+                    "timestamp": data.get("timestamp") or event.get("timestamp"),
+                },
+                "usage": {},
+                "model_duration_ms": None,
+                "round_duration_ms": None,
+            }
+            key = (invocation_id, round_number)
+            existing_index = by_key.get(key)
+            if existing_index is not None:
+                # The same termination fact may be ingested more than once.
+                # Keep one card and retain the richer payload at its original
+                # chronological position.
+                if self._terminated_card_richness(card) > self._terminated_card_richness(cards[existing_index]):
+                    cards[existing_index] = card
+                continue
+            by_key[key] = len(cards)
+            cards.append(card)
+        return cards
+
+    @staticmethod
+    def _terminated_card_richness(card: dict[str, object]) -> tuple[int, int, int, int, int]:
+        """Rank duplicate termination payloads so partial copies never win."""
+        tools = card.get("tools")
+        tool_count = len(tools) if isinstance(tools, list) else 0
+        return (
+            len(str(card.get("content") or "")),
+            len(str(card.get("reasoning") or "")),
+            len(str(card.get("tool_arguments") or "")),
+            tool_count,
+            int(bool(card.get("error"))) + int(bool(card.get("save_error"))),
+        )
+
+    def _merge_terminated_cards(
+        self,
+        committed: list[dict[str, object]],
+        terminated: list[dict[str, object]],
+        agent: str,
+    ) -> list[dict[str, object]]:
+        """Merge terminated cards into one Agent timeline without duplicates.
+
+        Each card uses ``_position`` for stable ordering, where a committed
+        item sits at its numeric timeline and a terminated round sorts inside
+        that same numeric cursor space using its recorded context timeline and
+        wall time.  The synthetic cursor never leaks into the public card.
+        """
+        merged: list[tuple[tuple[float, float, str], dict[str, object]]] = []
+        for item in committed:
+            timeline = int(item.get("timeline") or 0)
+            created = item.get("created_at")
+            created_value = float(created) if isinstance(created, (int, float)) and not isinstance(created, bool) else float(timeline)
+            merged.append(((float(timeline), created_value, "committed"), item))
+        committed_keys = {
+            (
+                str(item.get("invocation_id") or ""),
+                int(item.get("round") or 0),
+            )
+            for item in committed
+            if item.get("invocation_id") is not None and item.get("round") is not None
+        }
+        for card in terminated:
+            key = (str(card.get("invocation_id") or ""), int(card.get("round") or 0))
+            if key in committed_keys:
+                continue
+            timeline = card.get("context_timeline")
+            if not isinstance(timeline, int) or isinstance(timeline, bool):
+                timeline = 0
+            timestamp = card.get("timestamp")
+            stamp = float(timestamp) if isinstance(timestamp, (int, float)) and not isinstance(timestamp, bool) else 0.0
+            position = float(timeline) + 0.5
+            merged.append(((position, stamp, str(card.get("round_id") or "")), card))
+        merged.sort(key=lambda pair: pair[0])
+        return [item for _, item in merged]
+
+    @staticmethod
+    def _card_base_timeline(card: dict[str, object]) -> int:
+        """Return the committed timeline a projected card belongs to.
+
+        A terminated round is anchored at the last committed timeline (zero is
+        a valid anchor when nothing has been committed yet); committed cards
+        carry their own numeric timeline.
+        """
+        raw = (
+            card.get("context_timeline")
+            if card.get("kind") == "terminated_round"
+            else card.get("timeline")
+        )
+        if isinstance(raw, int) and not isinstance(raw, bool):
+            return raw
+        return 0
+
+    @classmethod
+    def _terminated_before(cls, card: dict[str, object], before: int) -> bool:
+        """Return whether a terminated card belongs to an older page."""
+        return cls._card_base_timeline(card) < before
+
     def messages(self, session_id: str, name: str | None, before: int | None, limit: int) -> dict[str, object]:
         """Project one Agent's durable context page into chat-message cards.
 
@@ -1080,27 +1267,89 @@ class ConsoleProjectionService:
         ) if agent is not None else []
         steering = self.steering(session_id, name)
         path = self._context_path(session_id, resolved_name)
-        if not path.is_file():
-            return {"agent": resolved_name, "messages": [], "steering": steering,
-                    "available_tools": available_tools,
-                    "next_cursor": None, "has_more": False}
-        try:
-            entries, next_cursor, _ = read_persisted_context_page(
-                path, before_timeline=before, limit=limit, include_archive=True,
-            )
-        except (OSError, ValueError) as exc:
-            raise ConsoleDomainError(f"cannot read persisted context: {exc}") from exc
-        messages = []
-        results = self._page_tool_results(path, entries)
-        for entry in entries:
-            # Full chat projection: the transcript is the operator's own view of
-            # what the Agent sent and got back, so arguments/results/images are
-            # restored here.  The privacy scoping (index-only) applies to the
-            # raw journal ``events()`` and the calls ledger, not to this view.
-            messages.append({**self._entry_card(session_id, entry, results),"agent":resolved_name})
-        return {"agent": resolved_name, "messages": messages, "steering": steering,
+        terminated_cards = self._terminated_round_cards(session_id, resolved_name)
+        bounded = max(1, min(limit, 200))
+        messages: list[dict[str, object]] = []
+        context_next_cursor: int | None = None
+        if path.is_file():
+            try:
+                entries, context_next_cursor, _ = read_persisted_context_page(
+                    path, before_timeline=before, limit=bounded, include_archive=True,
+                )
+            except (OSError, ValueError) as exc:
+                raise ConsoleDomainError(f"cannot read persisted context: {exc}") from exc
+            results = self._page_tool_results(path, entries)
+            for entry in entries:
+                # Full chat projection: the transcript is the operator's own view of
+                # what the Agent sent and got back, so arguments/results/images are
+                # restored here.  The privacy scoping (index-only) applies to the
+                # raw journal ``events()`` and the calls ledger, not to this view.
+                messages.append({**self._entry_card(session_id, entry, results), "agent": resolved_name})
+        visible_terminated = terminated_cards
+        if before is not None:
+            visible_terminated = [
+                card for card in terminated_cards
+                if self._terminated_before(card, before)
+            ]
+        if context_next_cursor is not None and messages:
+            # The committed page is only a bounded window.  Terminated cards
+            # anchored before its oldest row belong to a later page; returning
+            # them now would mix an older anchor with a newer context cursor
+            # and skip the committed rows in between.
+            oldest_committed = self._card_base_timeline(messages[0])
+            visible_terminated = [
+                card for card in visible_terminated
+                if self._card_base_timeline(card) >= oldest_committed
+            ]
+        merged = self._merge_terminated_cards(messages, visible_terminated, resolved_name)
+        selected, dropped = self._bound_merged_page(merged, bounded)
+        if selected:
+            oldest_base = self._card_base_timeline(selected[0])
+            has_more = bool(dropped) or context_next_cursor is not None
+            if has_more:
+                if oldest_base > 0:
+                    next_cursor: int | None = oldest_base
+                elif context_next_cursor is not None and context_next_cursor > 0:
+                    next_cursor = context_next_cursor
+                else:
+                    next_cursor = None
+                # Never advance the cursor past the committed-page boundary:
+                # if only a terminated card at anchor zero was selected, the
+                # next page must still fetch committed rows older than the
+                # window this page read.
+                if context_next_cursor is not None:
+                    next_cursor = (
+                        min(next_cursor, context_next_cursor)
+                        if next_cursor is not None
+                        else context_next_cursor
+                    )
+            else:
+                next_cursor = None
+        else:
+            next_cursor = context_next_cursor
+            has_more = context_next_cursor is not None
+        return {"agent": resolved_name, "messages": selected, "steering": steering,
                 "available_tools": available_tools,
-                "next_cursor": next_cursor, "has_more": next_cursor is not None}
+                "next_cursor": next_cursor, "has_more": has_more}
+
+    def _bound_merged_page(
+        self,
+        merged: list[dict[str, object]],
+        bounded: int,
+    ) -> tuple[list[dict[str, object]], list[dict[str, object]]]:
+        """Take a newest suffix while keeping every card at the cutoff anchor.
+
+        Extending the cutoff to the whole base timeline prevents a terminated
+        card and the committed row it follows from being split across pages,
+        which would otherwise skip one of them on the next numeric cursor.
+        """
+        if len(merged) <= bounded:
+            return merged, []
+        cutoff_index = len(merged) - bounded
+        cutoff_base = self._card_base_timeline(merged[cutoff_index])
+        while cutoff_index > 0 and self._card_base_timeline(merged[cutoff_index - 1]) == cutoff_base:
+            cutoff_index -= 1
+        return merged[cutoff_index:], merged[:cutoff_index]
 
     def _all_agent_messages(self, session_id):
         """Bounded overview: newest 20 entries per persisted Agent, no shared cursor."""
@@ -1117,6 +1366,9 @@ class ConsoleProjectionService:
             except (OSError,sqlite3.Error,ValueError) as error:
                 raise ConsoleDomainError(f'cannot read persisted context for {agent}: {error}') from error
             cards=[{**self._entry_card(session_id,entry,results),'agent':agent} for entry in entries]
+            terminated_cards = self._terminated_round_cards(session_id, agent)
+            if terminated_cards:
+                cards = self._merge_terminated_cards(cards, terminated_cards, agent)
             # User rows have no stored wall time. Position them next to their
             # own next timed entry; never compare independent Agent timelines.
             previous=0.0
@@ -1127,6 +1379,22 @@ class ConsoleProjectionService:
                     card['order_inferred']=True
                 previous=float(value);card['_order']=previous
             messages.extend(cards)
+        # An Agent with only an uncommitted terminated round has no context
+        # file yet, so include its Trace-only card in the overview too.
+        known_agents = {path.parent.name for path in paths}
+        root_store = TraceStore(self._execution_root(session_id))
+        if root_store.available:
+            try:
+                trace_cards = self._terminated_round_cards(session_id)
+            except (OSError, sqlite3.Error, ValueError):
+                trace_cards = []
+            for card in trace_cards:
+                agent = str(card.get("agent") or "")
+                if not agent or agent in known_agents:
+                    continue
+                timestamp = card.get("timestamp")
+                order = float(timestamp) if isinstance(timestamp, (int, float)) and not isinstance(timestamp, bool) else 0.0
+                messages.append({**card, "agent": agent, "_order": order})
         messages.sort(key=lambda card:(card['_order'],card['agent'],card.get('timeline',0)))
         for card in messages:card.pop('_order',None)
         return {'agent':'all','messages':messages,'steering':self.steering(session_id,'all'),

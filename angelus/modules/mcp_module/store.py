@@ -28,6 +28,7 @@ from ..settings_module.json_store import JsonSchemaError, read_json, write_json
 from ..session_module import validate_session_id
 from .bridge import MCPServer, MCPToolError
 from .records import (
+    MCP_BINDING_ROLES,
     MCPBinding,
     MCPBindingsDocument,
     MCPCapabilities,
@@ -257,6 +258,13 @@ class MCPStore:
             self._binding_path(session_id),
             encode_record(MCPBindingsDocument(bindings=())),
         )
+        if isinstance(document, dict) and document.get("schema_version") == 1:
+            raw_bindings = document.get("bindings")
+            if isinstance(raw_bindings, list):
+                document = {**document, "bindings": [
+                    {"agent_ids": [], **item} if isinstance(item, dict) else item
+                    for item in raw_bindings
+                ]}
         try:
             decoded = decode_record(
                 MCPBindingsDocument, document, "mcp bindings"
@@ -271,19 +279,25 @@ class MCPStore:
         """Validate and persist one Session's complete binding set."""
         server_ids = {item.id for item in self._records()}
         normalized: list[MCPBinding] = []
+        seen: set[str] = set()
         for item in bindings:
-            roles = tuple(
-                sorted({role for role in item.roles if role in {"coordinator", "worker"}})
-            )
-            if item.server_id not in server_ids or not roles:
+            roles = tuple(sorted(set(item.roles)))
+            agent_ids = tuple(sorted(set(item.agent_ids)))
+            if set(roles) - MCP_BINDING_ROLES:
+                raise MCPToolError("Invalid MCP Agent type")
+            if item.server_id not in server_ids or not (roles or agent_ids):
                 raise MCPToolError(
-                    "Each MCP binding needs an existing server and at least one role"
+                    "Each MCP binding needs an existing server and at least one Agent target"
                 )
+            if item.server_id in seen:
+                raise MCPToolError("Duplicate MCP server binding")
+            seen.add(item.server_id)
             normalized.append(
                 MCPBinding(
                     server_id=item.server_id,
                     roles=roles,
                     tools=tuple(sorted({tool for tool in item.tools if tool})),
+                    agent_ids=agent_ids,
                 )
             )
         document = MCPBindingsDocument(bindings=tuple(normalized))
@@ -291,14 +305,15 @@ class MCPStore:
         return tuple(normalized)
 
     def resolve(
-        self, session_id: str, project_root: Path, role: str
+        self, session_id: str, project_root: Path, role: str, *,
+        agent_id: str | None = None, participation: str | None = None,
     ) -> tuple[MCPResolvedServer, ...]:
         """Return the servers a Session may use for one Agent role."""
         servers = {item.record.id: item for item in self.internal()}
         resolved: list[MCPResolvedServer] = []
         for binding in self.read_bindings(session_id):
             item = servers.get(binding.server_id)
-            if item is None or role not in binding.roles or not item.record.probe.ok:
+            if item is None or not item.record.probe.ok or not binding.allows(role, agent_id, participation):
                 continue
             resolved.append(
                 MCPResolvedServer(

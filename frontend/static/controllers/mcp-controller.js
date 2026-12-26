@@ -18,6 +18,7 @@ export function createMcpController({ getSessionId, hasSession }) {
     return {
       servers: Array.isArray(serverPayload?.servers) ? serverPayload.servers : [],
       bindings: Array.isArray(bindingPayload?.bindings) ? bindingPayload.bindings : [],
+      agents: Array.isArray(bindingPayload?.agents) ? bindingPayload.agents : [],
     };
   }
 

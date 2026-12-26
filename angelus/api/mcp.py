@@ -64,7 +64,12 @@ def capabilities(server_id: str, request: Request):
     record=_call(lambda:_service(request).store.get_internal(server_id)); return {"capabilities":record.record.capabilities,"probe":record.record.probe}
 
 @router.get("/api/sessions/{session_id}/mcp-bindings")
-def get_bindings(session_id: str, request: Request): return _call(lambda:{"bindings":_service(request).bindings(session_id)})
+def get_bindings(session_id: str, request: Request):
+    service = _service(request)
+    return _call(lambda: {
+        "bindings": service.bindings(session_id),
+        "agents": service.binding_targets(session_id),
+    })
 
 @router.put("/api/sessions/{session_id}/mcp-bindings")
 def put_bindings(session_id: str, request: Request, payload: dict[str, Any] = Body(...)):

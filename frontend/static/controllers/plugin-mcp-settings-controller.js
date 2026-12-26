@@ -8,7 +8,7 @@
 import { $, escapeHtml } from "../components/dom.js?v=dom-selectors-1";
 import { t } from "../i18n.js";
 import { createPluginController } from "./plugin-controller.js";
-import { createMcpController } from "./mcp-controller.js?v=settings-integrations-1";
+import { createMcpController } from "./mcp-controller.js?v=mcp-agent-targets-1";
 import { loadPlugins, unloadPlugin } from "../plugins.js?v=plugin-tab-7";
 import { connectMcpOauth, disconnectMcpOauth } from "../runtime/mcp-api.js";
 
@@ -29,6 +29,7 @@ export function createPluginMcpSettings({ getActivePane, shell = {} } = {}) {
  let detailPluginKey = "";
  let mcpServersState = [];
  let mcpBindingsState = [];
+ let mcpAgentsState = [];
  let mcpSessionId = null;
  let selectedMcpServerId = "";
  let mcpQuery = "";
@@ -377,7 +378,7 @@ export function createPluginMcpSettings({ getActivePane, shell = {} } = {}) {
 
  function mcpStatusInfo(server) {
  if (server?.probe?.ok) return { label: t("integrations.connected"), state: "active" };
- if (server?.probe?.checked_at) return { label: t("integrations.connectionFailed"), state: "error" };
+ if (server?.probe?.checked_at) return { label: t("integrations.connectionFailed"), state: "warning" };
  return { label: t("integrations.unverified"), state: "" };
  }
 
@@ -406,6 +407,13 @@ export function createPluginMcpSettings({ getActivePane, shell = {} } = {}) {
  if (bindingSave) bindingSave.disabled = mcpSaving || !canBind;
  const fields = lookup("mcp-binding-fields");
  if (fields) fields.disabled = mcpSaving || !canBind;
+ const { roles, agent_ids } = mcpSelectedTargets();
+ const hasTargets = roles.length > 0 || agent_ids.length > 0;
+ const access = lookup("mcp-binding-access");
+ if (access) access.hidden = !canBind || hasTargets;
+ fields?.querySelectorAll("[data-mcp-tool]").forEach((input) => {
+ input.disabled = !canBind || mcpSaving || !hasTargets;
+ });
  }
 
  function updateMcpBindingEditor(server, binding = { roles: [], tools: [] }) {
@@ -422,11 +430,25 @@ export function createPluginMcpSettings({ getActivePane, shell = {} } = {}) {
  : !hasSession
  ? t("integrations.bindingNeedsSession")
  : t("integrations.bindingReadyHint");
- const coordinator = lookup("mcp-role-coordinator");
- const worker = lookup("mcp-role-worker");
- const roles = Array.isArray(binding.roles) ? binding.roles : [];
- if (coordinator) coordinator.checked = hasServer && roles.includes("coordinator");
- if (worker) worker.checked = hasServer && roles.includes("worker");
+ const roles = binding.roles || [];
+ lookup("mcp-binding-fields")?.querySelectorAll("[data-mcp-role]").forEach((input) => {
+ const role = input.dataset.mcpRole;
+ input.checked = hasServer && (roles.includes(role) || (role !== "coordinator" && roles.includes("worker")));
+ });
+ const targets = lookup("mcp-agent-targets");
+ if (targets) {
+ const selected = new Set(binding.agent_ids || []);
+ const agents = hasSession && hasServer ? [...mcpAgentsState] : [];
+ const listed = new Set(agents.map((agent) => agent.id));
+ for (const id of selected) {
+ if (!listed.has(id)) agents.push({ id, kind: "missing" });
+ }
+ const labels = { coordinator: "agentIdentity.coordinator", workflow: "agentNav.workflow", subagent: "agentIdentity.subagent", unknown: "agentIdentity.unclassified", missing: "integrations.agentUnavailable" };
+ targets.innerHTML = agents.length ? agents.map(({ id, kind }) =>
+ `<label><input type="checkbox" data-mcp-agent="${escapeHtml(id)}"${selected.has(id) ? " checked" : ""} /> <span>${escapeHtml(id)} <small>· ${escapeHtml(t(labels[kind] || labels.missing))}</small></span></label>`
+ ).join("") : `<p class="empty">${escapeHtml(t("integrations.noAgentTargets"))}</p>`;
+ targets.closest("details").open = selected.size > 0;
+ }
  if (toolsHost) {
  const tools = Array.isArray(server?.capabilities?.tools) ? server.capabilities.tools : [];
  if (!hasServer) {
@@ -527,7 +549,7 @@ export function createPluginMcpSettings({ getActivePane, shell = {} } = {}) {
  list.innerHTML = visible.map((server) => {
  const selected = server.id === selectedMcpServerId;
  const status = mcpStatusInfo(server);
- const dot = server.probe?.ok ? "active" : server.probe?.checked_at ? "error" : "discovered";
+ const dot = status.state || "discovered";
  return `<button type="button" class="plugin-status-card ${selected ? "selected" : ""}" data-mcp-server="${escapeHtml(server.id)}" aria-pressed="${selected}"><i class="plugin-status-dot ${dot}"></i><span><strong>${escapeHtml(server.name || server.id)}</strong><small>${escapeHtml(server.transport)} · ${escapeHtml(status.label)}</small></span></button>`;
  }).join("");
  list.querySelectorAll("[data-mcp-server]").forEach((button) => button.addEventListener("click", () => selectMcpServer(button.dataset.mcpServer, { reveal: true })));
@@ -540,6 +562,7 @@ export function createPluginMcpSettings({ getActivePane, shell = {} } = {}) {
  if (ticket !== mcpLoadTicket) return;
  mcpServersState = state.servers;
  mcpBindingsState = state.bindings;
+ mcpAgentsState = state.agents;
  renderMcpServerList();
  const current = mcpServersState.some((server) => server.id === selectedMcpServerId) ? selectedMcpServerId : mcpServersState[0]?.id || "";
  if (current) selectMcpServer(current);
@@ -547,14 +570,22 @@ export function createPluginMcpSettings({ getActivePane, shell = {} } = {}) {
  if (!mcpServersState.length) setMcpFeedback();
  }
 
- /** Persist the captured session's roles and checked tool allowlist. */
+ function mcpSelectedTargets() {
+ const fields = lookup("mcp-binding-fields");
+ return {
+ roles: Array.from(fields?.querySelectorAll("[data-mcp-role]:checked") || [], input => input.dataset.mcpRole),
+ agent_ids: Array.from(fields?.querySelectorAll("[data-mcp-agent]:checked") || [], input => input.dataset.mcpAgent),
+ };
+ }
+
+ /** Build the captured Session's binding set from selected targets and tools. */
  function mcpBindingPayload(serverId) {
- const roles = [];
- if (lookup("mcp-role-coordinator")?.checked) roles.push("coordinator");
- if (lookup("mcp-role-worker")?.checked) roles.push("worker");
+ const targets = mcpSelectedTargets();
  const tools = [...document.querySelectorAll("[data-mcp-tool]:checked")].map((input) => input.dataset.mcpTool);
  const bindings = mcpBindingsState.filter((item) => item.server_id !== serverId);
- if (serverId && roles.length) bindings.push({ server_id: serverId, roles, tools });
+ if (serverId && (targets.roles.length || targets.agent_ids.length)) {
+ bindings.push({ server_id: serverId, ...targets, tools });
+ }
  return bindings;
  }
 
@@ -611,22 +642,20 @@ export function createPluginMcpSettings({ getActivePane, shell = {} } = {}) {
  const sessionId = mcpSessionId;
  if (!server) { setMcpFeedback(t("integrations.noSavedServer"), "error"); return; }
  if (!sessionId) { setMcpFeedback(t("integrations.bindingNeedsSession"), "error"); return; }
- const roles = [];
- if (lookup("mcp-role-coordinator")?.checked) roles.push("coordinator");
- if (lookup("mcp-role-worker")?.checked) roles.push("worker");
- const tools = [...document.querySelectorAll("[data-mcp-tool]:checked")].map((input) => input.dataset.mcpTool);
+ const bindings = mcpBindingPayload(serverId);
+ const binding = bindings.find((item) => item.server_id === serverId);
  const discovered = Array.isArray(server.capabilities?.tools) ? server.capabilities.tools : [];
- if (roles.length && discovered.length && !tools.length) {
+ if (binding && discovered.length && !binding.tools.length) {
  setMcpFeedback(t("integrations.minimumTool"), "error");
  return;
  }
  mcpSaving = true;
  syncMcpAvailability();
  try {
- const bindings = mcpBindingPayload(serverId);
- await mcpController.saveBindings(bindings, sessionId);
- mcpBindingsState = bindings;
- setMcpFeedback(roles.length ? t("integrations.bindingSaved") : t("integrations.bindingDisabled"), "success");
+ const result = await mcpController.saveBindings(bindings, sessionId);
+ if (sessionId !== mcpSessionId) return;
+ mcpBindingsState = result.bindings;
+ setMcpFeedback(binding ? t("integrations.bindingSaved") : t("integrations.bindingDisabled"), "success");
  } catch (error) {
  setMcpFeedback(t("integrations.bindingSaveFailed", { detail: error.message }), "error");
  } finally {
@@ -710,6 +739,9 @@ export function createPluginMcpSettings({ getActivePane, shell = {} } = {}) {
  lookup("new-mcp-server")?.addEventListener("click", () => resetMcpForm({ reveal: true }));
  lookup("mcp-server-form")?.addEventListener("submit", (event) => saveMcpServer(event));
  lookup("mcp-binding-form")?.addEventListener("submit", (event) => saveMcpBinding(event));
+ lookup("mcp-binding-fields")?.addEventListener("change", (event) => {
+ if (event.target.matches("[data-mcp-role],[data-mcp-agent]")) syncMcpAvailability();
+ });
  lookup("probe-mcp-server")?.addEventListener("click", async () => {
  const id = lookup("mcp-server-id")?.value || "";
  if (!id) return;
@@ -718,9 +750,9 @@ export function createPluginMcpSettings({ getActivePane, shell = {} } = {}) {
  const server = await mcpController.probe(id);
  await loadMcpConsole();
  selectMcpServer(id);
- setMcpFeedback(server.probe?.ok ? t("integrations.probeOk") : t("integrations.probeFailed", { detail: server.probe?.error || t("integrations.unknownError") }), server.probe?.ok ? "success" : "error");
+ setMcpFeedback(server.probe?.ok ? t("integrations.probeOk") : t("integrations.probeFailed", { detail: server.probe?.error || t("integrations.unknownError") }), server.probe?.ok ? "success" : "warning");
  } catch (error) {
- setMcpFeedback(t("integrations.probeFailed", { detail: error.message }), "error");
+ setMcpFeedback(t("integrations.probeFailed", { detail: error.message }), "warning");
  }
  });
  lookup("connect-mcp-oauth")?.addEventListener("click", async () => {

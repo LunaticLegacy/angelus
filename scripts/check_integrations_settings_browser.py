@@ -42,6 +42,10 @@ with tempfile.TemporaryDirectory(prefix='integrations-browser-') as tmp:
     app=FastAPI()
     servers=[{'id':'server1','name':'filesystem','transport':'stdio','command':'echo','args':[],'headers':[],'env':[],'capabilities':{'tools':['read_file','list_files']}}]
     bindings={'alpha':[], 'beta':[]}
+    agents={
+        'alpha': [{'id':'charlie','kind':'workflow'},{'id':'builder','kind':'subagent'}],
+        'beta': [{'id':'beta-only','kind':'workflow'}],
+    }
     calls=[]
     plugin={'id':'demo','name':'demo','display_name':'Demo Plugin','version':'1.0.0','state':'inactive','enabled':False,'registered':True,'settings_available':True,'permissions_requested':[],'permissions_granted':[],'kind':'tool'}
     settings={'limit':2}
@@ -53,11 +57,14 @@ with tempfile.TemporaryDirectory(prefix='integrations-browser-') as tmp:
         if path=='/api/mcp/servers/server1' and request.method=='PUT':
             body=await request.json();calls.append(('config',body));servers[0].update(body);servers[0]['headers']=[];servers[0]['env']=[]
             return JSONResponse(servers[0])
+        if path=='/api/mcp/servers/server1/probe' and request.method=='POST':
+            servers[0]['probe']={'ok':False,'checked_at':time.time(),'error':'connection refused'}
+            return JSONResponse(servers[0])
         if path.endswith('/mcp-bindings'):
             sid=path.split('/')[3]
             if request.method=='PUT':
                 body=await request.json();bindings[sid]=body['bindings'];calls.append(('binding',sid))
-            return JSONResponse({'bindings':bindings[sid]})
+            return JSONResponse({'bindings':bindings[sid], 'agents':agents[sid]})
         if path=='/api/plugins/status':return JSONResponse({'plugins':[plugin]})
         if path=='/api/plugins/demo/settings':
             if request.method=='PUT':settings.update(await request.json())
@@ -137,15 +144,37 @@ with tempfile.TemporaryDirectory(prefix='integrations-browser-') as tmp:
         click('#save-mcp-server')
         wait("return document.getElementById('mcp-feedback').classList.contains('success')")
         assert [c[0] for c in calls]==['config'],calls
+        click('#probe-mcp-server')
+        wait("return document.getElementById('mcp-feedback').classList.contains('warning')")
+        assert js("return !document.getElementById('mcp-feedback').classList.contains('error') && document.getElementById('mcp-feedback').textContent.includes('连接测试失败')")
+        assert js("return document.querySelector('[data-mcp-server=server1] .plugin-status-dot')?.classList.contains('warning')")
         click('[data-mcp-tab=binding]')
         assert js("return document.getElementById('mcp-binding-session').textContent.includes('Alpha')")
         js("document.getElementById('mcp-feedback').className='plugin-settings-feedback'")
         click('[data-session-select=beta]')
         wait("return document.getElementById('agent-location').textContent.includes('Beta')")
         assert js("return document.getElementById('mcp-binding-session').textContent.includes('Alpha')")
-        click('#mcp-role-worker');click('#save-mcp-binding')
+        assert js("return document.querySelector('[data-mcp-tool]').disabled")
+        assert js("return !document.getElementById('mcp-binding-access').hidden")
+        click('.mcp-agent-targets summary')
+        assert js("return !document.querySelector('[data-mcp-agent=beta-only]')")
+        click('[data-mcp-agent=charlie]')
+        assert js("return !document.querySelector('[data-mcp-tool]').disabled")
+        click('#save-mcp-binding')
         wait("return document.getElementById('mcp-feedback').classList.contains('success')")
         assert calls[-1]==('binding','alpha') and not bindings['beta'],calls
+        assert bindings['alpha']==[{
+            'server_id':'server1','roles':[],'agent_ids':['charlie'],'tools':['read_file','list_files'],
+        }]
+        click('[data-mcp-agent=charlie]')
+        click('[data-mcp-role=subagent]')
+        click('#save-mcp-binding')
+        wait("return document.getElementById('mcp-feedback').classList.contains('success') && !document.getElementById('save-mcp-binding').disabled")
+        assert bindings['alpha'][0]['roles']==['subagent'] and not bindings['alpha'][0]['agent_ids']
+        click('[data-mcp-role=subagent]')
+        click('#save-mcp-binding')
+        wait("return document.getElementById('mcp-feedback').classList.contains('success') && !document.getElementById('save-mcp-binding').disabled")
+        assert not bindings['alpha']
         js("document.getElementById('mcp-search').value='nothing';document.getElementById('mcp-search').dispatchEvent(new Event('input',{bubbles:true}))")
         assert js("return document.querySelectorAll('[data-mcp-server]').length===0")
         click('[data-settings-section=plugins]')
