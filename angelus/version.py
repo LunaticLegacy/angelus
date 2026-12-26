@@ -32,5 +32,5 @@ def runtime_versions() -> RuntimeVersions:
     return RuntimeVersions(
         angelus_version=ANGELUS_VERSION,
         llmfetcher_version=llmfetcher_version,
-        llmfetcher_compatibility=">=0.7.1,<0.8.0",
+        llmfetcher_compatibility=">=0.7.2,<0.8.0",
     )

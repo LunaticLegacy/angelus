@@ -43,7 +43,7 @@ dependencies = [
 
 [[package]]
 name = "angelus-desktop"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "tauri",
  "tauri-build",

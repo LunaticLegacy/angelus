@@ -1,7 +1,7 @@
 {
   "name": "angelus-desktop",
   "private": true,
-  "version": "0.7.0",
+  "version": "0.7.1",
   "description": "Tauri desktop shell for the Angelus local Agent workbench",
   "scripts": {
     "tauri": "tauri",

@@ -237,7 +237,7 @@ See [INDEX.md](INDEX.md) for the repository map, [docs/semantic-map.md](docs/sem
 
 ## Status and roadmap
 
-- **Current source version**: `0.7.0` (the source of truth is `angelus/_version.py` and GitHub Releases; see [CHANGELOG.md](CHANGELOG.md)). The project is under active development, and persistence formats and UI may still change.
+- **Current source version**: `0.7.1` (the source of truth is `angelus/_version.py` and GitHub Releases; see [CHANGELOG.md](CHANGELOG.md)). The project is under active development, and persistence formats and UI may still change.
 - **CI**: covers Python 3.12 and 3.14 plus frontend/desktop build checks.
 
 **Next priorities**
