@@ -11,7 +11,7 @@ import { agentIdentity } from "../components/agent-identity.js?v=agent-semantics
 import { escapeHtml } from "../components/dom.js?v=dom-selectors-1";
 import { createChatView } from "../components/chat-view.js?v=round-stream-2";
 import { createSlashPalette } from "../components/slash-palette.js?v=slash-palette-1";
-import { createComposerScope } from "../components/composer-scope.js?v=composer-scope-7";
+import { createComposerScope } from "../components/composer-scope.js?v=composer-scope-8";
 import { createImageComposer } from "../components/image-composer.js?v=pane-drafts-2";
 import { createFileComposer } from "../components/file-composer.js?v=pane-drafts-1";
 import { renderTaskPlanItem } from "../components/task-plan-view.js?v=task-plan-1";
@@ -23,7 +23,7 @@ import { createAgentStateController } from "./agent-state-controller.js";
 import { createEventStream, EVENT_STREAM_CLOSED } from "../runtime/backend-bridge.js";
 import { listMessages, uploadSessionImage, uploadSessionArtifact } from "../runtime/session-api.js?v=session-archive-2";
 import { loadRunProfile, saveRunProfile } from "../runtime/settings-api.js";
-import { getAgents, getGraph, getGraphOptional, getWorkflow, getPlan, getTrace, getUsage, previewContext, getTraceStreams, getTraceStream } from "../runtime/inspector-api.js?v=trace-1";
+import { getAgents, getGraph, getGraphOptional, getWorkflow, getPlan, getTrace, getUsage, getContextBlocks, getTraceStreams, getTraceStream } from "../runtime/inspector-api.js?v=blocks-2";
 import { getRunStatus } from "../runtime/run-api.js?v=mcp-approval-1";
 import { t, translateRuntime } from "../i18n.js";
 
@@ -100,7 +100,7 @@ export function createSessionPane({
  let runActive = false;
  let runRetryCount =0;
  let contextOrderTicket =0;
- let contextOrder = { sessionId: "", rows: [], handler: "", error: "", busy: false };
+ let contextOrder = { sessionId: "", rows: [], handler: "", error: "", busy: false, dirty: false };
  let compacting = false;
  let steerStatusTimer = null;
  let steerHintText = "运行中 —指令会在安全的轮次边界生效";
@@ -1016,7 +1016,7 @@ export function createSessionPane({
  if (isActivePane()) settingsShell.setProfileWorkspaceId(selected);
  composerScope?.refresh();
  contextOrderTicket +=1;
- contextOrder = { sessionId: "", rows: [], handler: "", error: "", busy: false };
+ contextOrder = { sessionId: "", rows: [], handler: "", error: "", busy: false, dirty: false };
  historyGeneration +=1;
  runStreamController.reset();
  streamController.reset();
@@ -1534,10 +1534,10 @@ export function createSessionPane({
  }
  }
 
- async function loadContextOrder() {
+ async function loadContextOrder({ fresh = false } = {}) {
  const target = sessionId;
  if (!target) {
- contextOrder = { sessionId: "", rows: [], handler: "", error: "尚未选择会话，无法读取上下文块。", busy: false };
+ contextOrder = { sessionId: "", rows: [], handler: "", error: "尚未选择会话，无法读取上下文块。", busy: false, dirty: false };
  composerScope?.refresh();
  return;
  }
@@ -1545,12 +1545,12 @@ export function createSessionPane({
  contextOrder = { ...contextOrder, sessionId: target, busy: true, error: "" };
  composerScope?.refresh();
  try {
- const preview = await previewContext(target, "coordinator");
+ const preview = await getContextBlocks(target, "coordinator", { fresh });
  if (ticket !== contextOrderTicket) return;
- contextOrder = { sessionId: target, rows: preview.blocks || [], handler: preview.context_handler || "", error: "", busy: false };
+ contextOrder = { sessionId: target, rows: preview.blocks || [], handler: preview.context_handler || "", error: "", busy: false, dirty: false };
  } catch (error) {
  if (ticket !== contextOrderTicket) return;
- contextOrder = { sessionId: target, rows: [], handler: "", error: contextOrderFailure(error.message), busy: false };
+ contextOrder = { sessionId: target, rows: [], handler: "", error: contextOrderFailure(error.message), busy: false, dirty: false };
  }
  composerScope?.refresh();
  }
@@ -1560,11 +1560,11 @@ export function createSessionPane({
  if (text.includes("尚未选择会话")) return text;
  return `读取上下文块失败：${text}`;
  }
- async function persistContextOrder(priorities) {
+ async function persistContextOrder(priorities, loaded = null) {
  const target = sessionId;
  if (!target) throw new Error("尚未选择会话");
  const url = `/api/sessions/${encodeURIComponent(target)}/run-profile`;
- const profile = await loadRunProfile(url);
+ const profile = loaded || await loadRunProfile(url);
  const settings = { ...(profile.effective || {}), context_block_order: priorities };
  ["connector_id", "provider", "model", "api_url", "api_key", "context_settings", "enable_shell", "enable_swarm"].forEach((key) => delete settings[key]);
  const saved = await saveRunProfile(url, { settings });
@@ -1574,11 +1574,24 @@ export function createSessionPane({
  return saved;
  }
  async function saveContextOrder(rows) {
+ const target = sessionId;
+ if (!target) throw new Error("尚未选择会话");
+ const url = `/api/sessions/${encodeURIComponent(target)}/run-profile`;
+ const profile = await loadRunProfile(url);
  const priorities = {};
  rows.forEach((row, index) => { priorities[row.source] = (index +1) *10; });
- return persistContextOrder(priorities);
+ // The editor lists only rows the composed request can show, while the saved
+ // table may also place sources that render nothing right now (plugin skills,
+ // notes, ...). Keep those behind the visible rows in their previous relative
+ // order instead of deleting them with every save.
+ let next = rows.length *10;
+ Object.entries((profile.effective || {}).context_block_order || {})
+ .filter(([source]) => !(source in priorities))
+ .sort((left, right) => (Number(left[1]) - Number(right[1])) || left[0].localeCompare(right[0]))
+ .forEach(([source]) => { next += 10; priorities[source] = next; });
+ return persistContextOrder(priorities, profile);
  }
- async function reorderContextBlocks(from, to) {
+ function reorderContextBlocks(from, to) {
  const rows = contextOrder.rows || [];
  if (!sessionId || contextOrder.busy) return;
  if (!Number.isInteger(from) || !Number.isInteger(to)) return;
@@ -1586,20 +1599,33 @@ export function createSessionPane({
  const next = [...rows];
  const [moved] = next.splice(from,1);
  next.splice(to,0, moved);
- const previous = rows;
- contextOrder = { ...contextOrder, rows: next, busy: true, error: "" };
+ // A move stays local. Every commit re-reads a whole context preview, so an
+ // arrangement is committed once instead of once per arrow click.
+ contextOrder = { ...contextOrder, rows: next, dirty: true, error: "" };
  composerScope?.refresh();
- try { await saveContextOrder(next); }
+ }
+ async function applyContextOrder() {
+ const rows = contextOrder.rows || [];
+ const target = sessionId;
+ if (!target || contextOrder.busy || !contextOrder.dirty) return;
+ contextOrder = { ...contextOrder, busy: true, error: "" };
+ composerScope?.refresh();
+ try { await saveContextOrder(rows); }
  catch (error) {
  trace("保存上下文块顺序失败", error.message);
- contextOrder = { ...contextOrder, rows: previous, busy: false, error: `保存顺序失败：${error.message}` };
+ contextOrder = { ...contextOrder, busy: false, error: `保存顺序失败：${error.message}` };
  composerScope?.refresh();
  return;
  }
- await loadContextOrder();
+ if (sessionId !== target) return;
+ // Saved priorities are strictly increasing, so the stored order is exactly
+ // this arrangement: drop the pending flags without re-reading the preview.
+ contextOrder = { ...contextOrder, busy: false, dirty: false, error: "", rows: rows.map((row) => ({ ...row, unlisted: false })) };
+ composerScope?.refresh();
  }
  async function resetContextOrder() {
  if (!sessionId || contextOrder.busy) return;
+ const target = sessionId;
  contextOrder = { ...contextOrder, busy: true, error: "" };
  composerScope?.refresh();
  try { await persistContextOrder({}); }
@@ -1609,7 +1635,14 @@ export function createSessionPane({
  composerScope?.refresh();
  return;
  }
- await loadContextOrder();
+ if (sessionId !== target) return;
+ // Clearing the table makes every source fall back to the default priority
+ // its own row already carries, so the arrangement is derivable without
+ // rebuilding an Agent just to re-read the same rows in another order.
+ const rows = (contextOrder.rows || []).map((row) => ({ ...row, priority: row.default_priority, unlisted: true }));
+ rows.sort((left, right) => (left.priority - right.priority) || (left.position_value - right.position_value));
+ contextOrder = { ...contextOrder, rows, busy: false, dirty: false, error: "" };
+ composerScope?.refresh();
  }
 
  slashPalette = createSlashPalette({
@@ -1646,9 +1679,11 @@ export function createSessionPane({
  if (field) field.value = text;
  settingsShell.persistSettings({}, paneScope).catch((error) => trace("保存运行档案失败", error.message));
  },
- onReorder: (from, to) => { reorderContextBlocks(from, to).catch((error) => trace("保存上下文块顺序失败", error.message)); },
+ onReorder: (from, to) => { reorderContextBlocks(from, to); },
+ onApplyOrder: () => { applyContextOrder().catch((error) => trace("保存上下文块顺序失败", error.message)); },
  onResetOrder: () => { resetContextOrder().catch((error) => trace("重置上下文块顺序失败", error.message)); },
- onOpen: (target) => { composerAdd.close(); slashPalette?.close(); if (target === "tools") loadContextOrder().catch((error) => trace("读取上下文块失败", error.message)); },
+ onRefreshOrder: () => { loadContextOrder({ fresh: true }).catch((error) => trace("读取上下文块失败", error.message)); },
+ onOpen: (target) => { composerAdd.close(); slashPalette?.close(); if (target === "tools" && !contextOrder.dirty) loadContextOrder().catch((error) => trace("读取上下文块失败", error.message)); },
  });
  composerScope.refresh();
 

@@ -31,6 +31,18 @@ export function previewContext(sessionId, agentId, { message = "", contextHandle
   if (contextHandler) body.context_handler = contextHandler;
   return apiPost(sessionPath(sessionId, `/agents/${encodeURIComponent(agentId)}/context/request-preview`), body);
 }
+export function getContextBlocks(sessionId, agentId, { contextHandler = "", fresh = false } = {}) {
+  const query = new URLSearchParams();
+  if (contextHandler) query.set("context_handler", contextHandler);
+  // `fresh` asks the backend to recompose instead of answering from its cache,
+  // which is what the order panel's refresh button needs when the Session
+  // changed behind the editor's back.
+  if (fresh) query.set("fresh", "1");
+  const search = query.toString();
+  return apiJson(
+    `${sessionPath(sessionId, `/agents/${encodeURIComponent(agentId)}/context/blocks`)}${search ? `?${search}` : ""}`
+  );
+}
 export const getCompactionInput = (sessionId, agentId) => apiJson(sessionPath(sessionId, `/agents/${encodeURIComponent(agentId)}/context/compaction-input`));
 export function getCalls(sessionId, agentId, { executionId = "", limit = 200 } = {}) {
   const query = new URLSearchParams({ limit: String(limit) });

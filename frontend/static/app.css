@@ -1018,8 +1018,12 @@ html:has(body.external-hub-page){height:auto;overflow:auto}.external-hub-page{mi
 /* Context block order: a row's position is the value it edits, so the list is
    the editor. Moves are buttons because a popover must stay keyboard-reachable. */
 .order-head { margin-top:11px; padding-top:9px; border-top:1px solid var(--line); }
-.order-reset { flex:none; padding:1px 8px; border:1px solid var(--line2); border-radius:6px; background:var(--panel2); color:var(--muted); font-size:var(--fs-micro); }
-.order-reset:hover:not(:disabled) { border-color:var(--purple); color:var(--text); }
+.order-reset, .order-refresh { flex:none; padding:1px 8px; border:1px solid var(--line2); border-radius:6px; background:var(--panel2); color:var(--muted); font-size:var(--fs-micro); }
+.order-reset:hover:not(:disabled), .order-refresh:hover:not(:disabled) { border-color:var(--purple); color:var(--text); }
+.order-actions { display:flex; align-items:center; gap:6px; }
+.order-apply { flex:none; padding:1px 8px; border:1px solid var(--purple); border-radius:6px; background:var(--accent-wash); color:var(--purple); font-size:var(--fs-micro); }
+.order-apply:hover:not(:disabled) { color:var(--text); }
+.order-pending { color:var(--purple); font-size:var(--fs-micro); }
 .order-list { display:grid; gap:3px; margin:8px 0 0; padding:0; list-style:none; }
 .order-row { display:grid; grid-template-columns:22px minmax(0,1fr) auto 20px 20px; align-items:center; gap:6px; padding:4px 6px; border:1px solid var(--line); border-radius:7px; background:var(--surface-raised); font-size:var(--fs-micro); }
 .order-row.is-absent { opacity:.62; }
