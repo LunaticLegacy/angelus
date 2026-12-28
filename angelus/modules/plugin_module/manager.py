@@ -129,6 +129,23 @@ class PluginManager:
         self._discovery_roots = tuple(roots)
         self._loaded: dict[str, LoadedPlugin] = {}
         self._lock = threading.RLock()
+        self._revision = 0
+
+    @property
+    def revision(self) -> int:
+        """Return a counter that changes whenever plugin runtime state changes.
+
+        Returns:
+            Monotonic integer bumped by load, unload, settings saves and panel
+            actions, so cached context projections can tell that plugin
+            contributed blocks may have changed without polling plugins.
+        """
+        return self._revision
+
+    def _bump(self) -> None:
+        """Record one change to plugin runtime state."""
+        with self._lock:
+            self._revision += 1
 
     def rescan(self) -> tuple[DiscoveredPlugin, ...]:
         """Discover managed and local development manifests without imports.
@@ -255,6 +272,7 @@ class PluginManager:
                 return _status(manifest, updated, "active", "")
             loaded = self._load(manifest, updated)
             self._loaded[manifest.name] = loaded
+            self._bump()
             return _status(manifest, updated, "active", "")
 
     def unload(self, plugin_id: str) -> dict[str, object]:
@@ -286,6 +304,7 @@ class PluginManager:
                         pass
                 if loaded.module_name:
                     _remove_plugin_modules(loaded.module_name)
+                self._bump()
             updated = PluginRecord(record.id, record.name, record.package_path, False, record.permissions_granted, record.settings)
             self.store.put(updated)
             return _status(manifest, updated, "inactive", "")
@@ -363,6 +382,7 @@ class PluginManager:
         settings = _validate_settings(manifest, values)
         updated = PluginRecord(record.id, record.name, record.package_path, record.enabled, record.permissions_granted, settings)
         self.store.put(updated)
+        self._bump()
         return {"id": updated.id, "name": updated.name, "settings": _settings_json(updated.settings)}
 
     def invoke_panel(
@@ -407,6 +427,10 @@ class PluginManager:
             raise RuntimeError(f"plugin panel action failed: {type(exc).__name__}: {exc}") from exc
         if not isinstance(result, PluginUiActionResult):
             raise RuntimeError("plugin panel action must return PluginUiActionResult")
+        # Panel actions own plugin-private state (the skills panel toggles
+        # which context blocks a plugin contributes), so any completed action
+        # may have changed composed rows.
+        self._bump()
         return result
 
     def static_asset(self, name: str, asset: str) -> Path | None:

@@ -331,6 +331,47 @@ class PluginManagerTests(unittest.TestCase):
             manager.load("hello", grant_permissions=False)
             self.assertEqual(["plugin.hello.hello"], [item.id for item in manager._tool_registry.definitions()])
 
+    def test_revision_marks_lifecycle_and_panel_changes(self) -> None:
+        """Cached projections can tell that plugin context state moved.
+
+        Returns:
+            ``None`` after asserting every mutating lifecycle step bumps it.
+        """
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            package = root / "plugins" / "package" / "toggle"
+            package.mkdir(parents=True)
+            _json(package / "manifest.json", {
+                "name": "toggle", "version": "1.0.0", "api_version": "1", "kind": "tool", "entry": "main",
+                "frontend": {"assets": [], "settings": False, "panels": [{
+                    "id": "manage", "title": "Manage", "action": "manage", "fields": [
+                        {"key": "flag", "type": "boolean", "default": False},
+                    ],
+                }]},
+            })
+            (package / "main.py").write_text(
+                "from angelus.modules.plugin_module import PluginUiActionResult\n"
+                "class Plugin:\n"
+                "    def setup(self, runtime): runtime.register_ui_action('manage', lambda request: PluginUiActionResult('OK', str(request.value('flag', False)), 'success'))\n"
+                "    def teardown(self): pass\n"
+                "angelus_plugin = Plugin()\n",
+                encoding="utf-8",
+            )
+            manager = PluginManager(root, ToolRegistry(), root / "dev-plugins")
+            start = manager.revision
+            manager.register("toggle")
+            # Registering only persists the package; nothing executes yet.
+            self.assertEqual(start, manager.revision)
+            manager.load("toggle", grant_permissions=False)
+            loaded = manager.revision
+            self.assertGreater(loaded, start)
+            account = manager.invoke_panel("toggle", "manage", {"flag": True})
+            self.assertEqual("True", account.content)
+            invoked = manager.revision
+            self.assertGreater(invoked, loaded)
+            manager.unload("toggle")
+            self.assertGreater(manager.revision, invoked)
+
     def test_repository_plugin_manifests_match_current_contract(self) -> None:
         """Every bundled source plugin is valid and POFP tools can publish.
 
