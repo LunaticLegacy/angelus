@@ -3,38 +3,38 @@ export default {
   "schema": 1,
   "generatedBy": "scripts/check_i18n_coverage.py",
   "overall": {
-    "percent": 69.7,
-    "displayPercent": 70,
-    "covered": 912,
-    "uncovered": 396,
-    "total": 1308,
+    "percent": 72.5,
+    "displayPercent": 72,
+    "covered": 941,
+    "uncovered": 357,
+    "total": 1298,
     "uncoveredTemplate": 0,
-    "uncoveredScript": 396,
+    "uncoveredScript": 357,
     "templateCovered": 354,
     "templateRuntimeCovered": 2
   },
   "keys": {
-    "total": 936,
-    "used": 912,
+    "total": 965,
+    "used": 941,
     "unused": 24,
-    "literal": 510
+    "literal": 539
   },
   "locales": {
     "zh-CN": {
-      "translated": 936,
-      "total": 936,
+      "translated": 965,
+      "total": 965,
       "percent": 100.0
     },
     "en": {
-      "translated": 936,
-      "total": 936,
+      "translated": 965,
+      "total": 965,
       "percent": 100.0
     }
   },
   "areas": [
     {
       "id": "shell",
-      "count": 136
+      "count": 97
     },
     {
       "id": "chat",
@@ -69,10 +69,6 @@ export default {
     {
       "file": "components\\notes-view.js",
       "count": 45
-    },
-    {
-      "file": "controllers\\app-shell-controller.js",
-      "count": 39
     },
     {
       "file": "slash.js",
@@ -121,6 +117,10 @@ export default {
     {
       "file": "controllers\\run-stream-controller.js",
       "count": 5
+    },
+    {
+      "file": "components\\trace-view.js",
+      "count": 4
     }
   ],
   "files": [
@@ -135,10 +135,6 @@ export default {
     {
       "file": "components\\notes-view.js",
       "count": 45
-    },
-    {
-      "file": "controllers\\app-shell-controller.js",
-      "count": 39
     },
     {
       "file": "slash.js",
@@ -218,13 +214,13 @@ export default {
     }
   ],
   "unfinished": {
-    "total": 396,
+    "total": 357,
     "template": 0,
-    "script": 396,
+    "script": 357,
     "areas": [
       {
         "id": "shell",
-        "count": 136
+        "count": 97
       },
       {
         "id": "chat",
