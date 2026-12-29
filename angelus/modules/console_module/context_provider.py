@@ -12,7 +12,7 @@ from llmfetcher.context_handlers import (
 )
 
 from ..context_module import ContextProviderRegistration, ContextProviderRequest
-from .console_state import ConsoleState, PlanItem, TaskPlan
+from .console_state import DEFAULT_PRIORITY, ConsoleState, PlanItem, TaskPlan
 
 if TYPE_CHECKING:
     from ..session_module.session_handler import Session
@@ -160,14 +160,39 @@ def _render_plan(
 
 
 def _item_line(item: PlanItem, depth: int) -> str:
-    """Render one task with its status, identity and bounded description."""
+    """Render one task with its status, identity, hints and bounded description."""
     parts = [f"- [{item.status}] {item.id}"]
     if item.title:
         parts.append(f"| {_text(item.title)}")
+    hints = _item_hints(item)
+    if hints:
+        parts.append(f"| {hints}")
     if item.description:
         description = " ".join(item.description.split())[:_DESCRIPTION_CHARACTERS]
         parts.append(f"| {_text(description)}")
     return "  " * depth + " ".join(parts)
+
+
+def _item_hints(item: PlanItem) -> str:
+    """Render the planning hints a task carries past its status.
+
+    The default priority stays out of the block: every task owns one, so
+    spelling ``medium`` out would spend request budget on the answer nothing
+    chose.  A hint the Agent wrote is echoed back, otherwise it could not tell
+    what its last plan call recorded.
+
+    Args:
+        item: Task whose priority and estimate are rendered.
+
+    Returns:
+        Comma-separated ``priority=``/``estimate=`` pairs, or ``""``.
+    """
+    hints: list[str] = []
+    if item.priority and item.priority != DEFAULT_PRIORITY:
+        hints.append(f"priority={_text(item.priority)}")
+    if item.estimated_minutes:
+        hints.append(f"estimate={item.estimated_minutes:g}m")
+    return ", ".join(hints)
 
 
 def _count(items: Sequence[PlanItem]) -> int:

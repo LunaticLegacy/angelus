@@ -536,6 +536,8 @@ class ConsoleState:
 
 _PLAN_STATUSES = {"not_started", "in_progress", "completed", "blocked"}
 _PLAN_PRIORITIES = {"low", "medium", "high", "critical"}
+# Every task owns a priority, so the default is what "unset" decodes to.
+DEFAULT_PRIORITY = "medium"
 _SCHEMA_VERSION = 2
 _BLUEPRINT_FIELDS_V1 = {
     "schema_version", "workers", "connections", "mappers", "routers", "plan",
@@ -666,7 +668,7 @@ def _decode_item(value: object, where: str, *, legacy: bool = False) -> PlanItem
     status = optional_string(item, "status", "not_started", where)
     if status not in _PLAN_STATUSES:
         raise JsonSchemaError(f"{where}.status is not supported: {status}")
-    priority = optional_string(item, "priority", "medium", where)
+    priority = optional_string(item, "priority", DEFAULT_PRIORITY, where)
     if priority not in _PLAN_PRIORITIES:
         raise JsonSchemaError(f"{where}.priority is not supported: {priority}")
     raw_estimate = item.get("estimated_minutes")
@@ -719,7 +721,7 @@ def _normalize_item(value: object, seen: set[str]) -> PlanItem:
         raise ConsoleDomainError("task IDs must be non-empty and unique")
     seen.add(task_id)
     status = str(value.get("status", "not_started"))
-    priority = str(value.get("priority", "medium"))
+    priority = str(value.get("priority", DEFAULT_PRIORITY))
     if status not in _PLAN_STATUSES or priority not in _PLAN_PRIORITIES:
         raise ConsoleDomainError("task has an invalid status or priority")
     raw_children = value.get("subtasks", [])

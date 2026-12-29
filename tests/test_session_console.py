@@ -186,6 +186,19 @@ class SessionConsoleTests(unittest.TestCase):
             names = [tool.name for tool in SessionConsoleTools(session, policy).build()]
             self.assertEqual(names, ["plan_upsert"])
 
+    def test_set_task_plan_schema_names_the_task_fields(self) -> None:
+        """The Agent learns which task fields it may author from the schema."""
+        with TemporaryDirectory() as directory:
+            root = Path(directory); (root / "project").mkdir()
+            core = AngelusCore(state_root=root / "state")
+            core.session_service.create("demo", "Demo", root / "project")
+            session = core.sessions.get("demo")
+            policy = ToolPermissionPolicy(frozenset({"planning"}), frozenset({"set_task_plan"}))
+            tools = {tool.name: tool for tool in SessionConsoleTools(session, policy).build()}
+            description = tools["set_task_plan"].schemas.to_dict()["properties"]["tasks"]["description"]
+            for field in ("priority", "estimated_minutes", "subtasks", "critical"):
+                self.assertIn(field, description)
+
     def test_restart_projects_persisted_agent_context_into_chat_messages(self) -> None:
         """The chat endpoint source survives restart without legacy transcripts.
 
