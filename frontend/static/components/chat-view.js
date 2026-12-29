@@ -1,6 +1,7 @@
 import { $, escapeHtml } from "./dom.js?v=dom-selectors-1";
 import { createMarkdownStream, renderMarkdownInto } from "./markdown-renderer.js";
 import { attachmentImageUrl } from "./image-composer.js?v=pane-drafts-2";
+import { t } from "../i18n.js";
 
 /**
  * Create the transcript view for the Workbench chat panel.
@@ -142,7 +143,7 @@ export function createChatView({ getAgentLabel, getSessionId = () => null, onFol
   async function copyResult(text, button) {
     try {
       await navigator.clipboard.writeText(text);
-      button.textContent = "已复制";
+      button.textContent = t("callReader.copied");
       setTimeout(() => { button.textContent = "复制结果"; }, 1200);
     } catch {
       button.textContent = "复制失败";
@@ -320,15 +321,15 @@ export function createChatView({ getAgentLabel, getSessionId = () => null, onFol
     round_boundary: "轮次边界",
   };
   const TERMINATED_OUTCOME_LABELS = {
-    stopped: "已停止",
-    failed: "失败",
+    stopped: t("runtime.stopped"),
+    failed: t("agentEditor.state.failed"),
     interrupted: "中断",
   };
   const TOOL_STATUS_LABELS = {
-    completed: "已完成",
-    failed: "失败",
+    completed: t("runtime.completed"),
+    failed: t("agentEditor.state.failed"),
     unconfirmed: "结果未确认",
-    not_started: "未开始",
+    not_started: t("plan.status.notStarted"),
     running: "执行中",
     generating: "参数生成中",
   };
@@ -738,7 +739,7 @@ export function createChatView({ getAgentLabel, getSessionId = () => null, onFol
  if (root?.dataset?.pane !== "secondary" && !document.getElementById("load-more-messages")) loadMore.id = "load-more-messages";
       loadMore.className = "load-more-messages";
       loadMore.type = "button";
-      loadMore.textContent = "加载更早消息";
+      loadMore.textContent = t("chat.loadEarlier");
     }
     chat.replaceChildren(loadMore);
     if (!messages.length) {

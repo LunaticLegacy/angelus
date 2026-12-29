@@ -121,7 +121,7 @@ export function createSessionPane({
  const items = document.querySelectorAll(`[data-session-id="${CSS.escape(id)}"]`);
  items.forEach((item) => {
  item.dataset.status = status;
- item.title = `会话状态：${({ idle: "待机", running: "运行中", error: "错误", done: "已完成" })[status] || "待机"}`;
+ item.title = `会话状态：${({ idle: t("agentEditor.state.idle"), running: t("agentEditor.state.running"), error: "错误", done: t("runtime.completed") })[status] || "待机"}`;
  });
  }
  function resizeComposer() {
@@ -177,7 +177,7 @@ export function createSessionPane({
  });
 
  function sessionApi(path, selectedSession = sessionId) {
- if (!selectedSession) throw new Error("尚未选择会话");
+ if (!selectedSession) throw new Error(t("integrations.noSession"));
  return `/api/sessions/${encodeURIComponent(selectedSession)}${path}`;
  }
  function graphEventsUrl(cursor =0) {
@@ -452,7 +452,7 @@ export function createSessionPane({
  function controlTarget(target = {}) {
  const targetSession = target.sessionId || sessionId;
  const targetAgent = target.agentId || selectedAgent;
- if (!targetSession) throw new Error("尚未选择会话");
+ if (!targetSession) throw new Error(t("integrations.noSession"));
  if (!targetAgent) throw new Error("尚未选择 Agent");
  return { targetSession, targetAgent };
  }
@@ -623,7 +623,7 @@ export function createSessionPane({
  if (root?.dataset?.pane !== "secondary" && !document.getElementById("load-more-messages")) button.id = "load-more-messages";
  button.className = "load-more-messages";
  button.type = "button";
- button.textContent = "加载更早消息";
+ button.textContent = t("chat.loadEarlier");
  composedEl("chat")?.prepend(button);
  return button;
  }
@@ -631,7 +631,7 @@ export function createSessionPane({
  const button = composedEl("scroll-to-bottom");
  if (button) button.hidden = following;
  }
- function setMessageHistoryButton(hasMore, text = "加载更早消息") {
+ function setMessageHistoryButton(hasMore, text = t("chat.loadEarlier")) {
  const button = ensureLoadMoreMessagesButton();
  button.hidden = !hasMore;
  button.textContent = text;
@@ -724,7 +724,7 @@ export function createSessionPane({
  if (!isActivePane()) return;
  if (!hasSelectedSession()) {
  traceEvents = []; traceBefore = null; durableEventOffset =0;
- renderInspectorEmpty("请先创建或选择一个会话。");
+ renderInspectorEmpty(t("connectors.needSession"));
  if (composedEl("load-more-trace")) composedEl("load-more-trace").hidden = true;
  return;
  }
@@ -974,7 +974,7 @@ export function createSessionPane({
  const previousTop = chat.scrollTop;
  messageLoadPending = true;
  button.disabled = true;
- button.textContent = "正在加载…";
+ button.textContent = t("agentEditor.loading");
  let failed = false;
  try {
  const page = await listMessages(snapshot.session, { agent: snapshot.agent, before: snapshot.cursor, limit: MESSAGES_PAGE_SIZE });
@@ -996,7 +996,7 @@ export function createSessionPane({
  } finally {
  messageLoadPending = false;
  button.disabled = false;
- if (!failed) button.textContent = "加载更早消息";
+ if (!failed) button.textContent = t("chat.loadEarlier");
  }
  }
  async function rehydrateSelectedView({ reloadAgents = false } = {}) {
@@ -1084,7 +1084,7 @@ export function createSessionPane({
  await restoreRunState();
  if (ticket !== switchTicket) return false;
  refreshActiveInspector();
- if (!runActive) setStatus("准备就绪");
+ if (!runActive) setStatus(t("status.ready"));
  return true;
  } finally {
  if (ticket === switchTicket) {
@@ -1097,7 +1097,7 @@ export function createSessionPane({
 
  async function start(message, images = [], targetSession = sessionId, files = [], targetAgent = selectedAgent) {
  if (!targetSession) {
- setStatus("尚未选择会话", "error");
+ setStatus(t("integrations.noSession"), "error");
  return false;
  }
  if (sessionSwitching) {
@@ -1268,7 +1268,7 @@ export function createSessionPane({
  }
  if (event.type === "agent:failed") {
  const agent = event.agent || "coordinator";
- appendRunErrorBlock(`Agent ${agent} 运行失败`, terminalErrorText(event.data?.error ?? event.message, "未知错误"));
+ appendRunErrorBlock(`Agent ${agent} 运行失败`, terminalErrorText(event.data?.error ?? event.message, t("runtime.unknownError")));
  scheduleGraphPlanReload();
  }
  if (event.type === "agent:control" && event.data?.action === "steer") {
@@ -1359,8 +1359,8 @@ export function createSessionPane({
  const errorEvent = { ...event, type: "agent:error", agent: event.agent || "coordinator" };
  pushTraceEvent(errorEvent); indexTraceEvent(errorEvent); tracePayload(errorEvent); renderAgentSelector(currentAgents);
  const retryNote = runRetryCount >0 ? `（已重试 ${runRetryCount} 次后失败）` : "";
- appendRunErrorBlock("运行失败", `${terminalErrorText(event.message ?? event.data?.error, "未知错误")}${retryNote}`);
- setStatus("运行失败", "error");
+ appendRunErrorBlock(t("runtime.failed"), `${terminalErrorText(event.message ?? event.data?.error, t("runtime.unknownError"))}${retryNote}`);
+ setStatus(t("runtime.failed"), "error");
  finish();
  return;
  }
@@ -1384,7 +1384,7 @@ export function createSessionPane({
  runStreamController?.closeAll?.();
  setRunning(false);
  runRetryCount =0;
- if (!composedEl("status")?.classList.contains("error")) setStatus("准备就绪");
+ if (!composedEl("status")?.classList.contains("error")) setStatus(t("status.ready"));
  }
 
  function showSlashHelp() {
@@ -1416,7 +1416,7 @@ export function createSessionPane({
  async function runStop() {
  const targetSession = sessionId;
  const targetAgent = selectedAgent;
- if (!targetSession) throw new Error("尚未选择会话");
+ if (!targetSession) throw new Error(t("integrations.noSession"));
  const receipt = await runController.control({ agent_id: targetAgent, action: "stop", reason: "user_requested" }, targetSession);
  const stop = composedEl("stop");
  if (stop && targetSession === sessionId) stop.disabled = true;
@@ -1426,7 +1426,7 @@ export function createSessionPane({
  async function runForceStop() {
  const targetSession = sessionId;
  const targetAgent = selectedAgent;
- if (!targetSession) throw new Error("尚未选择会话");
+ if (!targetSession) throw new Error(t("integrations.noSession"));
  const label = targetAgent === "all" ? "整个运行" : targetAgent;
  if (!confirm(`强行停止 ${label}？`)) return;
  const stop = composedEl("stop"), force = composedEl("force-stop");
@@ -1436,7 +1436,7 @@ export function createSessionPane({
  }
  async function runCompact(agent = "coordinator") {
  if (compacting) { setStatus("压缩已在进行中…", "running"); return; }
- if (!sessionId) { setStatus("尚未选择会话", "error"); return; }
+ if (!sessionId) { setStatus(t("integrations.noSession"), "error"); return; }
  const composer = composedEl("composer"), input = composedEl("message");
  if (composer?.hidden) { setStatus("运行结束后才能压缩上下文", "error"); return; }
  compacting = true;
@@ -1444,7 +1444,7 @@ export function createSessionPane({
  const startedSession = sessionId;
  try {
  setStatus("正在压缩上下文…", "running");
- trace("上下文压缩", `开始压缩 ${agent} 的上下文…`);
+ trace(t("callReader.compaction"), `开始压缩 ${agent} 的上下文…`);
  const response = await runController.compact(agent, startedSession);
  if (sessionId !== startedSession) return;
  if (!response.ok || !response.body) {
@@ -1483,7 +1483,7 @@ export function createSessionPane({
  const diagnostic = error ? `${detail}\n原因：${error}` : detail;
  setStatus(detail, "error"); trace("压缩失败", diagnostic); appendRunErrorBlock("上下文压缩失败", diagnostic, rawContent);
  } else if (stage === "done") {
- setStatus(detail, "idle"); trace("上下文压缩", detail); loadInspectorAgents().catch(() => {});
+ setStatus(detail, "idle"); trace(t("callReader.compaction"), detail); loadInspectorAgents().catch(() => {});
  } else setStatus(detail, "running");
  }
  const slashHandlers = {
@@ -1534,7 +1534,7 @@ export function createSessionPane({
  function handleRunGraphEvent(event) {
  applyRunGraphEvent(event);
  scheduleGraphPlanReload();
- if (event.type === "node.state_changed" && event.data?.to === "failed") appendRunErrorBlock(`Agent ${event.node_id || "未知"} 运行失败`, terminalErrorText(event.data?.error ?? event.data?.message, "未知错误"));
+ if (event.type === "node.state_changed" && event.data?.to === "failed") appendRunErrorBlock(`Agent ${event.node_id || t("agentEditor.unknown")} 运行失败`, terminalErrorText(event.data?.error ?? event.data?.message, t("runtime.unknownError")));
  if (event.type === "run.state_changed" && ["completed", "failed", "stopped", "interrupted"].includes(event.data?.to)) {
  loadHistory().catch((error) => trace("会话历史刷新失败", error.message));
  loadTrace(true).catch((error) => trace("Trace 刷新失败", error.message));
@@ -1564,8 +1564,8 @@ export function createSessionPane({
  setWorkspaceIndicator(requestedSession, "error");
  setStatus("上次运行失败", "error");
  appendRunErrorBlock("上次运行失败", terminalErrorText(status?.error ?? currentRunGraph.error, ""));
- } else if (runState === "completed") { setWorkspaceIndicator(requestedSession, "done"); setStatus("已完成"); }
- else if (runState === "stopped") { setWorkspaceIndicator(requestedSession, "done"); setStatus("已停止"); }
+ } else if (runState === "completed") { setWorkspaceIndicator(requestedSession, "done"); setStatus(t("runtime.completed")); }
+ else if (runState === "stopped") { setWorkspaceIndicator(requestedSession, "done"); setStatus(t("runtime.stopped")); }
  else { setWorkspaceIndicator(requestedSession, "idle"); setRunning(false); }
  } catch (error) {
  appendRunErrorBlock("运行状态加载失败", error.message);
@@ -1601,7 +1601,7 @@ export function createSessionPane({
  }
  async function persistContextOrder(priorities, loaded = null) {
  const target = sessionId;
- if (!target) throw new Error("尚未选择会话");
+ if (!target) throw new Error(t("integrations.noSession"));
  const url = `/api/sessions/${encodeURIComponent(target)}/run-profile`;
  const profile = loaded || await loadRunProfile(url);
  const settings = { ...(profile.effective || {}), context_block_order: priorities };
@@ -1614,7 +1614,7 @@ export function createSessionPane({
  }
  async function saveContextOrder(rows) {
  const target = sessionId;
- if (!target) throw new Error("尚未选择会话");
+ if (!target) throw new Error(t("integrations.noSession"));
  const url = `/api/sessions/${encodeURIComponent(target)}/run-profile`;
  const profile = await loadRunProfile(url);
  const priorities = {};

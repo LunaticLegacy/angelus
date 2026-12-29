@@ -1,4 +1,5 @@
-/** Identify one round within a pane's current run. */
+
+import { t } from "../i18n.js";/** Identify one round within a pane's current run. */
 export function streamRoundKey(agent, data) {
   const round = data?.round;
   if (round == null || round === "" || !Number.isSafeInteger(Number(round)) || Number(round) < 1) return null;
@@ -92,7 +93,7 @@ export function createStreamController({ chatView }) {
     if (!Array.isArray(data.tool_calls)) return;
     for (const tool of data.tool_calls) {
       if (!tool || typeof tool !== "object") continue;
-      const status = completed ? (tool.ok === false ? "失败" : "已完成") : "准备执行";
+      const status = completed ? (tool.ok === false ? "失败" : t("runtime.completed")) : "准备执行";
       updateTool(agent, {
         ...tool,
         round: data.round,

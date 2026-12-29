@@ -1,5 +1,6 @@
 /** UI-only four-layer note index preferences; no model or persistence ownership. */
 import {request} from "../runtime/backend-bridge.js";
+import { t } from "../i18n.js";
 const SCOPES=[["agent","Agent"],["session","Session"],["project","项目组"],["global","Global"]];
 
 export function initNoteIndexSettings(readSession,readAgent=()=>""){
@@ -24,8 +25,8 @@ export function initNoteIndexSettings(readSession,readAgent=()=>""){
  if(stamp!==ticket)return;
  root.replaceChildren();const title=document.createElement("h3");title.textContent="笔记上下文";root.append(title);
  const select=document.createElement("select");select.setAttribute("aria-label","笔记索引设置对象");root.append(select);
- const targets=[{id:"",name:"全局默认"}];
- if(policy.project_id)targets.push({id:"__project__",name:"项目组"});
+ const targets=[{id:"",name:t("settings.agentProfileGlobal")}];
+ if(policy.project_id)targets.push({id:"__project__",name:t("dialog.projectGroup")});
  for(const row of (agents.agents||[]).filter(row=>row.id&&row.id!=="all"))targets.push({id:row.id,name:row.name||row.id});
  for(const row of targets){const option=document.createElement("option");option.value=row.id;option.textContent=row.name;select.append(option);}
  target=targets.some(row=>row.id===target)?target:"";
@@ -36,9 +37,9 @@ export function initNoteIndexSettings(readSession,readAgent=()=>""){
  const control=document.createElement("select");label.append(control);root.append(label);
  const inherited=policy.project_overrides?.[scope]??policy.defaults[scope];
  let options;let current;
- if(projectLayer){options=[["inherit",`跟随全局默认：${policy.defaults[scope]?"开启":"关闭"}`],["true","开启"],["false","关闭"]];current=policy.project_overrides[scope]===null?"inherit":String(policy.project_overrides[scope]);}
- else if(agentLayer){options=[["inherit",`跟随默认：${inherited?"开启":"关闭"}`],["true","开启"],["false","关闭"]];current=policy.overrides[scope]===null?"inherit":String(policy.overrides[scope]);}
- else{options=[["true","开启"],["false","关闭"]];current=String(policy.defaults[scope]);}
+ if(projectLayer){options=[["inherit",`跟随全局默认：${policy.defaults[scope]?t("settings.thinkingOn"):t("settings.thinkingOff")}`],["true","开启"],["false","关闭"]];current=policy.project_overrides[scope]===null?"inherit":String(policy.project_overrides[scope]);}
+ else if(agentLayer){options=[["inherit",`跟随默认：${inherited?t("settings.thinkingOn"):t("settings.thinkingOff")}`],["true","开启"],["false","关闭"]];current=policy.overrides[scope]===null?"inherit":String(policy.overrides[scope]);}
+ else{options=[["true",t("settings.thinkingOn")],["false",t("settings.thinkingOff")]];current=String(policy.defaults[scope]);}
  for(const [value,text] of options){const option=document.createElement("option");option.value=value;option.textContent=text;control.append(option);}
  control.value=current;
  control.onchange=async()=>{

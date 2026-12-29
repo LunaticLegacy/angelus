@@ -1,6 +1,7 @@
 /** External Agent Hub configuration and capability-gated context inspection workbench. */
 
 import { request as transportRequest } from "../runtime/backend-bridge.js";
+import { t } from "../i18n.js";
 
 const ADAPTERS = [
   ["codex_app_server", "Codex App Server"],
@@ -48,9 +49,9 @@ export function createExternalAgentHubView(dialog, root) {
     const rail = element("aside", "external-hub-list");
     const actions = element("div", "external-hub-list-actions");
     actions.append(
-      button("＋ 添加", () => { selectedId = ""; createDraft = null; render(); }, "primary"),
+      button(t("composer.add"), () => { selectedId = ""; createDraft = null; render(); }, "primary"),
       button("扫描本机", () => discoverLocalProcesses(), "secondary"),
-      button("↻", () => refresh(), "icon", "刷新"),
+      button("↻", () => refresh(), "icon", t("composer.refreshOrder")),
     );
     rail.append(actions);
     if (!agents.length) rail.append(message("尚未配置外部 Agent。", "empty"));
@@ -128,22 +129,22 @@ export function createExternalAgentHubView(dialog, root) {
     if (!agent) return message("所选 External Agent 已不存在。", "error");
     const view = element("div", "external-hub-agent-detail");
     view.append(heading(agent.title || agent.id, `${adapterLabel(agent.adapter_kind)} · ${agent.enabled ? "允许用于未来运行" : "已停用"}`));
-    const form = definitionForm(agent, "保存修改");
+    const form = definitionForm(agent, t("connectors.save"));
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
       const body = readDefinition(form);
       await mutate("保存失败", async () => request(`/api/external-agents/${encodeURIComponent(agent.id)}`, { method: "PUT", body }));
     });
     const tools = element("div", "external-hub-actions");
-    tools.append(button("健康检查", () => loadHealth(agent.id, view), "secondary"), button("删除", async () => {
+    tools.append(button("健康检查", () => loadHealth(agent.id, view), "secondary"), button(t("integrations.delete"), async () => {
       if (!window.confirm(`删除“${agent.title || agent.id}”的 Hub 定义？连接器凭据不会被删除。`)) return;
       await mutate("删除失败", async () => { await request(`/api/external-agents/${encodeURIComponent(agent.id)}`, { method: "DELETE" }); selectedId = ""; });
     }, "danger"));
     const health = element("div", "external-hub-health", "尚未检查连接。");
     health.dataset.hubHealth = agent.id;
-    const capabilities = section("Capabilities", "只读查看 adapter 已声明的能力。", "正在读取…", "external-hub-capabilities");
-    const sessions = section("External Sessions", "仅列出远端会话摘要；不会导入、恢复或运行它们。", "正在读取…", "external-hub-sessions");
-    const contexts = section("External Contexts", "仅显示 adapter 真实支持读取的上下文。读取失败会保留服务端的领域错误；不会伪造空数据。", "正在读取…", "external-hub-contexts");
+    const capabilities = section("Capabilities", "只读查看 adapter 已声明的能力。", t("contextReader.loading"), "external-hub-capabilities");
+    const sessions = section("External Sessions", "仅列出远端会话摘要；不会导入、恢复或运行它们。", t("contextReader.loading"), "external-hub-sessions");
+    const contexts = section("External Contexts", "仅显示 adapter 真实支持读取的上下文。读取失败会保留服务端的领域错误；不会伪造空数据。", t("contextReader.loading"), "external-hub-contexts");
     view.append(form, tools, health, capabilities, sessions, contexts);
     loadCapabilities(agent.id, capabilities).catch((error) => renderError(capabilities, error));
     loadSessions(agent.id, sessions).catch((error) => renderError(sessions, error));
@@ -158,7 +159,7 @@ export function createExternalAgentHubView(dialog, root) {
     identifier.input.pattern = "[a-z][a-z0-9_-]{1,63}";
     identifier.input.required = true;
     identifier.input.disabled = Boolean(agent.id);
-    const title = field("名称", "title", "text", agent.title, "例如 Local Codex");
+    const title = field(t("connectors.name"), "title", "text", agent.title, "例如 Local Codex");
     title.input.required = true;
     const adapter = element("label", "external-hub-field");
     adapter.append(element("span", "", "协议 adapter"));

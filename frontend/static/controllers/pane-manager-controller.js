@@ -118,7 +118,7 @@ export function createPaneManager({
  button.disabled = narrow;
  const label = narrow
  ? "窄屏下仅支持单窗格"
- : splitOpen ? "关闭右侧分屏" : "在右侧打开分屏";
+ : splitOpen ? "关闭右侧分屏" : t("pane.openRightTitle");
  button.title = label;
  button.setAttribute("aria-label", label);
  });

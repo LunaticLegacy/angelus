@@ -113,10 +113,10 @@ function renderContextGraph(payload) {
 function contextDialogChrome(tab) {
   const selected=tab==="prompt"?"prompt":tab==="compaction"?"compaction":tab==="calls"?"calls":"graph";
   const pages={
-    graph:{title:"实体图",subtitle:"实体、关系与社区来自最近一次持久化 checkpoint 的长期记忆索引。"},
-    prompt:{title:"上下文",subtitle:"按实际消息顺序检查当前请求预览；此预览尚未发送。"},
-    compaction:{title:"压缩输入",subtitle:"压缩触发时会发送给压缩模型的当前线性上下文输入。"},
-    calls:{title:"调用",subtitle:"选择执行记录，检查已记录的主调用轮次、内部调用及用量。"},
+    graph:{title:t("context.graph"),subtitle:"实体、关系与社区来自最近一次持久化 checkpoint 的长期记忆索引。"},
+    prompt:{title:t("context.prompt"),subtitle:"按实际消息顺序检查当前请求预览；此预览尚未发送。"},
+    compaction:{title:t("context.compaction"),subtitle:"压缩触发时会发送给压缩模型的当前线性上下文输入。"},
+    calls:{title:t("context.calls"),subtitle:"选择执行记录，检查已记录的主调用轮次、内部调用及用量。"},
   };
   return {selected,...pages[selected]};
 }

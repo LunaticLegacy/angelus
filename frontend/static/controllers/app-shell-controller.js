@@ -53,7 +53,7 @@ export function createAppShell({
  runtimeStatuses.set(sessionId, value);
  document.querySelectorAll(`[data-session-id="${CSS.escape(sessionId)}"]`).forEach((item) => {
  item.dataset.status = value;
- item.title = `会话状态：${({ idle: "待机", running: "运行中", error: "错误", done: "已完成" })[value] || "待机"}`;
+ item.title = `会话状态：${({ idle: t("agentEditor.state.idle"), running: t("agentEditor.state.running"), error: "错误", done: t("runtime.completed") })[value] || "待机"}`;
  });
  }
 

@@ -1,6 +1,7 @@
 import { request } from "../runtime/backend-bridge.js";
 import { escapeHtml } from "./dom.js";
 import { renderMarkdownInto } from "./markdown-renderer.js";
+import { t } from "../i18n.js";
 
 async function jsonRequest(url, options = {}) {
  const response = await request(url, options);
@@ -98,7 +99,7 @@ export function createNotesView(root) {
  if(scope==="agent"&&!agent){notes=[];renderList();return;}
  loading = true; setError("");
  try { const params = new URLSearchParams({ scope }); if(agent)params.set("agent",agent); if (query.trim()) params.set("query", query.trim()); const payload = await jsonRequest(`${url()}?${params}`); if(ticket!==generation)return;
- indexStatus.textContent=scope==="global"?`${agent?"当前 Agent 的":"全局默认的"} Global 索引：${payload.index_enabled?"开启":"关闭"}（可在设置 → Agent 执行 → 笔记上下文调整）`:scope==="project"?`项目组索引：${payload.index_enabled?"开启":"关闭"}（可在设置 → Agent 执行 → 笔记上下文调整）`:"";
+ indexStatus.textContent=scope==="global"?`${agent?"当前 Agent 的":"全局默认的"} Global 索引：${payload.index_enabled?t("settings.thinkingOn"):t("settings.thinkingOff")}（可在设置 → Agent 执行 → 笔记上下文调整）`:scope==="project"?`项目组索引：${payload.index_enabled?"开启":"关闭"}（可在设置 → Agent 执行 → 笔记上下文调整）`:"";
  pins=payload.pins||[];pinButton.dataset.pinned=String(pins.some(pin=>pin[0]===selected?.scope&&pin[1]===selected?.note_id));pinButton.textContent=pinButton.dataset.pinned==="true"?"取消固定":"固定给当前 Agent";
  notes = Array.isArray(payload.notes) ? payload.notes : []; if (selected && !notes.some((note) => note.note_id === selected.note_id)) selected = null; updatePinState(); renderList(); }
  catch (err) { if(ticket===generation)setError(scope==="project"&&err.status===422?"当前会话未归属项目组，无法使用项目组笔记":`笔记加载失败：${err.message}`); } finally { if(ticket===generation)loading = false; }
@@ -109,7 +110,7 @@ export function createNotesView(root) {
  if (!target || !target.sessionId || !selected || loading) return;
  const titleValue = title.value.trim(); const contentValue = editor.value.trim(); if (!titleValue || !contentValue) { feedback.textContent = "标题和内容都不能为空"; return; }
  const ownerKey=JSON.stringify([target.sessionId,target.agent]);
- loading = true; feedback.textContent = "保存中…";
+ loading = true; feedback.textContent = t("agentEditor.saving");
  const payload = { scope: selected.scope, title: titleValue, content: contentValue, tags: tags.value.split(",").map((item) => item.trim()).filter(Boolean), ...(selected.note_id ? { revision: selected.revision } : {}) };
  try {
  const saved = selected.note_id

@@ -1,5 +1,6 @@
 /** Read-only external-history importer for independent Angelus workspaces. */
 import { request as transportRequest } from "./runtime/backend-bridge.js";
+import { t } from "./i18n.js";
 
 const state = { providers: [], selectedProvider: null, sessions: [], candidate: null };
 const $ = (id) => document.getElementById(id);
@@ -45,7 +46,7 @@ function renderReport(report) { const root = $("conversion-report"); root.replac
 /** Commit an import and ask the parent workbench to open the new session. */
 async function commitImport() { const candidate = state.candidate; if (!candidate) throw new Error("请先选择一个会话或 transcript 文件"); const name = $("import-name").value.trim(); const project_path = $("import-project-path").value.trim(); if (!project_path) throw new Error("请输入要绑定的项目目录"); const options = { method: "POST", headers: { "Content-Type": "application/json" } }; let imported; if (candidate.kind === "discovered") { options.body = JSON.stringify({ name, project_path }); imported = await request(`/api/external-agents/providers/${encodeURIComponent(candidate.provider)}/sessions/${encodeURIComponent(candidate.session.id)}/import`, options); } else { options.body = JSON.stringify({ provider: candidate.provider, transcript: candidate.transcript, name, project_path }); imported = await request("/api/external-agents/import", options); } feedback("工作空间已创建。正在打开，可继续给 Angelus 下达下一步任务。", "success"); window.parent.postMessage({ type: "angelus:imported-session", sessionId: imported.id }, window.location.origin); }
 /** Open the host directory picker and keep the chosen project in the import review. */
-async function chooseImportDirectory() { const control = $("choose-import-directory"); control.disabled = true; feedback("正在打开目录选择器…"); try { const result = await request("/api/workspace-directory/pick", { method: "POST" }); const path = result.cancelled ? "" : String(result.path || ""); if (path) { $("import-project-path").value = path; feedback("已选择项目目录。", "success"); } } finally { control.disabled = false; } }
+async function chooseImportDirectory() { const control = $("choose-import-directory"); control.disabled = true; feedback(t("sidebarEditor.choosingDirectory")); try { const result = await request("/api/workspace-directory/pick", { method: "POST" }); const path = result.cancelled ? "" : String(result.path || ""); if (path) { $("import-project-path").value = path; feedback("已选择项目目录。", "success"); } } finally { control.disabled = false; } }
 $("refresh-providers").addEventListener("click", () => loadProviders().catch((error) => feedback(error.message, "error")));
 $("auto-detect-providers").addEventListener("click", () => autoDetectProviders().catch((error) => feedback(error.message, "error")));
 $("discover-sessions").addEventListener("click", () => discoverSessions().catch((error) => feedback(error.message, "error")));

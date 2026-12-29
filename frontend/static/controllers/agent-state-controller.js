@@ -1,4 +1,5 @@
-function stateView(canonical, message, agentId, acknowledged) {
+
+import { t } from "../i18n.js";function stateView(canonical, message, agentId, acknowledged) {
   const ui = acknowledged ? "idle"
     : canonical === "succeeded" ? "completed"
       : ["pending", "queued"].includes(canonical) ? "pending"
@@ -15,7 +16,7 @@ export function createAgentStateController({ getSessionId, getGraph, getRunActiv
   }
 
   function stateLabel(state) {
-    return ({ idle: "待机", pending: "待执行", queued: "等待执行", running: "正在运行", succeeded: "运行完毕", completed: "运行完毕", failed: "运行错误", stopped: "已停止", interrupted: "已中断", cancelled: "已取消", skipped: "已跳过" })[state] || state;
+    return ({ idle: t("agentEditor.state.idle"), pending: "待执行", queued: "等待执行", running: t("runtime.running"), succeeded: "运行完毕", completed: "运行完毕", failed: "运行错误", stopped: t("runtime.stopped"), interrupted: t("agentEditor.state.interrupted"), cancelled: t("agentEditor.state.cancelled"), skipped: t("agentEditor.state.skipped") })[state] || state;
   }
 
   function stateFor(agentId, agents = []) {

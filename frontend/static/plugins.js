@@ -32,6 +32,7 @@
 import { apiJson, apiPost } from "./api.js";
 import { pluginAssetAvailable } from "./runtime/plugin-api.js";
 import { hydrateIcons } from "./ui/icons.js?v=icon-9";
+import { t } from "./i18n.js";
 
 /* ================================================================
  * Constants
@@ -300,7 +301,7 @@ function _panelFieldControl(field) {
     for (const optionValue of field.enum) {
       const option = document.createElement("option");
       option.value = String(optionValue);
-      option.textContent = String(optionValue) || "全部";
+      option.textContent = String(optionValue) || t("callReader.all");
       option.selected = String(optionValue) === String(field.default ?? "");
       control.appendChild(option);
     }

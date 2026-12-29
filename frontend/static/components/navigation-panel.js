@@ -104,7 +104,7 @@ export function createNavigationPanel({
  const iconMarkup = icon ? `<i class="navigation-option-icon ${escapeHtml(icon)}" aria-hidden="true"></i>` : "";
  const option = `<button class="navigation-option ${active ? "active" : ""}" type="button" data-panel-pick="${escapeHtml(type)}" data-target-id="${escapeHtml(id)}" data-search-text="${escapeHtml(search || `${name} ${id} ${meta}`)}"${activeMarkup}>${iconMarkup}<span class="navigation-option-main"><strong>${escapeHtml(name)}</strong><small>${escapeHtml(meta)}</small></span></button>`;
  if (type !== "session") return option;
- return `<div class="navigation-panel-option-row">${option}<button class="navigation-option-split" type="button" data-panel-split="${escapeHtml(id)}" data-icon="split" title="在右侧窗格打开" aria-label="在右侧窗格打开"></button></div>`;
+ return `<div class="navigation-panel-option-row">${option}<button class="navigation-option-split" type="button" data-panel-split="${escapeHtml(id)}" data-icon="split" title=t("pane.openRight") aria-label="在右侧窗格打开"></button></div>`;
  }
 
  function pinnedMarkup(snapshot, query) {
@@ -260,8 +260,8 @@ export function createNavigationPanel({
  const hasSession = Boolean(snapshot.currentSessionId);
  button.disabled = !hasSession;
  const label = hasSession
- ? localized("navRail.agent", "当前会话 Agent")
- : localized("navRail.agentDisabled", "请先选择会话后查看 Agent");
+ ? localized("navRail.agent", t("agentNav.navigation"))
+ : localized("navRail.agentDisabled", t("navRail.agentDisabled"));
  button.title = label;
  button.setAttribute("aria-label", label);
  if (hasSession) delete button.dataset.disabledReason;
