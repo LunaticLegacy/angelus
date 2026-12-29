@@ -1389,11 +1389,12 @@ export function createSessionPane({
 
  function showSlashHelp() {
  chatView.removeWelcome();
+ // The catalog ships locale keys only, so every cell is translated here.
  const body = SLASH_COMMANDS.map((entry, index) => {
  const previous = SLASH_COMMANDS[index -1];
- const heading = !previous || previous.group !== entry.group ? `<tr class="slash-help-group"><td colspan="2">${escapeHtml(entry.group)}</td></tr>` : "";
- const command = `/${escapeHtml(entry.command)}${entry.args ? ` ${escapeHtml(entry.args)}` : ""}`;
- return `${heading}<tr><td>${command}</td><td>${escapeHtml(entry.description)}</td></tr>`;
+ const heading = !previous || previous.groupKey !== entry.groupKey ? `<tr class="slash-help-group"><td colspan="2">${escapeHtml(t(entry.groupKey))}</td></tr>` : "";
+ const command = `/${escapeHtml(entry.command)}${entry.argsKey ? ` ${escapeHtml(t(entry.argsKey))}` : ""}`;
+ return `${heading}<tr><td>${command}</td><td>${escapeHtml(t(entry.descriptionKey))}</td></tr>`;
  }).join("");
  const node = document.createElement("article");
  node.className = "message assistant";
@@ -1687,6 +1688,8 @@ export function createSessionPane({
  slashPalette = createSlashPalette({
  input: composedEl("message"),
  root: composedEl("slash-palette"),
+ // `slashAvailability` answers with a token (`needsRunning` / `needsIdle` /
+ // `needsSession`), which the palette renders as `slash.badge.*` copy.
  describeAvailability: (entry) => slashAvailability(entry, { running: runActive, hasSession: hasSelectedSession() }),
  });
  composerScope = createComposerScope({
@@ -1816,6 +1819,7 @@ export function createSessionPane({
  if (runActive) setSteerStatus(steerHintText);
  renderAgentSelector(currentAgents);
  composerScope?.refresh();
+ slashPalette?.localeChanged?.();
  loadGraphEditInfo();
  }
 

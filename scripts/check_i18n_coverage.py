@@ -27,6 +27,7 @@ DYNAMIC_PREFIXES = (
  "models.",
  "context.",
  "settings.contextHandlers.",
+ "slash.",
 )
 VOID_TAGS = {
  "area", "base", "br", "col", "embed", "hr", "img", "input", "link",

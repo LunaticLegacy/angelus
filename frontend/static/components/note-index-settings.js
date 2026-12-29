@@ -1,7 +1,12 @@
 /** UI-only four-layer note index preferences; no model or persistence ownership. */
 import {request} from "../runtime/backend-bridge.js";
 import { t } from "../i18n.js";
-const SCOPES=[["agent","Agent"],["session","Session"],["project","项目组"],["global","Global"]];
+const SCOPES=[
+  ["agent","notes.indexScopeAgent"],
+  ["session","notes.indexScopeSession"],
+  ["project","notes.indexScopeProject"],
+  ["global","notes.indexScopeGlobal"],
+];
 
 export function initNoteIndexSettings(readSession,readAgent=()=>""){
  const root=document.createElement("section");root.className="note-index-settings";
@@ -32,8 +37,8 @@ export function initNoteIndexSettings(readSession,readAgent=()=>""){
  target=targets.some(row=>row.id===target)?target:"";
  select.value=target;select.onchange=()=>refresh(select.value);
  const projectLayer=target==="__project__";const agentLayer=!!target&&!projectLayer;
- for(const [scope,name] of SCOPES){
- const label=document.createElement("label");label.dataset.noteScope=scope;label.textContent=`${t("notes.indexScopeLabel",{name})} `;
+ for(const [scope,nameKey] of SCOPES){
+ const label=document.createElement("label");label.dataset.noteScope=scope;label.textContent=`${t("notes.indexScopeLabel",{name:t(nameKey)})} `;
  const control=document.createElement("select");label.append(control);root.append(label);
  const inherited=policy.project_overrides?.[scope]??policy.defaults[scope];
  let options;let current;

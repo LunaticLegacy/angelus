@@ -3,207 +3,42 @@ export default {
   "schema": 1,
   "generatedBy": "scripts/check_i18n_coverage.py",
   "overall": {
-    "percent": 94.4,
-    "displayPercent": 94,
-    "covered": 1248,
-    "uncovered": 74,
-    "total": 1322,
+    "percent": 100.0,
+    "displayPercent": 100,
+    "covered": 1319,
+    "uncovered": 0,
+    "total": 1319,
     "uncoveredTemplate": 0,
-    "uncoveredScript": 74,
+    "uncoveredScript": 0,
     "templateCovered": 354,
     "templateRuntimeCovered": 2
   },
   "keys": {
-    "total": 1266,
-    "used": 1248,
+    "total": 1337,
+    "used": 1319,
     "unused": 18,
-    "literal": 847
+    "literal": 914
   },
   "locales": {
     "zh-CN": {
-      "translated": 1266,
-      "total": 1266,
+      "translated": 1337,
+      "total": 1337,
       "percent": 100.0
     },
     "en": {
-      "translated": 1266,
-      "total": 1266,
+      "translated": 1337,
+      "total": 1337,
       "percent": 100.0
     }
   },
-  "areas": [
-    {
-      "id": "chat",
-      "count": 51
-    },
-    {
-      "id": "runtime",
-      "count": 20
-    },
-    {
-      "id": "notes",
-      "count": 1
-    },
-    {
-      "id": "other",
-      "count": 1
-    },
-    {
-      "id": "shell",
-      "count": 1
-    }
-  ],
-  "topFiles": [
-    {
-      "file": "slash.js",
-      "count": 39
-    },
-    {
-      "file": "plugins.js",
-      "count": 17
-    },
-    {
-      "file": "components\\image-composer.js",
-      "count": 9
-    },
-    {
-      "file": "app-loader.js",
-      "count": 2
-    },
-    {
-      "file": "components\\file-composer.js",
-      "count": 2
-    },
-    {
-      "file": "components\\language-settings.js",
-      "count": 1
-    },
-    {
-      "file": "components\\note-index-settings.js",
-      "count": 1
-    },
-    {
-      "file": "components\\slash-palette.js",
-      "count": 1
-    },
-    {
-      "file": "controllers\\connector-controller.js",
-      "count": 1
-    },
-    {
-      "file": "controllers\\stream-controller.js",
-      "count": 1
-    }
-  ],
-  "files": [
-    {
-      "file": "slash.js",
-      "count": 39
-    },
-    {
-      "file": "plugins.js",
-      "count": 17
-    },
-    {
-      "file": "components\\image-composer.js",
-      "count": 9
-    },
-    {
-      "file": "app-loader.js",
-      "count": 2
-    },
-    {
-      "file": "components\\file-composer.js",
-      "count": 2
-    },
-    {
-      "file": "components\\language-settings.js",
-      "count": 1
-    },
-    {
-      "file": "components\\note-index-settings.js",
-      "count": 1
-    },
-    {
-      "file": "components\\slash-palette.js",
-      "count": 1
-    },
-    {
-      "file": "controllers\\connector-controller.js",
-      "count": 1
-    },
-    {
-      "file": "controllers\\stream-controller.js",
-      "count": 1
-    }
-  ],
+  "areas": [],
+  "topFiles": [],
+  "files": [],
   "unfinished": {
-    "total": 74,
+    "total": 0,
     "template": 0,
-    "script": 74,
-    "areas": [
-      {
-        "id": "chat",
-        "count": 51
-      },
-      {
-        "id": "runtime",
-        "count": 20
-      },
-      {
-        "id": "notes",
-        "count": 1
-      },
-      {
-        "id": "other",
-        "count": 1
-      },
-      {
-        "id": "shell",
-        "count": 1
-      }
-    ]
+    "script": 0,
+    "areas": []
   },
-  "samples": [
-    {
-      "file": "app-loader.js",
-      "line": 21,
-      "text": "前端加载失败："
-    },
-    {
-      "file": "app-loader.js",
-      "line": 22,
-      "text": "前端加载失败："
-    },
-    {
-      "file": "components\\file-composer.js",
-      "line": 35,
-      "text": "请先选择会话。"
-    },
-    {
-      "file": "components\\file-composer.js",
-      "line": 40,
-      "text": "运行中请等待任务结束后发送附件。"
-    },
-    {
-      "file": "components\\image-composer.js",
-      "line": 20,
-      "text": "图片"
-    },
-    {
-      "file": "components\\image-composer.js",
-      "line": 21,
-      "text": "移除"
-    },
-    {
-      "file": "components\\image-composer.js",
-      "line": 26,
-      "text": "正在上传 张图片…"
-    },
-    {
-      "file": "components\\image-composer.js",
-      "line": 26,
-      "text": "正在发送…"
-    }
-  ]
+  "samples": []
 };

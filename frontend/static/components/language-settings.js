@@ -23,7 +23,7 @@ function escapeHtml(value) {
 }
 
 function localeName(code) {
- return code === "zh-CN" ? "简体中文" : "English";
+ return t(code === "zh-CN" ? "settings.languageNativeZh" : "settings.languageNativeEn");
 }
 
 export function renderLanguageCoverage() {

@@ -93,7 +93,7 @@ export function createStreamController({ chatView }) {
     if (!Array.isArray(data.tool_calls)) return;
     for (const tool of data.tool_calls) {
       if (!tool || typeof tool !== "object") continue;
-      const status = completed ? (tool.ok === false ? "失败" : t("runtime.completed")) : t("pane.readyToRun");
+      const status = completed ? (tool.ok === false ? t("runtime.stepFailed") : t("runtime.completed")) : t("pane.readyToRun");
       updateTool(agent, {
         ...tool,
         round: data.round,

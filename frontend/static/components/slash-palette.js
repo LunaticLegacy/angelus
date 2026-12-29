@@ -2,14 +2,34 @@
  *
  * The catalog and the matching rules live in the global `slash.js` module
  * (loaded as a plain script before the shell), so this component only renders
- * their answer and owns the keyboard and pointer interaction.
+ * their answer and owns the keyboard and pointer interaction. Every piece of
+ * copy (group heading, args hint, description, availability badge) comes from
+ * a `slash.*` locale key, so a language switch only has to repaint open rows.
  */
 import { escapeHtml } from "./dom.js";
+import { t } from "../i18n.js";
 
 /** Row label for one command entry or one flag descriptor. */
 function label(state, match) {
-  if (state.mode === "flags") return `--${match.name}=${match.value || ""}`;
-  return `/${match.command}${match.args ? ` ${match.args}` : ""}`;
+  if (state.mode === "flags") return `--${match.name}=${match.valueKey ? t(match.valueKey) : ""}`;
+  const args = match.argsKey ? ` ${t(match.argsKey)}` : "";
+  return `/${match.command}${args}`;
+}
+
+/** Group heading for a row: the command's group, or the flag list's title. */
+function heading(state, match) {
+  if (state.mode === "flags") return t("slash.palette.flagsHeading", { command: state.command });
+  return match.groupKey ? t(match.groupKey) : "";
+}
+
+/**
+ * Badge copy for a command that cannot act right now.
+ *
+ * The catalog answers with a stable token (`needsRunning` and friends) so the
+ * copy can follow the active locale; an empty token means "available".
+ */
+function badgeText(token) {
+  return token ? t(`slash.badge.${token}`) : "";
 }
 
 /** Stable identity of a match list, used to decide when to reset the cursor. */
@@ -25,10 +45,12 @@ function signature(state, matches) {
  * @param {HTMLTextAreaElement} options.input Composer textarea.
  * @param {HTMLElement} options.root Panel container, hidden while closed.
  * @param {(entry: object) => string} options.describeAvailability Returns a
- *   short badge for a command that cannot act right now, else an empty string.
- * @returns {{refresh: Function, handleKeydown: Function, close: Function}}
- *   `handleKeydown` reports whether it consumed the key, so the composer's own
- *   Enter-to-send handler can stay last in line.
+ *   badge token (`needsRunning` / `needsIdle` / `needsSession`) for a command
+ *   that cannot act right now, else an empty string. The palette maps the token
+ *   to its `slash.badge.<token>` copy in the active locale.
+ * @returns {{refresh: Function, handleKeydown: Function, close: Function,
+ *   localeChanged: Function}} `handleKeydown` reports whether it consumed the
+ *   key, so the composer's own Enter-to-send handler can stay last in line.
  */
 export function createSlashPalette({ input, root, describeAvailability }) {
   let state = null;
@@ -59,12 +81,12 @@ export function createSlashPalette({ input, root, describeAvailability }) {
     const parts = [];
     let group = "";
     matches.forEach((match, index) => {
-      const heading = state.mode === "flags" ? `/${state.command} 参数` : String(match.group || "");
-      if (heading && heading !== group) {
-        group = heading;
-        parts.push(`<p class="slash-palette-group">${escapeHtml(heading)}</p>`);
+      const next = heading(state, match);
+      if (next && next !== group) {
+        group = next;
+        parts.push(`<p class="slash-palette-group">${escapeHtml(next)}</p>`);
       }
-      const badge = state.mode === "flags" ? "" : describeAvailability(match);
+      const badge = state.mode === "flags" ? "" : badgeText(describeAvailability(match));
       const row = [
         `class="slash-palette-row${badge ? " unavailable" : ""}"`,
         `data-index="${index}"`,
@@ -73,7 +95,7 @@ export function createSlashPalette({ input, root, describeAvailability }) {
       ].join(" ");
       parts.push(
         `<button type="button" ${row}><code>${escapeHtml(label(state, match))}</code>` +
-          `<span>${escapeHtml(String(match.description || ""))}</span>` +
+          `<span>${escapeHtml(match.descriptionKey ? t(match.descriptionKey) : "")}</span>` +
           (badge ? `<em>${escapeHtml(badge)}</em>` : "") +
           "</button>"
       );
@@ -116,6 +138,11 @@ export function createSlashPalette({ input, root, describeAvailability }) {
     active = Math.max(0, Math.min(active, matches.length - 1));
     open = true;
     render();
+  }
+
+  /** Repaint the visible rows so their copy follows a locale switch. */
+  function localeChanged() {
+    if (open) render();
   }
 
   /** Enter only completes an unfinished word; a finished command still sends. */
@@ -174,5 +201,5 @@ export function createSlashPalette({ input, root, describeAvailability }) {
   input.addEventListener("click", refresh);
   input.addEventListener("blur", close);
 
-  return { refresh, handleKeydown, close };
+  return { refresh, handleKeydown, close, localeChanged };
 }

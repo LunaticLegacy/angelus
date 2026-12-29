@@ -16,7 +16,11 @@
  *
  * The same file owns the command catalog: `SLASH_COMMANDS` is the single
  * source of truth for what the composer's palette and `/help` show, while
- * `app.js` keeps the handlers that actually run them.
+ * `app.js` keeps the handlers that actually run them.  Because this file also
+ * loads as a classic `<script>` with no module graph, it stays locale-neutral:
+ * every field is a stable token or a `slash.*` locale key, and the callers
+ * (`components/slash-palette.js`, the `/help` table in the session pane) do
+ * the `t()` lookup.
  */
 "use strict";
 
@@ -98,40 +102,51 @@ function parseSlashCommand(line) {
  * error: `"running"` needs a run in flight, `"idle"` needs none, `"session"`
  * needs a selected session, and `null` always works. `flags` describes the
  * named parameters the command accepts.
+ *
+ * `descriptionKey`, `groupKey`, `argsKey` and a flag's `valueKey` /
+ * `descriptionKey` are locale keys (`slash.*`); `command`, `requires` and
+ * `flags[].name` are protocol tokens and never change with the locale.  An
+ * entry without `argsKey` takes no positional arguments.
  */
 const SLASH_COMMANDS = [
-  { command: "help", args: "", description: "显示全部斜杠指令", group: "指令", requires: null },
-  { command: "new", args: "<会话名>", description: "创建并切换到新会话", group: "会话", requires: null },
-  { command: "switch", args: "<会话名>", description: "切换到已有会话", group: "会话", requires: "session" },
-  { command: "delete", args: "<会话名>", description: "删除会话（需确认）", group: "会话", requires: "session" },
-  { command: "clear", args: "", description: "清空聊天区视图（会话记录仍保留）", group: "会话", requires: null },
-  { command: "plan", args: "", description: "查看任务计划面板", group: "视图", requires: null },
-  { command: "agents", args: "", description: "查看 Agent 面板", group: "视图", requires: null },
-  { command: "usage", args: "", description: "查看用量面板", group: "视图", requires: null },
-  { command: "trace", args: "", description: "查看 Trace 面板", group: "视图", requires: null },
-  { command: "agent", args: "<agentId>", description: "只显示指定 Agent 的消息", group: "视图", requires: "session" },
-  { command: "stop", args: "", description: "在安全边界停止当前运行", group: "运行", requires: "running" },
-  { command: "force-stop", args: "", description: "中断当前模型请求并终止 Shell 工具", group: "运行", requires: "running" },
+  { command: "help", descriptionKey: "slash.cmd.help.description", groupKey: "slash.group.commands", requires: null },
+  { command: "new", argsKey: "slash.cmd.new.args", descriptionKey: "slash.cmd.new.description", groupKey: "slash.group.session", requires: null },
+  { command: "switch", argsKey: "slash.cmd.switch.args", descriptionKey: "slash.cmd.switch.description", groupKey: "slash.group.session", requires: "session" },
+  { command: "delete", argsKey: "slash.cmd.delete.args", descriptionKey: "slash.cmd.delete.description", groupKey: "slash.group.session", requires: "session" },
+  { command: "clear", descriptionKey: "slash.cmd.clear.description", groupKey: "slash.group.session", requires: null },
+  { command: "plan", descriptionKey: "slash.cmd.plan.description", groupKey: "slash.group.view", requires: null },
+  { command: "agents", descriptionKey: "slash.cmd.agents.description", groupKey: "slash.group.view", requires: null },
+  { command: "usage", descriptionKey: "slash.cmd.usage.description", groupKey: "slash.group.view", requires: null },
+  { command: "trace", descriptionKey: "slash.cmd.trace.description", groupKey: "slash.group.view", requires: null },
+  { command: "agent", argsKey: "slash.cmd.agent.args", descriptionKey: "slash.cmd.agent.description", groupKey: "slash.group.view", requires: "session" },
+  { command: "stop", descriptionKey: "slash.cmd.stop.description", groupKey: "slash.group.run", requires: "running" },
+  { command: "force-stop", descriptionKey: "slash.cmd.force-stop.description", groupKey: "slash.group.run", requires: "running" },
   {
     command: "compact",
-    args: "[--agent=<id>]",
-    description: "手动压缩上下文为摘要",
-    group: "上下文",
+    argsKey: "slash.cmd.compact.args",
+    descriptionKey: "slash.cmd.compact.description",
+    groupKey: "slash.group.context",
     requires: "idle",
-    flags: [{ name: "agent", value: "<id>", description: "目标 Agent，默认 coordinator" }],
+    flags: [
+      {
+        name: "agent",
+        valueKey: "slash.cmd.compact.flag.agent.value",
+        descriptionKey: "slash.cmd.compact.flag.agent.description",
+      },
+    ],
   },
-  { command: "connectors", args: "", description: "打开连接器设置", group: "设置", requires: null },
+  { command: "connectors", descriptionKey: "slash.cmd.connectors.description", groupKey: "slash.group.settings", requires: null },
   {
     command: "settings",
-    args: "[--panel=<名称>]",
-    description: "直接打开设置里的某个面板",
-    group: "设置",
+    argsKey: "slash.cmd.settings.args",
+    descriptionKey: "slash.cmd.settings.description",
+    groupKey: "slash.group.settings",
     requires: null,
     flags: [
       {
         name: "panel",
-        value: "<名称>",
-        description: "connection / agent / permissions / mcp / plugins / language",
+        valueKey: "slash.cmd.settings.flag.panel.value",
+        descriptionKey: "slash.cmd.settings.flag.panel.description",
       },
     ],
   },
@@ -153,15 +168,17 @@ const SLASH_PALETTE_CLOSED = {
  *
  * @param {object} entry Catalog entry carrying `requires`.
  * @param {{running?: boolean, hasSession?: boolean}} state Live composer state.
- * @returns {string} Empty when the command is available, else a short badge.
+ * @returns {string} Empty when the command is available, else a stable token
+ *   (`needsRunning`, `needsIdle`, `needsSession`) whose `slash.badge.<token>`
+ *   locale key carries the badge copy for the active locale.
  */
 function slashAvailability(entry, state) {
   if (!entry) return "";
   const running = Boolean(state && state.running);
   const hasSession = Boolean(state && state.hasSession);
-  if (entry.requires === "running" && !running) return "需运行中";
-  if (entry.requires === "idle" && running) return "运行中不可用";
-  if (entry.requires === "session" && !hasSession) return "需会话";
+  if (entry.requires === "running" && !running) return "needsRunning";
+  if (entry.requires === "idle" && running) return "needsIdle";
+  if (entry.requires === "session" && !hasSession) return "needsSession";
   return "";
 }
 
