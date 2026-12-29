@@ -117,8 +117,8 @@ export function createPaneManager({
  button.classList.toggle("is-split", splitOpen);
  button.disabled = narrow;
  const label = narrow
- ? "窄屏下仅支持单窗格"
- : splitOpen ? "关闭右侧分屏" : t("pane.openRightTitle");
+ ? t("pane.narrowSinglePane")
+ : splitOpen ? t("pane.closeSplit") : t("pane.openRightTitle");
  button.title = label;
  button.setAttribute("aria-label", label);
  });
@@ -227,7 +227,7 @@ export function createPaneManager({
  }
  if (!entry.destroyed && loaded && controller.getSessionId?.() === target) await controller.selectAgent(agentId);
  } catch (error) {
- shell.trace?.("右侧窗格加载失败", error.message);
+ shell.trace?.(t("pane.rightPaneLoadFailed"), error.message);
  }
  if (entry.destroyed) return;
  // A brand-new secondary pane that could not load a Session must not stay
@@ -315,7 +315,7 @@ export function createPaneManager({
  if (stageEl?.dataset.narrowFallback === "true" || isNarrow()) {
  if (agentId !== "all") return null;
  const active = activeEntry();
- active?.controller?.switchSession?.(sessionId).catch((error) => shell.trace?.("切换会话失败", error.message));
+ active?.controller?.switchSession?.(sessionId).catch((error) => shell.trace?.(t("pane.switchSessionFailedLog"), error.message));
  return active;
  }
  let entry = entryById("secondary");
@@ -335,7 +335,7 @@ export function createPaneManager({
  if (entry.destroyed || entry.controller.getSessionId?.() !== target) return;
  await entry.controller.selectAgent(agentId);
  }
- catch (error) { shell.trace?.("切换右侧窗格失败", error.message); }
+ catch (error) { shell.trace?.(t("pane.switchRightPaneFailed"), error.message); }
  finally {
  if (!entry.destroyed && isActiveEntry(entry)) onActiveChange(entry.controller, entry);
  }

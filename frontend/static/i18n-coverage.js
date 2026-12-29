@@ -3,50 +3,50 @@ export default {
   "schema": 1,
   "generatedBy": "scripts/check_i18n_coverage.py",
   "overall": {
-    "percent": 76.6,
-    "displayPercent": 77,
-    "covered": 997,
-    "uncovered": 305,
-    "total": 1302,
+    "percent": 77.6,
+    "displayPercent": 78,
+    "covered": 1010,
+    "uncovered": 291,
+    "total": 1301,
     "uncoveredTemplate": 0,
-    "uncoveredScript": 305,
+    "uncoveredScript": 291,
     "templateCovered": 354,
     "templateRuntimeCovered": 2
   },
   "keys": {
-    "total": 1019,
-    "used": 997,
+    "total": 1032,
+    "used": 1010,
     "unused": 22,
-    "literal": 595
+    "literal": 608
   },
   "locales": {
     "zh-CN": {
-      "translated": 1019,
-      "total": 1019,
+      "translated": 1032,
+      "total": 1032,
       "percent": 100.0
     },
     "en": {
-      "translated": 1019,
-      "total": 1019,
+      "translated": 1032,
+      "total": 1032,
       "percent": 100.0
     }
   },
   "areas": [
     {
       "id": "chat",
-      "count": 85
+      "count": 81
     },
     {
       "id": "externalHub",
       "count": 79
     },
     {
-      "id": "shell",
-      "count": 64
-    },
-    {
       "id": "notes",
       "count": 56
+    },
+    {
+      "id": "shell",
+      "count": 54
     },
     {
       "id": "runtime",
@@ -95,18 +95,6 @@ export default {
       "count": 9
     },
     {
-      "file": "controllers\\pane-manager-controller.js",
-      "count": 5
-    },
-    {
-      "file": "controllers\\run-stream-controller.js",
-      "count": 5
-    },
-    {
-      "file": "components\\trace-view.js",
-      "count": 4
-    },
-    {
       "file": "app-loader.js",
       "count": 2
     },
@@ -120,6 +108,14 @@ export default {
     },
     {
       "file": "components\\slash-palette.js",
+      "count": 1
+    },
+    {
+      "file": "controllers\\connector-controller.js",
+      "count": 1
+    },
+    {
+      "file": "controllers\\stream-controller.js",
       "count": 1
     }
   ],
@@ -161,18 +157,6 @@ export default {
       "count": 9
     },
     {
-      "file": "controllers\\pane-manager-controller.js",
-      "count": 5
-    },
-    {
-      "file": "controllers\\run-stream-controller.js",
-      "count": 5
-    },
-    {
-      "file": "components\\trace-view.js",
-      "count": 4
-    },
-    {
       "file": "app-loader.js",
       "count": 2
     },
@@ -198,25 +182,25 @@ export default {
     }
   ],
   "unfinished": {
-    "total": 305,
+    "total": 291,
     "template": 0,
-    "script": 305,
+    "script": 291,
     "areas": [
       {
         "id": "chat",
-        "count": 85
+        "count": 81
       },
       {
         "id": "externalHub",
         "count": 79
       },
       {
-        "id": "shell",
-        "count": 64
-      },
-      {
         "id": "notes",
         "count": 56
+      },
+      {
+        "id": "shell",
+        "count": 54
       },
       {
         "id": "runtime",

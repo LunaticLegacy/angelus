@@ -631,6 +631,16 @@
   "pane.statusError": "Error",
   "pane.wholeRun": "the whole run",
   "pane.steeringHint": "Running — instructions apply at the next safe turn boundary",
+  "pane.narrowSinglePane": "Narrow screens support a single pane only",
+  "pane.closeSplit": "Close the right split",
+  "pane.rightPaneLoadFailed": "Could not load the right pane",
+  "pane.switchSessionFailedLog": "Could not switch sessions",
+  "pane.switchRightPaneFailed": "Could not switch the right pane",
+  "pane.runStreamInterrupted": "Run event stream dropped; reconnecting…",
+  "pane.invalidRunEvent": "Invalid run event format",
+  "pane.graphStreamInterrupted": "Execution graph stream dropped; reconnecting…",
+  "pane.invalidLifecycleEvent": "Invalid lifecycle event format",
+  "pane.lifecycleStreamInterrupted": "Lifecycle stream dropped; reconnecting…",
   "sidebarEditor.createSession": "Create and open",
   "sidebarEditor.sessionNameHint": "For example: Research",
   "sidebarEditor.directory": "Working directory (optional)",
@@ -1017,5 +1027,8 @@
   "agentState.stateFailed": "Run failed",
   "agentState.sessionState": "Current session: {state}",
   "agentState.sessionIdle": "Current session is idle",
-  "agentState.roundNotStarted": "This round has not started"
+  "agentState.roundNotStarted": "This round has not started",
+  "trace.kindStatus": "Status",
+  "trace.kindResult": "Result",
+  "trace.kindWarning": "Warning"
 }

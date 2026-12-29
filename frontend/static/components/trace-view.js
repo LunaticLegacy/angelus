@@ -29,11 +29,11 @@ export function createTraceView() {
   function build(title, message = "", data = null, kind = "status", meta = {}) {
     const element = document.createElement("article");
     element.className = `trace-event kind-${kind || "status"}`;
-    const labels = { status: "状态", tool: t("callReader.tools"), result: "结果", warning: "警告", error: t("pane.statusError"), stopped: t("runtime.stopped") };
+    const labels = { status: t("trace.kindStatus"), tool: t("callReader.tools"), result: t("trace.kindResult"), warning: t("trace.kindWarning"), error: t("pane.statusError"), stopped: t("runtime.stopped") };
     const detail = data ? `<pre>${escapeHtml(JSON.stringify(data, null, 2))}</pre>` : "";
     const agent = meta.agent ? `<span class="trace-agent">${escapeHtml(meta.agent)}</span>` : "";
     const time = meta.time ? `<time class="trace-time">${escapeHtml(meta.time)}</time>` : "";
-    element.innerHTML = `<button class="trace-toggle" type="button" aria-expanded="false"><span class="trace-summary"><span class="trace-title"><strong>${escapeHtml(title)}</strong>${agent}</span><small class="trace-label">${labels[kind] || "状态"}</small></span>${time}<span class="trace-chevron">⌄</span></button><div class="trace-details"><p>${escapeHtml(message)}</p>${detail}</div>`;
+    element.innerHTML = `<button class="trace-toggle" type="button" aria-expanded="false"><span class="trace-summary"><span class="trace-title"><strong>${escapeHtml(title)}</strong>${agent}</span><small class="trace-label">${labels[kind] || t("trace.kindStatus")}</small></span>${time}<span class="trace-chevron">⌄</span></button><div class="trace-details"><p>${escapeHtml(message)}</p>${detail}</div>`;
     element.querySelector(".trace-toggle").addEventListener("click", () => {
       const expanded = element.classList.toggle("expanded");
       element.querySelector(".trace-toggle").setAttribute("aria-expanded", String(expanded));

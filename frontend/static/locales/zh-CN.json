@@ -631,6 +631,16 @@
   "pane.statusError": "错误",
   "pane.wholeRun": "整个运行",
   "pane.steeringHint": "运行中 — 指令会在安全的轮次边界生效",
+  "pane.narrowSinglePane": "窄屏下仅支持单窗格",
+  "pane.closeSplit": "关闭右侧分屏",
+  "pane.rightPaneLoadFailed": "右侧窗格加载失败",
+  "pane.switchSessionFailedLog": "切换会话失败",
+  "pane.switchRightPaneFailed": "切换右侧窗格失败",
+  "pane.runStreamInterrupted": "运行事件连接中断，正在重连…",
+  "pane.invalidRunEvent": "运行事件格式无效",
+  "pane.graphStreamInterrupted": "执行图连接中断，正在重连…",
+  "pane.invalidLifecycleEvent": "生命周期事件格式无效",
+  "pane.lifecycleStreamInterrupted": "生命周期连接中断，正在重连…",
   "sidebarEditor.createSession": "创建并进入",
   "sidebarEditor.sessionNameHint": "例如：资料检索",
   "sidebarEditor.directory": "工作目录（可选）",
@@ -1017,5 +1027,8 @@
   "agentState.stateFailed": "运行错误",
   "agentState.sessionState": "当前会话：{state}",
   "agentState.sessionIdle": "当前会话待机",
-  "agentState.roundNotStarted": "本轮未开始"
+  "agentState.roundNotStarted": "本轮未开始",
+  "trace.kindStatus": "状态",
+  "trace.kindResult": "结果",
+  "trace.kindWarning": "警告"
 }

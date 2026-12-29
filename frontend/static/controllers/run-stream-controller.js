@@ -5,6 +5,7 @@
  * provide `combinedUrl`, but the Session pane always uses the combined path so
  * two concurrently running panes consume two browser connections, not four.
  */
+import { t } from "../i18n.js";
 export function createRunStreamController({
  getSessionId,
  isRunActive,
@@ -75,7 +76,7 @@ export function createRunStreamController({
  function combinedResume(broken) {
  if (combinedSource !== broken) return;
  closeCombinedSource();
- onStatus("运行事件连接中断，正在重连…", "running");
+ onStatus(t("pane.runStreamInterrupted"), "running");
  stopCombinedTimer();
  combinedResumeTimer = setTimeout(() => {
  combinedResumeTimer = null;
@@ -118,7 +119,7 @@ export function createRunStreamController({
  if (combinedSource !== source || getSessionId() !== combinedSessionId) return;
  let frame;
  try { frame = JSON.parse(message.data); }
- catch (error) { onTrace("运行事件格式无效", error.message); return; }
+ catch (error) { onTrace(t("pane.invalidRunEvent"), error.message); return; }
  if (!frame || typeof frame !== "object") return;
  if (frame.channel === "graph") {
  const event = frame.event || {};
@@ -202,7 +203,7 @@ export function createRunStreamController({
  if (graphSource !== broken) return;
  try { broken.close(); } catch {}
  graphSource = null;
- onStatus("执行图连接中断，正在重连…", "running");
+ onStatus(t("pane.graphStreamInterrupted"), "running");
  if (graphResumeTimer !== null) { try { clearTimeout(graphResumeTimer); } catch {} }
  graphResumeTimer = setTimeout(() => {
  graphResumeTimer = null;
@@ -236,7 +237,7 @@ export function createRunStreamController({
  source.close();
  if (lifecycleSource === source) lifecycleSource = null;
  }
- } catch (error) { onTrace("生命周期事件格式无效", error.message); }
+ } catch (error) { onTrace(t("pane.invalidLifecycleEvent"), error.message); }
  };
  source.onerror = () => {
  if (lifecycleSource !== source) return;
@@ -265,7 +266,7 @@ export function createRunStreamController({
  if (lifecycleSource !== broken) return;
  try { broken.close(); } catch {}
  lifecycleSource = null;
- onStatus("生命周期连接中断，正在重连…", "running");
+ onStatus(t("pane.lifecycleStreamInterrupted"), "running");
  if (lifecycleResumeTimer !== null) { try { clearTimeout(lifecycleResumeTimer); } catch {} }
  lifecycleResumeTimer = setTimeout(() => {
  lifecycleResumeTimer = null;
