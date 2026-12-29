@@ -103,7 +103,7 @@ export function createSessionPane({
  let contextOrder = { sessionId: "", rows: [], handler: "", error: "", busy: false, dirty: false };
  let compacting = false;
  let steerStatusTimer = null;
- let steerHintText = "运行中 —指令会在安全的轮次边界生效";
+ let steerHintText = t("pane.steeringHint");
 
  const composedEl = (id) => query(id);
 
@@ -121,7 +121,7 @@ export function createSessionPane({
  const items = document.querySelectorAll(`[data-session-id="${CSS.escape(id)}"]`);
  items.forEach((item) => {
  item.dataset.status = status;
- item.title = `会话状态：${({ idle: t("agentEditor.state.idle"), running: t("agentEditor.state.running"), error: "错误", done: t("runtime.completed") })[status] || "待机"}`;
+ item.title = `会话状态：${({ idle: t("agentEditor.state.idle"), running: t("agentEditor.state.running"), error: t("pane.statusError"), done: t("runtime.completed") })[status] || "待机"}`;
  });
  }
  function resizeComposer() {
@@ -453,7 +453,7 @@ export function createSessionPane({
  const targetSession = target.sessionId || sessionId;
  const targetAgent = target.agentId || selectedAgent;
  if (!targetSession) throw new Error(t("integrations.noSession"));
- if (!targetAgent) throw new Error("尚未选择 Agent");
+ if (!targetAgent) throw new Error(t("pane.noAgentSelected"));
  return { targetSession, targetAgent };
  }
  async function sendSteer(message, images = [], target = {}) {
@@ -489,13 +489,13 @@ export function createSessionPane({
  : t("runtime.steering");
  composer?.classList.toggle("steer-mode", !invoking);
  if (hint) hint.hidden = false;
- if (input) input.placeholder = invoking ? "发送消息唤醒当前 Agent…" : t("runtime.adjustPlaceholder");
+ if (input) input.placeholder = invoking ? t("pane.wakePlaceholder") : t("runtime.adjustPlaceholder");
  const status = composedEl("steer-status");
  if (status && !status.classList.contains("error") && !status.classList.contains("applied")) status.textContent = steerHintText;
  }
  async function sendActiveMessage(message, images = [], target = {}) {
  const { targetSession, targetAgent } = controlTarget(target);
- if (targetSession !== sessionId) throw new Error("会话已切换，草稿已保留");
+ if (targetSession !== sessionId) throw new Error(t("pane.draftKeptOnSwitch"));
  if (targetControlMode(targetAgent) === "invoke") return sendInvoke(message, images, { sessionId: targetSession, agentId: targetAgent });
  return sendSteer(message, images, { sessionId: targetSession, agentId: targetAgent });
  }
@@ -653,7 +653,7 @@ export function createSessionPane({
  if (sessionId === requestedSession) renderAgentSelector(payload.agents);
  } catch (error) {
  if (sessionId !== requestedSession) return;
- trace("Agent 列表加载失败", error.message);
+ trace(t("pane.agentListLoadFailed"), error.message);
  renderAgentSelector();
  }
  }
@@ -665,13 +665,13 @@ export function createSessionPane({
  renderAgentSelector(currentAgents);
  refreshSteerMode();
  try { await rehydrateSelectedView({ reloadAgents: true }); }
- catch (error) { trace("Agent 会话加载失败", error.message); }
+ catch (error) { trace(t("pane.agentSessionLoadFailed"), error.message); }
  if (selectedAgent === agentId) shell.onAgentChange?.(agentId);
  // The plan belongs to this pane's Agent, so picking one re-reads it —
  // only while the plan panel is the one on screen; otherwise its own tab
  // loader reads it when the reader opens it.
  if (selectedAgent === agentId && inspectorController?.getActive?.() === "inspector-plan") {
- loadPlan().catch((error) => trace("任务规划加载失败", error.message));
+ loadPlan().catch((error) => trace(t("pane.planLoadFailed"), error.message));
  }
  }
 
@@ -689,7 +689,7 @@ export function createSessionPane({
  renderAgentSelector(currentAgents);
  return;
  }
- if (payload?.kind !== "angelus.run-graph") throw new Error("执行图响应 schema 无效");
+ if (payload?.kind !== "angelus.run-graph") throw new Error(t("pane.graphSchemaInvalid"));
  currentRunGraph = payload;
  renderAgentSelector(currentAgents);
  if (currentAgents.length) renderAgentTopology(currentAgents.filter((agent) => agent.id !== "all"), currentRunGraph);
@@ -708,16 +708,16 @@ export function createSessionPane({
  }
  const scheduleGraphPlanReload = debounce(() => {
  if (!isActivePane()) return;
- loadInspectorAgents().catch((error) => trace("执行图加载失败", error.message));
- loadPlan().catch((error) => trace("任务规划加载失败", error.message));
+ loadInspectorAgents().catch((error) => trace(t("pane.graphLoadFailed"), error.message));
+ loadPlan().catch((error) => trace(t("pane.planLoadFailed"), error.message));
  },150, { maxWait:1200 });
  const scheduleInspectorAgentsRefresh = debounce(() => {
  if (!isActivePane()) return;
- loadInspectorAgents().catch((error) => trace("Agent 检查器加载失败", error.message));
+ loadInspectorAgents().catch((error) => trace(t("pane.agentInspectorLoadFailed"), error.message));
  },1000, { maxWait:2000 });
  const scheduleUsageRefresh = debounce(() => {
  if (!isActivePane()) return;
- loadUsage().catch((error) => trace("用量加载失败", error.message));
+ loadUsage().catch((error) => trace(t("pane.usageLoadFailed"), error.message));
  },1000, { maxWait:2000 });
 
  async function loadTrace(reset = true) {
@@ -923,7 +923,7 @@ export function createSessionPane({
  setMessageHistoryButton(Boolean(page.has_more));
  } catch (error) {
  if (snapshot.generation === historyGeneration && snapshot.session === sessionId) {
- chatView.appendError("历史加载失败", error.message);
+ chatView.appendError(t("pane.historyLoadFailed"), error.message);
  }
  throw error;
  }
@@ -991,7 +991,7 @@ export function createSessionPane({
  } catch (error) {
  failed = true;
  button.hidden = false;
- button.textContent = "加载失败，点击重试";
+ button.textContent = t("pane.retryLoad");
  throw error;
  } finally {
  messageLoadPending = false;
@@ -1049,7 +1049,7 @@ export function createSessionPane({
  if (!workspaceController.getSessions().some((item) => item.id === selected)) {
  await loadWorkspaces(selected);
  if (ticket !== switchTicket) return false;
- if (!workspaceController.getSessions().some((item) => item.id === selected)) throw new Error("未知会话");
+ if (!workspaceController.getSessions().some((item) => item.id === selected)) throw new Error(t("pane.unknownSession"));
  }
  clearCompactStatus();
  slashPalette?.close();
@@ -1061,7 +1061,7 @@ export function createSessionPane({
  runStreamController.reset();
  streamController.reset();
  setRunning(false);
- setStatus("正在打开会话", "running");
+ setStatus(t("pane.openingSession"), "running");
  traceBefore = null;
  messagesBefore = null;
  traceEvents = [];
@@ -1074,9 +1074,9 @@ export function createSessionPane({
  selectedAgent = "all";
  const history = loadHistory();
  await Promise.all([
- settingsShell.restoreSettings(paneScope, { targetSessionId: selected }).catch((error) => trace("加载运行档案失败", error.message))
- .then(() => settingsShell.loadConnectors(connectorId, paneScope)).catch((error) => trace("加载连接列表失败", error.message)),
- loadAgents().catch((error) => trace("Agent 列表加载失败", error.message)),
+ settingsShell.restoreSettings(paneScope, { targetSessionId: selected }).catch((error) => trace(t("pane.profileLoadFailed"), error.message))
+ .then(() => settingsShell.loadConnectors(connectorId, paneScope)).catch((error) => trace(t("pane.connectorListLoadFailed"), error.message)),
+ loadAgents().catch((error) => trace(t("pane.agentListLoadFailed"), error.message)),
  ]);
  if (ticket !== switchTicket) return false;
  await history;
@@ -1101,16 +1101,16 @@ export function createSessionPane({
  return false;
  }
  if (sessionSwitching) {
- if (targetSession === sessionId) setStatus("正在切换会话，请稍后发送", "running");
+ if (targetSession === sessionId) setStatus(t("pane.switchingSession"), "running");
  return false;
  }
  let runConfig;
  try { runConfig = settingsShell.getRunConfig(paneScope); } catch (error) {
- setStatus("MCP 配置无效", "error"); trace("MCP 配置无效", error.message); alert(error.message); return false;
+ setStatus(t("pane.mcpConfigInvalid"), "error"); trace("MCP 配置无效", error.message); alert(error.message); return false;
  }
  const submittedAgent = targetAgent || selectedAgent || "all";
  const requestAgent = submittedAgent === "all" ? null : submittedAgent;
- runStreamController.reset(); runRetryCount =0; setStatus("正在提交", "running");
+ runStreamController.reset(); runRetryCount =0; setStatus(t("pane.submitting"), "running");
  try {
  const references = [];
  for (const file of files) {
@@ -1123,8 +1123,8 @@ export function createSessionPane({
  if (targetSession === sessionId) {
  streamController.reset();
  chatView.append({ role: "user", content: message, images });
- setRunning(true); setStatus("正在执行", "running");
- connectRunGraphEvents(); connectLifecycleEvents(); loadAgents().catch((error) => trace("Agent 列表刷新失败", error.message));
+ setRunning(true); setStatus(t("pane.runningNow"), "running");
+ connectRunGraphEvents(); connectLifecycleEvents(); loadAgents().catch((error) => trace(t("pane.agentListRefreshFailed"), error.message));
  }
  return true;
  } catch (error) {
@@ -1138,22 +1138,22 @@ export function createSessionPane({
  streamController.reset();
  chatView.append({ role: "user", content: message, images });
  setRunning(true);
- setStatus("正在执行", "running");
- loadAgents().catch((loadError) => trace("Agent 列表刷新失败", loadError.message));
+ setStatus(t("pane.runningNow"), "running");
+ loadAgents().catch((loadError) => trace(t("pane.agentListRefreshFailed"), loadError.message));
  return true;
  } catch (routeError) {
- trace("接管活跃运行失败", routeError.message, null);
- appendRunErrorBlock("发送失败，草稿已保留", routeError.message);
+ trace(t("pane.adoptRunFailed"), routeError.message, null);
+ appendRunErrorBlock(t("pane.sendFailedDraftKept"), routeError.message);
  setSteerStatus(`发送失败：${routeError.message}`, "error");
  return false;
  }
  }
  }
  if (targetSession === sessionId) {
- const message = detail === "Model is required" ? "尚未配置可用模型。请打开设置 → 连接器，选择或新建连接器后再运行。" : detail;
- trace("请求失败", message, null);
- appendRunErrorBlock("发送失败，草稿已保留", message);
- setStatus("请求失败", "error");
+ const message = detail === "Model is required" ? t("pane.noModelConfigured") : detail;
+ trace(t("pane.requestFailed"), message, null);
+ appendRunErrorBlock(t("pane.sendFailedDraftKept"), message);
+ setStatus(t("pane.requestFailed"), "error");
  setRunning(false);
  }
  return false;
@@ -1217,13 +1217,13 @@ export function createSessionPane({
   : event;
  if (eventType === "mcp_approval_requested") {
   dialogs?.openMcpApproval?.(approvalEvent, sessionId);
-  trace("MCP 请求审批", `${approvalEvent.server} · ${approvalEvent.capability} · ${approvalEvent.agent}`);
+  trace(t("pane.mcpApprovalRequested"), `${approvalEvent.server} · ${approvalEvent.capability} · ${approvalEvent.agent}`);
   return;
  }
  if (eventType === "mcp_approval_resolved") {
   const resolved = event.event === "lifecycle" && event.data ? event.data : event;
   dialogs?.notifyMcpApprovalResolved?.(resolved, sessionId);
-  trace("MCP 审批完成", `${resolved.server || ""} · ${resolved.decision || ""}`);
+  trace(t("pane.mcpApprovalResolved"), `${resolved.server || ""} · ${resolved.decision || ""}`);
   return;
  }
  if (event.event === "mcp_trace") { tracePayload({ ...event, message: `${event.server} · ${event.kind}` }); return; }
@@ -1253,7 +1253,7 @@ export function createSessionPane({
  if (event.type === "context:compact_started") setStatus(`正在压缩 ${cagent} 的上下文…`, "running");
  else if (event.type === "context:compact_success") setStatus(`上下文压缩完成（${cagent}）`, "idle");
  else if (event.type === "context:compact_failed") setStatus(`上下文压缩失败（${cagent}）`, "error");
- else if (event.type === "context:compact_skipped") setStatus("上下文压缩已跳过", "idle");
+ else if (event.type === "context:compact_skipped") setStatus(t("pane.compactionSkipped"), "idle");
  }
  if (event.type === "agent:retry") {
  const retryAgent = event.agent || "coordinator";
@@ -1289,15 +1289,15 @@ export function createSessionPane({
  }
  if (event.type === "agent:tool_call_started") {
  const agent = event.agent || "coordinator";
- if (selectedAgent === "all" || selectedAgent === agent) renderStreamTool(agent, event.data || {}, "参数生成中");
+ if (selectedAgent === "all" || selectedAgent === agent) renderStreamTool(agent, event.data || {}, t("pane.generatingArgs"));
  }
  if (event.type === "agent:tool_call_ready") {
  const agent = event.agent || "coordinator";
- if (selectedAgent === "all" || selectedAgent === agent) renderStreamTool(agent, event.data || {}, "准备执行");
+ if (selectedAgent === "all" || selectedAgent === agent) renderStreamTool(agent, event.data || {}, t("pane.readyToRun"));
  }
  if (event.type === "agent:tool_started") {
  const agent = event.agent || "coordinator";
- if (selectedAgent === "all" || selectedAgent === agent) renderStreamTool(agent, event.data || {}, "执行中");
+ if (selectedAgent === "all" || selectedAgent === agent) renderStreamTool(agent, event.data || {}, t("pane.executing"));
  }
  if (event.type === "agent:tools_requested" || event.type === "agent:tools_completed") {
  const agent = event.agent || "coordinator";
@@ -1347,7 +1347,7 @@ export function createSessionPane({
  if (event.event === "result") {
  const resultAgent = event.agent || "coordinator";
  discardAgentStreams(resultAgent);
- if (selectedAgent === "all" || selectedAgent === resultAgent) loadHistory().catch((error) => trace("聚合会话加载失败", error.message));
+ if (selectedAgent === "all" || selectedAgent === resultAgent) loadHistory().catch((error) => trace(t("pane.aggregateHistoryLoadFailed"), error.message));
  updateHeaderMetrics(event);
  dialogs?.refreshOpenContextGraph?.(sessionId);
  scheduleGraphPlanReload();
@@ -1406,7 +1406,7 @@ export function createSessionPane({
  const target = sessionByName(name);
  if (!target) { setStatus(`未找到会话「${name}」`, "error"); return; }
  await switchSession(target.id);
- trace("已切换会话", target.name);
+ trace(t("pane.sessionSwitched"), target.name);
  }
  async function deleteSessionByName(name) {
  const target = sessionByName(name);
@@ -1435,22 +1435,22 @@ export function createSessionPane({
  return runController.control({ agent_id: targetAgent, action: "force_stop", reason: "user_requested" }, targetSession);
  }
  async function runCompact(agent = "coordinator") {
- if (compacting) { setStatus("压缩已在进行中…", "running"); return; }
+ if (compacting) { setStatus(t("pane.compactionInProgress"), "running"); return; }
  if (!sessionId) { setStatus(t("integrations.noSession"), "error"); return; }
  const composer = composedEl("composer"), input = composedEl("message");
- if (composer?.hidden) { setStatus("运行结束后才能压缩上下文", "error"); return; }
+ if (composer?.hidden) { setStatus(t("pane.compactionNeedsIdle"), "error"); return; }
  compacting = true;
  if (input) input.disabled = true;
  const startedSession = sessionId;
  try {
- setStatus("正在压缩上下文…", "running");
+ setStatus(t("pane.compactingContext"), "running");
  trace(t("callReader.compaction"), `开始压缩 ${agent} 的上下文…`);
  const response = await runController.compact(agent, startedSession);
  if (sessionId !== startedSession) return;
  if (!response.ok || !response.body) {
  const payload = await response.json().catch(() => ({}));
  const detail = payload.detail || `${response.status} ${response.statusText}`;
- if (sessionId === startedSession) { setStatus(`压缩失败：${detail}`, "error"); trace("压缩失败", detail); }
+ if (sessionId === startedSession) { setStatus(`压缩失败：${detail}`, "error"); trace(t("pane.compactionFailed"), detail); }
  return;
  }
  const reader = response.body.getReader(), decoder = new TextDecoder();
@@ -1466,7 +1466,7 @@ export function createSessionPane({
  handleCompactStage(record, startedSession, agent);
  }
  }
- } catch (error) { if (sessionId === startedSession) setStatus(`压缩失败：${error.message}`, "error"); trace("压缩失败", error.message); }
+ } catch (error) { if (sessionId === startedSession) setStatus(`压缩失败：${error.message}`, "error"); trace(t("pane.compactionFailed"), error.message); }
  finally { compacting = false; if (sessionId === startedSession && input) input.disabled = false; }
  }
  function handleCompactStage(record, startedSession, requestedAgent = "coordinator") {
@@ -1481,26 +1481,26 @@ export function createSessionPane({
  compactCardEvent({ agent: eventAgent, data: { stage, detail, kind, error, compaction_id: compactionId } }, true);
  if (kind === "error") {
  const diagnostic = error ? `${detail}\n原因：${error}` : detail;
- setStatus(detail, "error"); trace("压缩失败", diagnostic); appendRunErrorBlock("上下文压缩失败", diagnostic, rawContent);
+ setStatus(detail, "error"); trace(t("pane.compactionFailed"), diagnostic); appendRunErrorBlock(t("pane.compactionFailedLong"), diagnostic, rawContent);
  } else if (stage === "done") {
  setStatus(detail, "idle"); trace(t("callReader.compaction"), detail); loadInspectorAgents().catch(() => {});
  } else setStatus(detail, "running");
  }
  const slashHandlers = {
  help: () => showSlashHelp(),
- "new": (args) => args.length ? shell.createAndSwitchSession?.(args.join(" "), null, workspaceController.getDefaultNewSessionProjectId()) : setStatus("用法：/new <会话名>", "error"),
- "switch": (args) => args.length ? switchSessionByName(args.join(" ")).catch((error) => setStatus(`切换失败：${error.message}`, "error")) : setStatus("用法：/switch <会话名>", "error"),
- clear: () => { renderMessagesInto([]); trace("聊天区已清空", "仅清空当前视图，会话记录仍会保留。"); },
+ "new": (args) => args.length ? shell.createAndSwitchSession?.(args.join(" "), null, workspaceController.getDefaultNewSessionProjectId()) : setStatus(t("pane.usageNew"), "error"),
+ "switch": (args) => args.length ? switchSessionByName(args.join(" ")).catch((error) => setStatus(`切换失败：${error.message}`, "error")) : setStatus(t("pane.usageSwitch"), "error"),
+ clear: () => { renderMessagesInto([]); trace(t("pane.transcriptCleared"), t("pane.transcriptClearedNote")); },
  connectors: () => settingsShell.openConnectorDialog(),
  settings: (args, flags) => settingsShell.openSettings(flags.panel || "connection"),
  plan: () => selectInspectorPanel("inspector-plan"),
  agents: () => selectInspectorPanel("inspector-agents"),
  usage: () => selectInspectorPanel("inspector-usage"),
  trace: () => selectInspectorPanel("inspector-trace"),
- stop: () => runStop().catch((error) => trace("停止失败", error.message)),
- "force-stop": () => runForceStop().catch((error) => trace("强行停止失败", error.message)),
- agent: (args) => args.length ? selectAgent(args[0]) : setStatus("用法：/agent <agentId>，可用 /agents 查看", "error"),
- delete: (args) => args.length ? deleteSessionByName(args.join(" ")).catch((error) => { setStatus(`删除失败：${error.message}`, "error"); trace("删除失败", error.message); }) : setStatus("用法：/delete <会话名>", "error"),
+ stop: () => runStop().catch((error) => trace(t("pane.stopFailed"), error.message)),
+ "force-stop": () => runForceStop().catch((error) => trace(t("pane.forceStopFailed"), error.message)),
+ agent: (args) => args.length ? selectAgent(args[0]) : setStatus(t("pane.usageAgent"), "error"),
+ delete: (args) => args.length ? deleteSessionByName(args.join(" ")).catch((error) => { setStatus(`删除失败：${error.message}`, "error"); trace(t("pane.deleteFailed"), error.message); }) : setStatus(t("pane.usageDelete"), "error"),
  compact: (args, flags) => runCompact(String(flags.agent || "coordinator")),
  };
  function dispatchSlashCommand(parsed) {
@@ -1536,8 +1536,8 @@ export function createSessionPane({
  scheduleGraphPlanReload();
  if (event.type === "node.state_changed" && event.data?.to === "failed") appendRunErrorBlock(`Agent ${event.node_id || t("agentEditor.unknown")} 运行失败`, terminalErrorText(event.data?.error ?? event.data?.message, t("runtime.unknownError")));
  if (event.type === "run.state_changed" && ["completed", "failed", "stopped", "interrupted"].includes(event.data?.to)) {
- loadHistory().catch((error) => trace("会话历史刷新失败", error.message));
- loadTrace(true).catch((error) => trace("Trace 刷新失败", error.message));
+ loadHistory().catch((error) => trace(t("pane.historyRefreshFailed"), error.message));
+ loadTrace(true).catch((error) => trace(t("pane.traceRefreshFailed"), error.message));
  setWorkspaceIndicator(sessionId, event.data.to === "failed" ? "error" : "done");
  finish();
  }
@@ -1555,28 +1555,28 @@ export function createSessionPane({
  const active = Boolean(status?.active) || ["queued", "preparing", "materializing_tools", "connecting_mcp", "materializing_swarm", "loading_context", "running", "stopping", "force_stopping"].includes(runState);
  if (active) {
  setWorkspaceIndicator(requestedSession, "running");
- setRunning(true); setStatus("正在执行", "running");
+ setRunning(true); setStatus(t("pane.runningNow"), "running");
  connectRunGraphEvents(); connectLifecycleEvents();
  void traceStreamReader.refresh();
  return;
  }
  if (["failed", "interrupted"].includes(runState)) {
  setWorkspaceIndicator(requestedSession, "error");
- setStatus("上次运行失败", "error");
- appendRunErrorBlock("上次运行失败", terminalErrorText(status?.error ?? currentRunGraph.error, ""));
+ setStatus(t("pane.lastRunFailed"), "error");
+ appendRunErrorBlock(t("pane.lastRunFailed"), terminalErrorText(status?.error ?? currentRunGraph.error, ""));
  } else if (runState === "completed") { setWorkspaceIndicator(requestedSession, "done"); setStatus(t("runtime.completed")); }
  else if (runState === "stopped") { setWorkspaceIndicator(requestedSession, "done"); setStatus(t("runtime.stopped")); }
  else { setWorkspaceIndicator(requestedSession, "idle"); setRunning(false); }
  } catch (error) {
- appendRunErrorBlock("运行状态加载失败", error.message);
- trace("运行状态加载失败", error.message);
+ appendRunErrorBlock(t("pane.runStatusLoadFailed"), error.message);
+ trace(t("pane.runStatusLoadFailed"), error.message);
  }
  }
 
  async function loadContextOrder({ fresh = false } = {}) {
  const target = sessionId;
  if (!target) {
- contextOrder = { sessionId: "", rows: [], handler: "", error: "尚未选择会话，无法读取上下文块。", busy: false, dirty: false };
+ contextOrder = { sessionId: "", rows: [], handler: "", error: t("pane.noSessionForContext"), busy: false, dirty: false };
  composerScope?.refresh();
  return;
  }
@@ -1595,7 +1595,7 @@ export function createSessionPane({
  }
  function contextOrderFailure(message) {
  const text = String(message || "");
- if (/api key/i.test(text)) return "需要先为本会话的连接器保存密钥，才能读取上下文块的来源与顺序。";
+ if (/api key/i.test(text)) return t("pane.connectorKeyNeeded");
  if (text.includes("尚未选择会话")) return text;
  return `读取上下文块失败：${text}`;
  }
@@ -1651,7 +1651,7 @@ export function createSessionPane({
  composerScope?.refresh();
  try { await saveContextOrder(rows); }
  catch (error) {
- trace("保存上下文块顺序失败", error.message);
+ trace(t("pane.contextOrderSaveFailed"), error.message);
  contextOrder = { ...contextOrder, busy: false, error: `保存顺序失败：${error.message}` };
  composerScope?.refresh();
  return;
@@ -1669,7 +1669,7 @@ export function createSessionPane({
  composerScope?.refresh();
  try { await persistContextOrder({}); }
  catch (error) {
- trace("重置上下文块顺序失败", error.message);
+ trace(t("pane.contextOrderResetFailed"), error.message);
  contextOrder = { ...contextOrder, busy: false, error: `重置顺序失败：${error.message}` };
  composerScope?.refresh();
  return;
@@ -1706,23 +1706,23 @@ export function createSessionPane({
  }),
  onConnector: (id) => {
  if (sessionSwitching) return;
- settingsShell.selectConnector(id, { pane: paneScope }).catch((error) => trace("切换连接器失败", error.message));
+ settingsShell.selectConnector(id, { pane: paneScope }).catch((error) => trace(t("pane.connectorSwitchFailed"), error.message));
  },
  onPermission: (patch) => {
  if (sessionSwitching) return;
- settingsShell.applyToolPermission(patch, paneScope).catch((error) => trace("保存工具权限失败", error.message));
+ settingsShell.applyToolPermission(patch, paneScope).catch((error) => trace(t("pane.toolPermissionSaveFailed"), error.message));
  },
  onSystemPrompt: (text) => {
  if (sessionSwitching) return;
  const field = composedEl("system-prompt");
  if (field) field.value = text;
- settingsShell.persistSettings({}, paneScope).catch((error) => trace("保存运行档案失败", error.message));
+ settingsShell.persistSettings({}, paneScope).catch((error) => trace(t("pane.runProfileSaveFailed"), error.message));
  },
  onReorder: (from, to) => { reorderContextBlocks(from, to); },
- onApplyOrder: () => { applyContextOrder().catch((error) => trace("保存上下文块顺序失败", error.message)); },
- onResetOrder: () => { resetContextOrder().catch((error) => trace("重置上下文块顺序失败", error.message)); },
- onRefreshOrder: () => { loadContextOrder({ fresh: true }).catch((error) => trace("读取上下文块失败", error.message)); },
- onOpen: (target) => { composerAdd.close(); slashPalette?.close(); if (target === "tools" && !contextOrder.dirty) loadContextOrder().catch((error) => trace("读取上下文块失败", error.message)); },
+ onApplyOrder: () => { applyContextOrder().catch((error) => trace(t("pane.contextOrderSaveFailed"), error.message)); },
+ onResetOrder: () => { resetContextOrder().catch((error) => trace(t("pane.contextOrderResetFailed"), error.message)); },
+ onRefreshOrder: () => { loadContextOrder({ fresh: true }).catch((error) => trace(t("pane.contextBlocksLoadFailed"), error.message)); },
+ onOpen: (target) => { composerAdd.close(); slashPalette?.close(); if (target === "tools" && !contextOrder.dirty) loadContextOrder().catch((error) => trace(t("pane.contextBlocksLoadFailed"), error.message)); },
  });
  composerScope.refresh();
 
@@ -1756,7 +1756,7 @@ export function createSessionPane({
  composer?.addEventListener("submit", async (event) => {
  event.preventDefault();
  if (sessionSwitching) {
- setSteerStatus("正在切换会话，请稍后发送", "error");
+ setSteerStatus(t("pane.switchingSession"), "error");
  return;
  }
  const snapshot = imageComposer.beginSend();
@@ -1798,13 +1798,13 @@ export function createSessionPane({
  composer?.requestSubmit();
  });
  input?.addEventListener("input", resizeComposer);
- composedEl("stop")?.addEventListener("click", () => runStop().catch((error) => trace("停止失败", error.message)));
- composedEl("force-stop")?.addEventListener("click", () => runForceStop().catch((error) => trace("强行停止失败", error.message)));
+ composedEl("stop")?.addEventListener("click", () => runStop().catch((error) => trace(t("pane.stopFailed"), error.message)));
+ composedEl("force-stop")?.addEventListener("click", () => runForceStop().catch((error) => trace(t("pane.forceStopFailed"), error.message)));
  chat?.addEventListener("click", (event) => {
- if (event.target.closest('[data-pane-field="load-more-messages"], #load-more-messages')) loadOlderMessages().catch((error) => trace("消息加载失败", error.message));
+ if (event.target.closest('[data-pane-field="load-more-messages"], #load-more-messages')) loadOlderMessages().catch((error) => trace(t("pane.messagesLoadFailed"), error.message));
  });
  chat?.addEventListener("scroll", () => {
- if (chat.scrollTop <=24 && messagesBefore !== null && !messageLoadPending) loadOlderMessages().catch((error) => trace("消息加载失败", error.message));
+ if (chat.scrollTop <=24 && messagesBefore !== null && !messageLoadPending) loadOlderMessages().catch((error) => trace(t("pane.messagesLoadFailed"), error.message));
  });
  composedEl("scroll-to-bottom")?.addEventListener("click", () => chatView.followLatest());
  }

@@ -3,38 +3,38 @@ export default {
   "schema": 1,
   "generatedBy": "scripts/check_i18n_coverage.py",
   "overall": {
-    "percent": 61.3,
-    "displayPercent": 61,
-    "covered": 834,
-    "uncovered": 526,
-    "total": 1360,
+    "percent": 66.8,
+    "displayPercent": 67,
+    "covered": 896,
+    "uncovered": 446,
+    "total": 1342,
     "uncoveredTemplate": 0,
-    "uncoveredScript": 526,
+    "uncoveredScript": 446,
     "templateCovered": 354,
     "templateRuntimeCovered": 2
   },
   "keys": {
-    "total": 851,
-    "used": 834,
-    "unused": 17,
-    "literal": 432
+    "total": 917,
+    "used": 896,
+    "unused": 21,
+    "literal": 494
   },
   "locales": {
     "zh-CN": {
-      "translated": 851,
-      "total": 851,
+      "translated": 917,
+      "total": 917,
       "percent": 100.0
     },
     "en": {
-      "translated": 851,
-      "total": 851,
+      "translated": 917,
+      "total": 917,
       "percent": 100.0
     }
   },
   "areas": [
     {
       "id": "shell",
-      "count": 254
+      "count": 174
     },
     {
       "id": "chat",
@@ -60,7 +60,7 @@ export default {
   "topFiles": [
     {
       "file": "controllers\\session-pane-controller.js",
-      "count": 135
+      "count": 55
     },
     {
       "file": "controllers\\app-shell-controller.js",
@@ -126,7 +126,7 @@ export default {
   "files": [
     {
       "file": "controllers\\session-pane-controller.js",
-      "count": 135
+      "count": 55
     },
     {
       "file": "controllers\\app-shell-controller.js",
@@ -222,13 +222,13 @@ export default {
     }
   ],
   "unfinished": {
-    "total": 526,
+    "total": 446,
     "template": 0,
-    "script": 526,
+    "script": 446,
     "areas": [
       {
         "id": "shell",
-        "count": 254
+        "count": 174
       },
       {
         "id": "chat",
