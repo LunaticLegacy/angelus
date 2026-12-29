@@ -102,3 +102,6 @@ scripts/spike_product_adapters/out/
 
 # Generated tool-result index cache (regenerable, never commit)
 .tlb_cache*
+
+# Local MCP client configuration (machine-specific paths, never part of the repo).
+/config/
