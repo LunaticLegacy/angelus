@@ -8,7 +8,7 @@
  */
 import { createSessionPane } from "./session-pane-controller.js?v=task-plan-2";
 import { hydrateIcons } from "../ui/icons.js?v=icon-9";
-import { t } from "../i18n.js";
+import { applyTranslations, t } from "../i18n.js";
 
 const SPLIT_KEY = "angelus.dualPane";
 const RATIO_KEY = "angelus.paneSplitRatio";
@@ -254,6 +254,8 @@ export function createPaneManager({
  const targetAgent = agentId ?? (target === readSecondarySession() ? store.get(SECONDARY_AGENT_KEY) || "all" : "all");
  const entry = createEntry("secondary", element, { initialSessionId: null });
  stageEl.append(element);
+ // The <template> keeps the source language, so localize the clone explicitly.
+ applyTranslations();
  stageEl.dataset.paneCount = "2";
  if (resizerEl) resizerEl.hidden = false;
  applyRatio();

@@ -142,6 +142,8 @@ async function initializeConsole() {
  applyTheme(document.documentElement.dataset.theme === "light" ? "light" : "dark");
  appShell.init();
  paneManager.init();
+ // Components built at module scope rendered before locale messages loaded.
+ appShell.localeChanged();
  await appShell.initializeConsole();
  await paneManager.restoreSplit();
 }

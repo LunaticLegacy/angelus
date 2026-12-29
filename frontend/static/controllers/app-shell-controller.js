@@ -554,6 +554,7 @@ export function createAppShell({
  }
  sessionController.render();
  activePane()?.localeChanged?.();
+ notesView.localeChanged?.();
  settingsShell.localeChanged();
  dialogs?.localeChanged?.();
  loadGraphEditInfo();

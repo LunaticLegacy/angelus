@@ -20,7 +20,7 @@ export function createNotesView(root) {
  let editorTarget = null; let pendingListRefresh = false;
  const dialog = document.getElementById("notes-edit-dialog");
  const form = document.getElementById("notes-edit-form"); const title = document.getElementById("notes-edit-title-input"); const editor = document.getElementById("notes-edit-content"); const tags = document.getElementById("notes-edit-tags"); const preview = document.querySelector("[data-notes-pane=preview]"); const feedback = document.getElementById("notes-edit-feedback"); const count = document.getElementById("notes-edit-count");
- root.innerHTML = `<div class="notes-heading"><div><h3>${t("inspector.notes")}</h3></div><button type="button" class="notes-new" title="${t("notes.new")}">${t("notes.newButton")}</button></div><div class="notes-toolbar"><div class="notes-scope-tabs" role="tablist" aria-label="${t("notes.scopeTabs")}"><button type="button" class="notes-scope-tab active" data-scope="session" role="tab" aria-selected="true">Session</button><button type="button" class="notes-scope-tab" data-scope="project" role="tab" aria-selected="false">Project</button><button type="button" class="notes-scope-tab" data-scope="agent" role="tab" aria-selected="false">Agent</button><button type="button" class="notes-scope-tab" data-scope="global" role="tab" aria-selected="false">Global</button></div><label class="notes-search-wrap"><span aria-hidden="true">⌕</span><input class="notes-search" type="search" placeholder="${t("notes.searchPlaceholder")}" aria-label="${t("notes.searchLabel")}" /></label></div><div class="notes-list-wrap"><div class="notes-list" role="list"></div></div><p class="notes-error" role="alert" hidden></p>`;
+ root.innerHTML = `<div class="notes-heading"><div><h3>${t("inspector.notes")}</h3></div><button type="button" class="notes-new" title="${t("notes.new")}">${t("notes.newButton")}</button></div><div class="notes-toolbar"><div class="notes-scope-tabs" role="tablist" aria-label="${t("notes.scopeTabs")}"><button type="button" class="notes-scope-tab active" data-scope="session" role="tab" aria-selected="true">${t("notes.scopeSession")}</button><button type="button" class="notes-scope-tab" data-scope="project" role="tab" aria-selected="false">${t("notes.scopeProject")}</button><button type="button" class="notes-scope-tab" data-scope="agent" role="tab" aria-selected="false">${t("notes.scopeAgent")}</button><button type="button" class="notes-scope-tab" data-scope="global" role="tab" aria-selected="false">${t("notes.scopeGlobal")}</button></div><label class="notes-search-wrap"><span aria-hidden="true">⌕</span><input class="notes-search" type="search" placeholder="${t("notes.searchPlaceholder")}" aria-label="${t("notes.searchLabel")}" /></label></div><div class="notes-list-wrap"><div class="notes-list" role="list"></div></div><p class="notes-error" role="alert" hidden></p>`;
  const owner=document.createElement("select");owner.setAttribute("aria-label",t("notes.ownerAgentLabel"));owner.id="notes-current-agent";
  const ownerLabel=document.createElement("label");ownerLabel.className="notes-agent-owner";
  const ownerCaption=document.createElement("span");ownerCaption.textContent=t("notes.currentAgent");ownerLabel.append(ownerCaption,owner);
@@ -144,6 +144,23 @@ export function createNotesView(root) {
  dialog?.addEventListener("click", (event) => { if (event.target === dialog) closeEditor(); });
  document.addEventListener("angelus:note-index-updated",()=>load());
  async function owners(){if(!sessionId)return;const current=sessionId;try{const result=await jsonRequest(`/api/sessions/${encodeURIComponent(current)}/agents`);if(current!==sessionId)return;owner.innerHTML=`<option value="">${t("notes.agentFilterAll")}</option>`+(result.agents||[]).filter(row=>row.id&&row.id!=="all").map(row=>`<option value="${escapeHtml(row.id)}">${escapeHtml(row.name||row.id)}</option>`).join("");owner.value=agent;}catch(err){setError(err.message);}}
+ function relabel(){
+  const heading=root.querySelector(".notes-heading h3");
+  if(heading)heading.textContent=t("inspector.notes");
+  const newButton=root.querySelector(".notes-new");
+  if(newButton){newButton.title=t("notes.new");newButton.textContent=t("notes.newButton");}
+  const tabs=root.querySelector(".notes-scope-tabs");
+  if(tabs)tabs.setAttribute("aria-label",t("notes.scopeTabs"));
+  const scopeLabels={session:t("notes.scopeSession"),project:t("notes.scopeProject"),agent:t("notes.scopeAgent"),global:t("notes.scopeGlobal")};
+  root.querySelectorAll(".notes-scope-tab").forEach(tab=>{tab.textContent=scopeLabels[tab.dataset.scope]||tab.textContent;});
+  const search=root.querySelector(".notes-search");
+  if(search){search.placeholder=t("notes.searchPlaceholder");search.setAttribute("aria-label",t("notes.searchLabel"));}
+  owner.setAttribute("aria-label",t("notes.ownerAgentLabel"));
+  ownerCaption.textContent=t("notes.currentAgent");
+  pinButton.textContent=t("notes.pin");
+  updatePinState();
+  syncScopeTabs();
+ }
  return {
  setSession(nextSessionId) {
  generation++;
@@ -160,6 +177,7 @@ export function createNotesView(root) {
  selected=null;closeEditor();load();
  },
  setScope,
- refresh() {owners();load();}
+ refresh() {owners();load();},
+ localeChanged() {relabel();owners();load();}
  };
 }
