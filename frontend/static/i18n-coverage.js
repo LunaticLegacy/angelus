@@ -3,31 +3,31 @@ export default {
   "schema": 1,
   "generatedBy": "scripts/check_i18n_coverage.py",
   "overall": {
-    "percent": 74.1,
-    "displayPercent": 74,
-    "covered": 969,
-    "uncovered": 339,
-    "total": 1308,
+    "percent": 76.6,
+    "displayPercent": 77,
+    "covered": 997,
+    "uncovered": 305,
+    "total": 1302,
     "uncoveredTemplate": 0,
-    "uncoveredScript": 339,
+    "uncoveredScript": 305,
     "templateCovered": 354,
     "templateRuntimeCovered": 2
   },
   "keys": {
-    "total": 991,
-    "used": 969,
+    "total": 1019,
+    "used": 997,
     "unused": 22,
-    "literal": 567
+    "literal": 595
   },
   "locales": {
     "zh-CN": {
-      "translated": 991,
-      "total": 991,
+      "translated": 1019,
+      "total": 1019,
       "percent": 100.0
     },
     "en": {
-      "translated": 991,
-      "total": 991,
+      "translated": 1019,
+      "total": 1019,
       "percent": 100.0
     }
   },
@@ -42,7 +42,7 @@ export default {
     },
     {
       "id": "shell",
-      "count": 79
+      "count": 64
     },
     {
       "id": "notes",
@@ -50,7 +50,7 @@ export default {
     },
     {
       "id": "runtime",
-      "count": 39
+      "count": 20
     },
     {
       "id": "other",
@@ -87,24 +87,12 @@ export default {
       "count": 17
     },
     {
-      "file": "controllers\\agent-state-controller.js",
-      "count": 15
-    },
-    {
-      "file": "controllers\\settings-shell-controller.js",
-      "count": 13
-    },
-    {
       "file": "components\\note-index-settings.js",
       "count": 11
     },
     {
       "file": "components\\image-composer.js",
       "count": 9
-    },
-    {
-      "file": "app.js",
-      "count": 6
     },
     {
       "file": "controllers\\pane-manager-controller.js",
@@ -121,6 +109,18 @@ export default {
     {
       "file": "app-loader.js",
       "count": 2
+    },
+    {
+      "file": "components\\file-composer.js",
+      "count": 2
+    },
+    {
+      "file": "components\\language-settings.js",
+      "count": 1
+    },
+    {
+      "file": "components\\slash-palette.js",
+      "count": 1
     }
   ],
   "files": [
@@ -153,24 +153,12 @@ export default {
       "count": 17
     },
     {
-      "file": "controllers\\agent-state-controller.js",
-      "count": 15
-    },
-    {
-      "file": "controllers\\settings-shell-controller.js",
-      "count": 13
-    },
-    {
       "file": "components\\note-index-settings.js",
       "count": 11
     },
     {
       "file": "components\\image-composer.js",
       "count": 9
-    },
-    {
-      "file": "app.js",
-      "count": 6
     },
     {
       "file": "controllers\\pane-manager-controller.js",
@@ -210,9 +198,9 @@ export default {
     }
   ],
   "unfinished": {
-    "total": 339,
+    "total": 305,
     "template": 0,
-    "script": 339,
+    "script": 305,
     "areas": [
       {
         "id": "chat",
@@ -224,7 +212,7 @@ export default {
       },
       {
         "id": "shell",
-        "count": 79
+        "count": 64
       },
       {
         "id": "notes",
@@ -232,7 +220,7 @@ export default {
       },
       {
         "id": "runtime",
-        "count": 39
+        "count": 20
       },
       {
         "id": "other",
@@ -252,34 +240,34 @@ export default {
       "text": "前端加载失败："
     },
     {
-      "file": "app.js",
-      "line": 25,
-      "text": "切换到深色主题"
+      "file": "components\\chat-view.js",
+      "line": 147,
+      "text": "复制结果"
     },
     {
-      "file": "app.js",
-      "line": 26,
-      "text": "切换到浅色主题"
+      "file": "components\\chat-view.js",
+      "line": 149,
+      "text": "复制失败"
     },
     {
-      "file": "app.js",
-      "line": 132,
-      "text": "服务未启动"
+      "file": "components\\chat-view.js",
+      "line": 275,
+      "text": "open><summary>数组 · ${value.length} 项</summary><ul>${children}</ul></details>`; } if (value && typeof value ==="
     },
     {
-      "file": "app.js",
-      "line": 132,
-      "text": "请通过 llmfetcher web 启动控制台，而不是直接打开 HTML 文件。"
+      "file": "components\\chat-view.js",
+      "line": 280,
+      "text": "open><summary>对象 · ${entries.length} 项</summary><ul>${children}</ul></details>`; } if (value === null) return '<span class="
     },
     {
-      "file": "app.js",
-      "line": 150,
-      "text": "工作空间/会话加载失败："
+      "file": "components\\chat-view.js",
+      "line": 374,
+      "text": "; const resultBlock = hasResult ? `<p>结果</p>${renderToolPayload(tool.result,"
     },
     {
-      "file": "app.js",
-      "line": 151,
-      "text": "工作空间/会话加载失败"
+      "file": "components\\chat-view.js",
+      "line": 377,
+      "text": "? `<p>结果</p>${renderToolPayload(tool.result,"
     }
   ]
 };

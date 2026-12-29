@@ -97,7 +97,7 @@ export function createSettingsShell({ getActivePane, shell = {} } = {}) {
  const preferences = await settingsController.loadPreferences(target);
  if (!expectedSession || getSessionId(targetPane) === expectedSession) setConnectorId(preferences.default_connector_id || "", targetPane);
  } catch (error) {
- trace("加载会话连接器偏好失败", error.message);
+ trace(t("settings.connectorPrefsLoadFailed"), error.message);
  }
  }
  return target;
@@ -219,10 +219,10 @@ export function createSettingsShell({ getActivePane, shell = {} } = {}) {
  const target = (explicitPane ? getSessionId(targetPane) : profileWorkspaceId) || getSessionId(targetPane);
  const targetName = workspaceController?.getSessions?.().find((item) => item.id === target)?.name || target;
  if (status) status.innerHTML = scope?.value === "global"
- ? "<b>全局默认</b> · 新 Agent 会继承这些值。"
+ ? `<b>${t("settings.agentProfileGlobal")}</b> · ${t("settings.profileGlobalScopeHint")}`
  : profile.inherits_default
- ? `<b>${escapeHtml(targetName)} · 继承全局默认</b> · 有效值由默认档案提供。`
- : `<b>${escapeHtml(targetName)} · Coordinator 覆盖</b> · 正在编辑该会话的完整 Agent 档案。`;
+ ? `<b>${escapeHtml(targetName)} · ${t("settings.profileInheritGlobalLabel")}</b> · ${t("settings.profileInheritGlobalHint")}`
+ : `<b>${escapeHtml(targetName)} · ${t("settings.profileCoordinatorOverrideLabel")}</b> · ${t("settings.profileCoordinatorOverrideHint")}`;
  renderToolPermissions(settings.tool_permissions || {});
  renderMemorySessionPicker(targetPane);
  refreshComposer(targetPane);
@@ -254,7 +254,7 @@ export function createSettingsShell({ getActivePane, shell = {} } = {}) {
  });
  });
  // A completed edit of the connector's own fields is a pending connector
- // change rather than a profile change: it reaches disk through 保存 alone.
+ // change rather than a profile change: it reaches disk through Save alone.
  connectorFieldIds.forEach((id) => lookup(id)?.addEventListener("change", markConnectorDirty));
  }
 
@@ -281,9 +281,9 @@ export function createSettingsShell({ getActivePane, shell = {} } = {}) {
  const tools = policy.tools || {};
  target.className = "permission-cards";
  const availableGroups = toolRegistryGroups;
- target.innerHTML = `<aside class="permission-summary"><span>权限规则</span><p>类别和单工具必须同时开启。此列表只显示当前后端已注册的工具。</p></aside>${availableGroups.map((group) => {
+ target.innerHTML = `<aside class="permission-summary"><span>${t("settings.permissionSummaryTitle")}</span><p>${t("settings.permissionSummaryHint")}</p></aside>${availableGroups.map((group) => {
  const enabled = categories[group.id] === true;
- return `<section class="permission-card ${enabled ? "is-enabled" : "is-disabled"}"><header><span class="permission-icon">${group.icon}</span><div><h4>${group.title}</h4><p>${group.note}</p></div><label class="permission-master"><input type="checkbox" data-permission-category="${group.id}" ${enabled ? "checked" : ""}/><span>启用类别</span></label></header><div class="permission-tool-list">${group.tools.map(([id, title, note]) => `<label class="permission-tool"><span><strong>${title}</strong><small>${note}</small></span><input type="checkbox" data-permission-tool="${id}" ${tools[id] === true ? "checked" : ""} aria-label="${title}"/></label>`).join("")}</div></section>`;
+ return `<section class="permission-card ${enabled ? "is-enabled" : "is-disabled"}"><header><span class="permission-icon">${group.icon}</span><div><h4>${group.title}</h4><p>${group.note}</p></div><label class="permission-master"><input type="checkbox" data-permission-category="${group.id}" ${enabled ? "checked" : ""}/><span>${t("settings.permissionEnableCategory")}</span></label></header><div class="permission-tool-list">${group.tools.map(([id, title, note]) => `<label class="permission-tool"><span><strong>${title}</strong><small>${note}</small></span><input type="checkbox" data-permission-tool="${id}" ${tools[id] === true ? "checked" : ""} aria-label="${title}"/></label>`).join("")}</div></section>`;
  }).join("")}`;
  target.querySelectorAll("input").forEach((input) => input.addEventListener("change", () => {
  const patch = input.dataset.permissionCategory
@@ -327,7 +327,7 @@ export function createSettingsShell({ getActivePane, shell = {} } = {}) {
  const isKimi = provider.value === KIMI_CODE_PROVIDER;
  hint.hidden = !isKimi;
  hint.textContent = isKimi
- ? "已使用 Kimi Code 的 OpenAI 兼容接口。请填写 Kimi Code Console 创建的 API Key；它不能与 Kimi 开放平台 Key 混用。该模型只接受温度 1，已自动锁定。"
+ ? t("settings.kimiCodeHint")
  : "";
  }
 
@@ -376,10 +376,10 @@ export function createSettingsShell({ getActivePane, shell = {} } = {}) {
  const item = sessions.find((candidate) => candidate.id === id);
  return `<button type="button" class="memory-session-chip" data-memory-session="${escapeHtml(id)}">${escapeHtml(item?.name || id)} ×</button>`;
  }).join("")
- : '<span class="memory-session-empty">未授权其他会话</span>';
+ : '<span class="memory-session-empty">${t("settings.memoryNoOtherSessions")}</span>';
  options.innerHTML = candidates.length
  ? candidates.map((item) => `<button type="button" class="memory-session-option ${chosen.includes(item.id) ? "selected" : ""}" data-memory-session="${escapeHtml(item.id)}"><strong>${escapeHtml(item.name)}</strong><small>${escapeHtml(item.id)}</small></button>`).join("")
- : '<p class="memory-session-empty">没有匹配的会话</p>';
+ : '<p class="memory-session-empty">${t("settings.memoryNoMatches")}</p>';
  document.querySelectorAll("[data-memory-session]").forEach((button) => button.addEventListener("click", () => {
  const id = button.dataset.memorySession;
  const next = chosen.includes(id) ? chosen.filter((item) => item !== id) : [...chosen, id];
@@ -390,7 +390,7 @@ export function createSettingsShell({ getActivePane, shell = {} } = {}) {
  }));
  }
 
- /** Mark the connector editor as carrying changes 保存 has not written yet. */
+ /** Mark the connector editor as carrying changes Save has not written yet. */
  function markConnectorDirty() { connectorWorkspace?.markDirty(); }
 
  /** Binding a saved connector never replaces the independent editor draft. */
@@ -437,7 +437,7 @@ export function createSettingsShell({ getActivePane, shell = {} } = {}) {
  const pane = resolvePane();
  showSettingsSection(section);
  if (dialog && !dialog.open) dialog.showModal();
- restoreSettings(pane).then(() => loadConnectors(getConnectorId(pane), pane)).catch((error) => trace("加载设置失败", error.message));
+ restoreSettings(pane).then(() => loadConnectors(getConnectorId(pane), pane)).catch((error) => trace(t("settings.loadFailed"), error.message));
  }
 
  function openConnectorDialog() { openSettings("connection"); connectorWorkspace?.newDraft(); }
@@ -531,7 +531,7 @@ export function createSettingsShell({ getActivePane, shell = {} } = {}) {
  /** Load the selectable context handlers once; the labels follow the locale. */
  async function loadContextHandlers() {
  try { await settingsController.loadContextCatalog(); }
- catch (error) { trace("上下文管理器列表加载失败", error.message); }
+ catch (error) { trace(t("settings.contextHandlersLoadFailed"), error.message); }
  }
 
  function confirmConnectorLeave() {
@@ -636,7 +636,7 @@ export function createSettingsShell({ getActivePane, shell = {} } = {}) {
  if (getSessionId(pane) === target) applyProfile(profile, pane, target);
  await loadConnectors(getConnectorId(pane), pane);
  } catch (error) {
- trace("恢复默认档案失败", error.message);
+ trace(t("settings.profileResetFailed"), error.message);
  }
  });
  lookup("new-connector")?.addEventListener("click", openConnectorDialog);
@@ -647,7 +647,7 @@ export function createSettingsShell({ getActivePane, shell = {} } = {}) {
  lookup("session-memory-search")?.addEventListener("input", renderMemorySessionPicker);
  lookup("cancel-new-connector")?.addEventListener("click", () => lookup("new-connector-dialog")?.close());
  lookup("context-handler")?.addEventListener("change", () => renderContextHandlerOptions());
- lookup("context-handler-settings")?.addEventListener("change", () => persistSettings().catch((error) => trace("上下文设置保存失败", error.message)));
+ lookup("context-handler-settings")?.addEventListener("change", () => persistSettings().catch((error) => trace(t("settings.contextSettingsSaveFailed"), error.message)));
  lookup("model")?.addEventListener("input", updateModelSummary);
  lookup("provider")?.addEventListener("change", () => { applyProviderPreset(); updateModelSummary(); });
 
