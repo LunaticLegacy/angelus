@@ -3,92 +3,64 @@ export default {
   "schema": 1,
   "generatedBy": "scripts/check_i18n_coverage.py",
   "overall": {
-    "percent": 77.6,
-    "displayPercent": 78,
-    "covered": 1010,
-    "uncovered": 291,
-    "total": 1301,
+    "percent": 94.4,
+    "displayPercent": 94,
+    "covered": 1248,
+    "uncovered": 74,
+    "total": 1322,
     "uncoveredTemplate": 0,
-    "uncoveredScript": 291,
+    "uncoveredScript": 74,
     "templateCovered": 354,
     "templateRuntimeCovered": 2
   },
   "keys": {
-    "total": 1032,
-    "used": 1010,
-    "unused": 22,
-    "literal": 608
+    "total": 1266,
+    "used": 1248,
+    "unused": 18,
+    "literal": 847
   },
   "locales": {
     "zh-CN": {
-      "translated": 1032,
-      "total": 1032,
+      "translated": 1266,
+      "total": 1266,
       "percent": 100.0
     },
     "en": {
-      "translated": 1032,
-      "total": 1032,
+      "translated": 1266,
+      "total": 1266,
       "percent": 100.0
     }
   },
   "areas": [
     {
       "id": "chat",
-      "count": 81
-    },
-    {
-      "id": "externalHub",
-      "count": 79
-    },
-    {
-      "id": "notes",
-      "count": 56
-    },
-    {
-      "id": "shell",
-      "count": 54
+      "count": 51
     },
     {
       "id": "runtime",
       "count": 20
     },
     {
+      "id": "notes",
+      "count": 1
+    },
+    {
       "id": "other",
+      "count": 1
+    },
+    {
+      "id": "shell",
       "count": 1
     }
   ],
   "topFiles": [
     {
-      "file": "controllers\\session-pane-controller.js",
-      "count": 53
-    },
-    {
-      "file": "components\\external-agent-hub-view.js",
-      "count": 47
-    },
-    {
-      "file": "components\\notes-view.js",
-      "count": 45
-    },
-    {
       "file": "slash.js",
       "count": 39
     },
     {
-      "file": "external-agents.js",
-      "count": 32
-    },
-    {
-      "file": "components\\chat-view.js",
-      "count": 30
-    },
-    {
       "file": "plugins.js",
       "count": 17
-    },
-    {
-      "file": "components\\note-index-settings.js",
-      "count": 11
     },
     {
       "file": "components\\image-composer.js",
@@ -104,6 +76,10 @@ export default {
     },
     {
       "file": "components\\language-settings.js",
+      "count": 1
+    },
+    {
+      "file": "components\\note-index-settings.js",
       "count": 1
     },
     {
@@ -121,36 +97,12 @@ export default {
   ],
   "files": [
     {
-      "file": "controllers\\session-pane-controller.js",
-      "count": 53
-    },
-    {
-      "file": "components\\external-agent-hub-view.js",
-      "count": 47
-    },
-    {
-      "file": "components\\notes-view.js",
-      "count": 45
-    },
-    {
       "file": "slash.js",
       "count": 39
     },
     {
-      "file": "external-agents.js",
-      "count": 32
-    },
-    {
-      "file": "components\\chat-view.js",
-      "count": 30
-    },
-    {
       "file": "plugins.js",
       "count": 17
-    },
-    {
-      "file": "components\\note-index-settings.js",
-      "count": 11
     },
     {
       "file": "components\\image-composer.js",
@@ -169,6 +121,10 @@ export default {
       "count": 1
     },
     {
+      "file": "components\\note-index-settings.js",
+      "count": 1
+    },
+    {
       "file": "components\\slash-palette.js",
       "count": 1
     },
@@ -182,32 +138,28 @@ export default {
     }
   ],
   "unfinished": {
-    "total": 291,
+    "total": 74,
     "template": 0,
-    "script": 291,
+    "script": 74,
     "areas": [
       {
         "id": "chat",
-        "count": 81
-      },
-      {
-        "id": "externalHub",
-        "count": 79
-      },
-      {
-        "id": "notes",
-        "count": 56
-      },
-      {
-        "id": "shell",
-        "count": 54
+        "count": 51
       },
       {
         "id": "runtime",
         "count": 20
       },
       {
+        "id": "notes",
+        "count": 1
+      },
+      {
         "id": "other",
+        "count": 1
+      },
+      {
+        "id": "shell",
         "count": 1
       }
     ]
@@ -224,34 +176,34 @@ export default {
       "text": "前端加载失败："
     },
     {
-      "file": "components\\chat-view.js",
-      "line": 147,
-      "text": "复制结果"
+      "file": "components\\file-composer.js",
+      "line": 35,
+      "text": "请先选择会话。"
     },
     {
-      "file": "components\\chat-view.js",
-      "line": 149,
-      "text": "复制失败"
+      "file": "components\\file-composer.js",
+      "line": 40,
+      "text": "运行中请等待任务结束后发送附件。"
     },
     {
-      "file": "components\\chat-view.js",
-      "line": 275,
-      "text": "open><summary>数组 · ${value.length} 项</summary><ul>${children}</ul></details>`; } if (value && typeof value ==="
+      "file": "components\\image-composer.js",
+      "line": 20,
+      "text": "图片"
     },
     {
-      "file": "components\\chat-view.js",
-      "line": 280,
-      "text": "open><summary>对象 · ${entries.length} 项</summary><ul>${children}</ul></details>`; } if (value === null) return '<span class="
+      "file": "components\\image-composer.js",
+      "line": 21,
+      "text": "移除"
     },
     {
-      "file": "components\\chat-view.js",
-      "line": 374,
-      "text": "; const resultBlock = hasResult ? `<p>结果</p>${renderToolPayload(tool.result,"
+      "file": "components\\image-composer.js",
+      "line": 26,
+      "text": "正在上传 张图片…"
     },
     {
-      "file": "components\\chat-view.js",
-      "line": 377,
-      "text": "? `<p>结果</p>${renderToolPayload(tool.result,"
+      "file": "components\\image-composer.js",
+      "line": 26,
+      "text": "正在发送…"
     }
   ]
 };
