@@ -2174,6 +2174,16 @@ body::before { display:none; }
 .refresh-button { border-color:transparent; border-radius:5px; background:transparent; }
 .refresh-button:hover { border-color:var(--line); background:var(--surface); }
 
+/* ---- inspector panel headers ------------------------------------------ */
+/* One header row for plan / agents / trace / usage / notes: the title sits on
+   the left at notes-heading size and a single bordered action sits on the right. */
+.inspector-heading { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; padding-bottom:2px; border-bottom:0; }
+.inspector-heading h3 { margin:2px 0 0; font-size:18px; font-weight:640; }
+.inspector-action { display:inline-flex; align-items:center; gap:6px; flex:none; padding:7px 10px; border:1px solid color-mix(in srgb,var(--purple) 55%,var(--line)); border-radius:7px; background:color-mix(in srgb,var(--purple) 14%,transparent); color:var(--text); font-size:var(--fs-micro); white-space:nowrap; }
+.inspector-action:hover { border-color:var(--purple); background:color-mix(in srgb,var(--purple) 22%,transparent); }
+.inspector-action .icon { font-size:13px; }
+.inspector-action-label { line-height:1; }
+
 /* ---- dialogs ---------------------------------------------------------- */
 .session-dialog { border-radius:10px; }
 .session-dialog-actions button[type="submit"] { background:var(--purple); color:var(--ink); }
