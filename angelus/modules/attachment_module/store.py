@@ -16,6 +16,8 @@ import warnings
 
 from PIL import Image, UnidentifiedImageError
 
+from llmfetcher.multimodal import ImageReference
+
 MAX_IMAGES_PER_RUN = 8
 MAX_IMAGES_TOTAL_BYTES = 15 * 1024 * 1024
 
@@ -140,7 +142,7 @@ class ImageAttachmentStore:
             raise KeyError(attachment_id)
         return path
 
-    def resolve(self, reference: dict) -> dict:
+    def resolve(self, reference: ImageReference) -> dict[str, str]:
         """Resolve a durable reference only when preparing a provider request."""
         attachment_id = reference["attachment_id"]
         metadata = self.get(attachment_id)

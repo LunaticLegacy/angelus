@@ -10,6 +10,7 @@ from pathlib import Path
 
 from llmfetcher import Agent, LLMBackendConfig, LLMFetcher, Tool
 from llmfetcher.context_handlers import ContextHandler, ContextProvider, DEFAULT_CONTEXT_HANDLER, create_context_handler
+from llmfetcher.multimodal import ImageResolver
 
 def create_agent(
     configs: List[LLMBackendConfig],
@@ -36,7 +37,7 @@ def create_agent(
     reasoning_effort: str = "auto",
     tool_result_context_limit: int = 0,
     tool_result_transformer: Callable[[str, str, str], str] | None = None,
-    image_resolver: Callable[[dict[str, Any]], dict[str, str]] | None = None,
+    image_resolver: ImageResolver | None = None,
 ) -> Agent:
     """Build one configured Agent without assigning it to a session or run.
 
