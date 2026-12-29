@@ -44,13 +44,13 @@ function contextNodeTone(type) { return ({file:"blue",tool:"amber",person:"pink"
 /** Render the selected entity and its in-graph relationships into the dialog detail pane. */
 function renderContextGraphDetail(graph, nodeId) {
   const node=(graph.nodes||[]).find(item=>item.id===nodeId); const target=$("context-graph-detail");
-  if(!node){target.innerHTML='<p class="empty">选择一个实体查看详情。</p>';return;}
+  if(!node){target.innerHTML=`<p class="empty">${t("dialogs.selectEntity")}</p>`;return;}
   const relations=(graph.edges||[]).filter(edge=>edge.source_id===nodeId||edge.target_id===nodeId);
   const names=Object.fromEntries((graph.nodes||[]).map(item=>[item.id,item.name]));
-  const aliases=(node.aliases||[]).length ? `<p><b>别名</b>${escapeHtml(node.aliases.join("、"))}</p>` : "";
-  const summary=node.summary ? `<p><b>摘要</b>${escapeHtml(node.summary)}</p>` : '<p class="muted">尚无实体摘要。</p>';
-  const rows=relations.length ? relations.map(edge=>{const other=edge.source_id===nodeId?edge.target_id:edge.source_id;return `<li>${escapeHtml(edge.relation)} <span>· ${escapeHtml(names[other]||other)} · 时间线 ${edge.last_seen}</span></li>`;}).join("") : '<li class="muted">尚无可展示的内部关系。</li>';
-  target.innerHTML=`<header><span class="context-entity-dot ${contextNodeTone(node.entity_type)}"></span><div><strong>${escapeHtml(node.name)}</strong><small>${escapeHtml(node.entity_type)} · 出现 ${Number(node.freq||0)} 次</small></div></header>${summary}${aliases}<p><b>时间线</b>${Number(node.first_seen||0)} — ${Number(node.last_seen||0)}</p><h4>关联</h4><ul>${rows}</ul>`;
+  const aliases=(node.aliases||[]).length ? `<p><b>${t("dialogs.aliases")}</b>${escapeHtml(node.aliases.join("、"))}</p>` : "";
+  const summary=node.summary ? `<p><b>${t("dialogs.summary")}</b>${escapeHtml(node.summary)}</p>` : `<p class="muted">${t("dialogs.noSummary")}</p>`;
+  const rows=relations.length ? relations.map(edge=>{const other=edge.source_id===nodeId?edge.target_id:edge.source_id;return `<li>${escapeHtml(edge.relation)} <span>· ${escapeHtml(names[other]||other)} · ${t("dialogs.timeline")} ${edge.last_seen}</span></li>`;}).join("") : `<li class="muted">${t("dialogs.noRelations")}</li>`;
+  target.innerHTML=`<header><span class="context-entity-dot ${contextNodeTone(node.entity_type)}"></span><div><strong>${escapeHtml(node.name)}</strong><small>${escapeHtml(node.entity_type)} · ${t("dialogs.frequency", { count: Number(node.freq||0) })}</small></div></header>${summary}${aliases}<p><b>${t("dialogs.timeline")}</b>${Number(node.first_seen||0)} — ${Number(node.last_seen||0)}</p><h4>${t("dialogs.relations")}</h4><ul>${rows}</ul>`;
 }
 /** Compute a deterministic, bounded force layout for the entity canvas. */
 function contextGraphForceLayout(nodes, edges, width, height) {
@@ -81,10 +81,10 @@ function contextGraphForceLayout(nodes, edges, width, height) {
 function renderContextGraph(payload) {
   const graph=payload.graph||{}; const nodes=graph.nodes||[]; const edges=graph.edges||[];
   const ctx=payload.context||{};
-  $("context-graph-summary").innerHTML=`<span>实体 <b>${Number(graph.node_count||0)}</b></span><span>关系 <b>${Number(graph.edge_count||0)}</b></span><span>社区 <b>${Number(graph.community_count||0)}</b></span><span>上下文 <b>${Number(ctx.messages||0)}</b> 条</span>${graph.stale?'<small>图等待重建</small>':graph.truncated?'<small>仅显示最近的 60 个实体</small>':""}`;
+  $("context-graph-summary").innerHTML=`<span>${t("dialogs.statEntities")} <b>${Number(graph.node_count||0)}</b></span><span>${t("dialogs.statRelations")} <b>${Number(graph.edge_count||0)}</b></span><span>${t("dialogs.statCommunities")} <b>${Number(graph.community_count||0)}</b></span><span>${t("dialogs.statContext")} <b>${Number(ctx.messages||0)}</b></span>${graph.stale?`<small>${t("dialogs.graphStale")}</small>`:graph.truncated?`<small>${t("dialogs.graphTruncated")}</small>`:""}`;
   const canvas=$("context-graph-canvas"), list=$("context-graph-nodes");
   $("context-panel-graph").classList.toggle("context-graph-empty",!graph.available || !nodes.length);
-  if(!graph.available || !nodes.length){canvas.innerHTML='<p class="empty">尚无实体。图会在 Agent 处理消息并完成 checkpoint 后出现。</p>';list.innerHTML="";$("context-graph-detail").innerHTML='<p class="empty">没有可检查的实体。</p>';return;}
+  if(!graph.available || !nodes.length){canvas.innerHTML=`<p class="empty">${t("dialogs.graphEmpty")}</p>`;list.innerHTML="";$("context-graph-detail").innerHTML=`<p class="empty">${t("dialogs.noEntity")}</p>`;return;}
   // A force layout keeps related entities near each other and distributes
   // isolated entities across the canvas. The old single-ring layout caused
   // labels and edges to overlap as soon as the graph grew.
@@ -97,7 +97,7 @@ function renderContextGraph(payload) {
   // Stretch the SVG to the canvas instead of preserving its intrinsic ratio.
   // This gives SVG endpoints the same percentage coordinate system as buttons.
   canvas.innerHTML=`<svg viewBox="0 0 ${width} ${height}" preserveAspectRatio="none" aria-hidden="true">${lines}</svg>${points}`;
-  list.innerHTML=nodes.map(node=>`<button type="button" class="context-graph-list-item" data-context-node="${escapeHtml(node.id)}"><span class="context-entity-dot ${contextNodeTone(node.entity_type)}"></span><span><strong>${escapeHtml(node.name)}</strong><small>${escapeHtml(node.entity_type)} · ${Number(node.freq||0)} 次</small></span></button>`).join("");
+  list.innerHTML=nodes.map(node=>`<button type="button" class="context-graph-list-item" data-context-node="${escapeHtml(node.id)}"><span class="context-entity-dot ${contextNodeTone(node.entity_type)}"></span><span><strong>${escapeHtml(node.name)}</strong><small>${escapeHtml(node.entity_type)} · ${t("dialogs.frequency", { count: Number(node.freq||0) })}</small></span></button>`).join("");
   document.querySelectorAll("[data-context-node]").forEach(control=>control.addEventListener("click",()=>renderContextGraphDetail(graph,control.dataset.contextNode)));
   renderContextGraphDetail(graph,nodes[0].id);
 }
@@ -138,9 +138,9 @@ function renderCompactionInput(payload) {
   const text=String(payload.text||""), characters=Number(payload.characters||0), threshold=Number(payload.threshold||0), round=Number(payload.round||0), messages=Number(payload.messages||0), omitted=Number(payload.omitted||0), estimatedTokens=Number(payload.estimated_tokens||0), preview=$("context-compaction-preview"), request=payload.request&&typeof payload.request==="object"?payload.request:null;
   preview.textContent=request?readablePromptValue(request):t("dialogs.compactionUnavailable");
   $("context-compaction-note").textContent=text ? t("dialogs.compactionPreviewNote") : t("dialogs.compactionEmptyCheckpoint");
-  $("context-compaction-status").textContent=text ? `${messages} 条消息` : t("dialogs.noInput");
+  $("context-compaction-status").textContent=text ? t("dialogs.messageCount", { count: messages }) : t("dialogs.noInput");
   const ratio=threshold>0 ? `${Math.round(Math.min(1,characters/threshold)*100)}%` : "—";
-  $("context-compaction-stats").innerHTML=`<span>输入 <b>${characters.toLocaleString()}</b> 字符</span><span>预算 <b>${threshold.toLocaleString()}</b> 字符</span><span>占用 <b>${ratio}</b></span><span>省略 <b>${omitted}</b> 条</span><span>估算 <b>≈${estimatedTokens.toLocaleString()}</b> tokens</span><span>轮次 <b>${round}</b></span>`;
+  $("context-compaction-stats").innerHTML=`<span>${t("dialogs.statInput")} <b>${characters.toLocaleString()}</b> ${t("dialogs.unitCharacters")}</span><span>${t("dialogs.statBudget")} <b>${threshold.toLocaleString()}</b> ${t("dialogs.unitCharacters")}</span><span>${t("dialogs.statUsage")} <b>${ratio}</b></span><span>${t("dialogs.statOmitted")} <b>${omitted}</b> ${t("dialogs.unitItems")}</span><span>${t("dialogs.statEstimated")} <b>≈${estimatedTokens.toLocaleString()}</b> tokens</span><span>${t("dialogs.statRounds")} <b>${round}</b></span>`;
 }
 
 export function createSessionDialogs({ getActivePane, getPanes, shell = {}, settings = {} } = {}) {
@@ -272,7 +272,7 @@ async function openAgentContextInspector(agentId, sourceSessionId) {
  contextDialogToken+=1;
  contextTarget={sessionId:resolvedSession,agent:resolvedAgent};
  contextDialogLoaded.clear();
- $("context-graph-summary").innerHTML=""; $("context-graph-canvas").innerHTML='<p class="empty">正在加载…</p>'; $("context-graph-nodes").innerHTML=""; $("context-graph-detail").innerHTML="";
+ $("context-graph-summary").innerHTML=""; $("context-graph-canvas").innerHTML=`<p class="empty">${t("dialogs.loading")}</p>`; $("context-graph-nodes").innerHTML=""; $("context-graph-detail").innerHTML="";
  contextReader.reset();$("context-compaction-preview").textContent=t("dialogs.assemblingRequest");$("context-compaction-status").textContent=t("dialogs.reading");
  callReader.reset();
  if(!dialog.open) dialog.showModal();
@@ -359,7 +359,8 @@ function showNextMcpApproval() {
  $("mcp-approval-id").value=next.id;
  $("mcp-approval-remember").checked=false;
  const details=next.details||{};
- $("mcp-approval-summary").textContent=`${next.server} 请求 ${next.capability} · Agent ${next.agent}${details.max_tokens?` · 最多 ${details.max_tokens} tokens`:""}`;
+  $("mcp-approval-summary").textContent = t("dialogs.mcpSummary", { server: next.server, capability: next.capability, agent: next.agent })
+    + (details.max_tokens ? ` ${t("dialogs.maxTokens", { count: details.max_tokens })}` : "");
  const fields=Array.isArray(details.fields)?details.fields:[];
  $("mcp-approval-fields").innerHTML=fields.map(name=>`<label>${escapeHtml(name)}<input data-mcp-elicit-field="${escapeHtml(name)}" autocomplete="off" /></label>`).join("");
  const rememberLine=$("mcp-approval-remember")?.closest?.(".toggle-line");

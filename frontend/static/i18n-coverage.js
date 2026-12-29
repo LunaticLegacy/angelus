@@ -3,45 +3,45 @@ export default {
   "schema": 1,
   "generatedBy": "scripts/check_i18n_coverage.py",
   "overall": {
-    "percent": 72.5,
-    "displayPercent": 72,
-    "covered": 941,
-    "uncovered": 357,
-    "total": 1298,
+    "percent": 74.1,
+    "displayPercent": 74,
+    "covered": 969,
+    "uncovered": 339,
+    "total": 1308,
     "uncoveredTemplate": 0,
-    "uncoveredScript": 357,
+    "uncoveredScript": 339,
     "templateCovered": 354,
     "templateRuntimeCovered": 2
   },
   "keys": {
-    "total": 965,
-    "used": 941,
-    "unused": 24,
-    "literal": 539
+    "total": 991,
+    "used": 969,
+    "unused": 22,
+    "literal": 567
   },
   "locales": {
     "zh-CN": {
-      "translated": 965,
-      "total": 965,
+      "translated": 991,
+      "total": 991,
       "percent": 100.0
     },
     "en": {
-      "translated": 965,
-      "total": 965,
+      "translated": 991,
+      "total": 991,
       "percent": 100.0
     }
   },
   "areas": [
-    {
-      "id": "shell",
-      "count": 97
-    },
     {
       "id": "chat",
       "count": 85
     },
     {
       "id": "externalHub",
+      "count": 79
+    },
+    {
+      "id": "shell",
       "count": 79
     },
     {
@@ -83,10 +83,6 @@ export default {
       "count": 30
     },
     {
-      "file": "controllers\\session-dialogs-controller.js",
-      "count": 18
-    },
-    {
       "file": "plugins.js",
       "count": 17
     },
@@ -121,6 +117,10 @@ export default {
     {
       "file": "components\\trace-view.js",
       "count": 4
+    },
+    {
+      "file": "app-loader.js",
+      "count": 2
     }
   ],
   "files": [
@@ -147,10 +147,6 @@ export default {
     {
       "file": "components\\chat-view.js",
       "count": 30
-    },
-    {
-      "file": "controllers\\session-dialogs-controller.js",
-      "count": 18
     },
     {
       "file": "plugins.js",
@@ -214,20 +210,20 @@ export default {
     }
   ],
   "unfinished": {
-    "total": 357,
+    "total": 339,
     "template": 0,
-    "script": 357,
+    "script": 339,
     "areas": [
-      {
-        "id": "shell",
-        "count": 97
-      },
       {
         "id": "chat",
         "count": 85
       },
       {
         "id": "externalHub",
+        "count": 79
+      },
+      {
+        "id": "shell",
         "count": 79
       },
       {
