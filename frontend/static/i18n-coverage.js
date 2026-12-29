@@ -5,29 +5,29 @@ export default {
   "overall": {
     "percent": 100.0,
     "displayPercent": 100,
-    "covered": 1327,
+    "covered": 1445,
     "uncovered": 0,
-    "total": 1327,
+    "total": 1445,
     "uncoveredTemplate": 0,
     "uncoveredScript": 0,
     "templateCovered": 364,
     "templateRuntimeCovered": 2
   },
   "keys": {
-    "total": 1328,
-    "used": 1327,
+    "total": 1446,
+    "used": 1445,
     "unused": 1,
     "literal": 918
   },
   "locales": {
     "zh-CN": {
-      "translated": 1328,
-      "total": 1328,
+      "translated": 1446,
+      "total": 1446,
       "percent": 100.0
     },
     "en": {
-      "translated": 1328,
-      "total": 1328,
+      "translated": 1446,
+      "total": 1446,
       "percent": 100.0
     }
   },

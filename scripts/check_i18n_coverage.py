@@ -27,6 +27,7 @@ DYNAMIC_PREFIXES = (
  "models.",
  "context.",
  "settings.contextHandlers.",
+ "tools.",
  "slash.",
 )
 VOID_TAGS = {

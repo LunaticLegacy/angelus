@@ -553,9 +553,11 @@ export function createAppShell({
  $("agent-search").previousElementSibling.textContent = t("agentNav.search");
  }
  sessionController.render();
+ // The settings shell re-derives the tool catalog labels first: the panes
+ // rebuild the composer tool panel from that catalog on their own refresh.
+ settingsShell.localeChanged();
  activePane()?.localeChanged?.();
  notesView.localeChanged?.();
- settingsShell.localeChanged();
  dialogs?.localeChanged?.();
  loadGraphEditInfo();
  }

@@ -56,6 +56,7 @@ export function createSettingsShell({ getActivePane, shell = {} } = {}) {
  const paneConnectorLoading = new Set();
  let profileWorkspaceId = "";
  let toolRegistryGroups = [];
+ let toolRegistryCatalog = [];
  let contextHandlerSpecs = [];
  let connectorWorkspace = null;
  let modelPicker = null;
@@ -261,16 +262,41 @@ export function createSettingsShell({ getActivePane, shell = {} } = {}) {
  async function loadToolRegistry() {
  /** Load backend-registered capabilities instead of maintaining UI-only tools. */
  const catalog = await settingsController.loadTools();
- toolRegistryGroups = (catalog.categories || []).map((category) => ({
- id: category.id,
- icon: TOOL_ICONS[category.id] || "◇",
- title: category.title,
- note: category.description,
- tools: (category.tools || []).map((tool) => [tool.id, tool.title, tool.description]),
- }));
+ toolRegistryCatalog = catalog.categories || [];
+ rebuildToolRegistryGroups();
  const currentProfile = getCurrentProfile();
  if (currentProfile) renderToolPermissions(currentProfile.effective?.tool_permissions || {});
  refreshComposer();
+ }
+
+ /**
+  * Read one catalog label in the current locale.
+  *
+  * The backend owns which categories and Tools exist and exposes their stable
+  * ids, so the visible copy is looked up by that identity instead of by the
+  * backend wording: `tools.category.<id>.<field>` / `tools.tool.<id>.<field>`.
+  * An id without a host entry (plugin and MCP Tools) keeps the backend text,
+  * which is the author's own wording and must not be dropped.
+  */
+ function catalogLabel(kind, id, field, fallback) {
+ const key = `tools.${kind}.${id}.${field}`;
+ const value = t(key);
+ return value === key ? fallback : value;
+ }
+
+ /** Derive the rendered catalog from the backend records and the locale. */
+ function rebuildToolRegistryGroups() {
+ toolRegistryGroups = toolRegistryCatalog.map((category) => ({
+ id: category.id,
+ icon: TOOL_ICONS[category.id] || "◇",
+ title: catalogLabel("category", category.id, "title", category.title),
+ note: catalogLabel("category", category.id, "description", category.description),
+ tools: (category.tools || []).map((tool) => [
+ tool.id,
+ catalogLabel("tool", tool.id, "title", tool.title),
+ catalogLabel("tool", tool.id, "description", tool.description),
+ ]),
+ }));
  }
 
  function renderToolPermissions(policy) {
@@ -655,6 +681,9 @@ export function createSettingsShell({ getActivePane, shell = {} } = {}) {
  }
 
  function localeChanged() {
+ rebuildToolRegistryGroups();
+ const currentProfile = getCurrentProfile();
+ if (currentProfile) renderToolPermissions(currentProfile.effective?.tool_permissions || {});
  renderLanguageCoverage();
  renderContextHandlerOptions();
  modelPicker?.refresh();
