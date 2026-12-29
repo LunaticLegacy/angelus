@@ -14,20 +14,20 @@ export default {
     "templateRuntimeCovered": 2
   },
   "keys": {
-    "total": 1337,
+    "total": 1320,
     "used": 1319,
-    "unused": 18,
+    "unused": 1,
     "literal": 914
   },
   "locales": {
     "zh-CN": {
-      "translated": 1337,
-      "total": 1337,
+      "translated": 1320,
+      "total": 1320,
       "percent": 100.0
     },
     "en": {
-      "translated": 1337,
-      "total": 1337,
+      "translated": 1320,
+      "total": 1320,
       "percent": 100.0
     }
   },
