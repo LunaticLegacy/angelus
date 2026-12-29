@@ -50,7 +50,7 @@ export function createSessionPane({
  // Elements deliberately shared by the whole shell (sidebar and Inspector).
  const SHARED_FIELDS = new Set([
  "agent-row", "agent-search", "agent-workspace-entry-summary", "inspector-agents-list",
- "load-more-trace", "open-agent-workspace", "plan-agent", "plan-summary", "profile-scope", "refresh-plan",
+ "load-more-trace", "open-agent-workspace", "plan-summary", "plan-target-agent", "profile-scope", "refresh-plan",
  "system-prompt", "task-plan", "trace", "usage-agents", "usage-total", "workspace",
  ]);
  // Every pane resolves its own fields first. The secondary template carries
@@ -93,7 +93,7 @@ export function createSessionPane({
  let renderedTerminatedRounds = new Set();
  let renderedWarningEvents = new Set();
  let pendingRoundTools = new Map();
- let selectedPlanAgent = localStorage.llmfetcherPlanAgent || "coordinator";
+ let planTicket =0;
  let switchTicket =0;
  let sessionSwitching = false;
  let switchingTarget = null;
@@ -245,19 +245,29 @@ export function createSessionPane({
  }
 
  function knownPlanAgents() {
- const known = new Map([["coordinator", { id: "coordinator", name: "协调者（总计划）" }]]);
+ const known = new Map([["coordinator", { id: "coordinator", name: t("plan.agentCoordinator") }]]);
  for (const agent of currentAgents || []) if (agent?.id && agent.id !== "all") known.set(agent.id, agent);
  for (const node of currentRunGraph.nodes || []) if (node?.id) known.set(node.id, { id: node.id, name: node.id, origin: node.origin });
  return [...known.values()];
  }
- function renderPlanAgentPicker() {
+ /**
+ * The Agent whose plan the Inspector shows.
+ *
+ * A plan is stored per Agent, so the panel follows the Agent this pane is
+ * viewing instead of remembering a target of its own. "all" is the whole run
+ * rather than an owner, and the coordinator holds the overall plan.
+ */
+ function planTarget() {
+ return selectedAgent && selectedAgent !== "all" ? selectedAgent : "coordinator";
+ }
+ function planAgentLabel(agentId) {
+ if (agentId === "coordinator") return t("plan.agentCoordinator");
+ return knownPlanAgents().find((agent) => agent.id === agentId)?.name || agentId;
+ }
+ function renderPlanTarget() {
  if (!isActivePane()) return;
- const select = composedEl("plan-agent");
- if (!select) return;
- const agents = knownPlanAgents();
- if (!agents.some((agent) => agent.id === selectedPlanAgent)) selectedPlanAgent = "coordinator";
- select.innerHTML = agents.map((agent) => `<option value="${escapeHtml(agent.id)}">${escapeHtml(agent.id === "coordinator" ? "协调者（总计划）" : agent.name || agent.id)}</option>`).join("");
- select.value = selectedPlanAgent;
+ const node = composedEl("plan-target-agent");
+ if (node) node.textContent = planAgentLabel(planTarget());
  }
 
  /** Show pane ownership without changing either controller's Agent filter. */
@@ -362,7 +372,7 @@ export function createSessionPane({
  if (agentStateView(agentId).canonical === "succeeded") acknowledgeAgent(agentId);
  }));
  }
- renderPlanAgentPicker();
+ renderPlanTarget();
  updateStopAvailability();
  refreshSteerMode();
  shell.onViewChange?.();
@@ -657,6 +667,12 @@ export function createSessionPane({
  try { await rehydrateSelectedView({ reloadAgents: true }); }
  catch (error) { trace("Agent 会话加载失败", error.message); }
  if (selectedAgent === agentId) shell.onAgentChange?.(agentId);
+ // The plan belongs to this pane's Agent, so picking one re-reads it —
+ // only while the plan panel is the one on screen; otherwise its own tab
+ // loader reads it when the reader opens it.
+ if (selectedAgent === agentId && inspectorController?.getActive?.() === "inspector-plan") {
+ loadPlan().catch((error) => trace("任务规划加载失败", error.message));
+ }
  }
 
  async function loadGraph() {
@@ -850,7 +866,8 @@ export function createSessionPane({
  function refreshActiveInspector() { if (isActivePane()) inspectorController?.select?.(inspectorController.getActive(), true, "keep"); }
  async function loadPlan() {
  if (!isActivePane()) return;
- renderPlanAgentPicker();
+ const ticket = ++planTicket;
+ renderPlanTarget();
  const summary = composedEl("plan-summary"), planEl = composedEl("task-plan"), refresh = composedEl("refresh-plan");
  // aria-busy tells assistive tech a read is in flight; it must not disable or
  // dim the button, because a background reload would then flicker on every event.
@@ -862,28 +879,31 @@ export function createSessionPane({
  return;
  }
  const requestedSession = sessionId;
+ // The read names the Agent whose plan it wants now: an Agent or pane
+ // switch while it is in flight must not be answered with the old target.
+ const target = planTarget();
  setPlanBusy(true);
  try {
- const payload = await getPlan(requestedSession, selectedPlanAgent);
- if (requestedSession !== sessionId || !isActivePane()) return;
+ const payload = await getPlan(requestedSession, target);
+ if (ticket !== planTicket || requestedSession !== sessionId || !isActivePane()) return;
  const tasks = Array.isArray(payload.tasks) ? payload.tasks : (Array.isArray(payload.plan) ? payload.plan : []);
  // Reloads arrive from events, not only from the refresh button, and the
  // inspector DOM is shared by both panes, so what is painted is recorded on
  // the element itself: a read that found the same plan repaints nothing and
  // keeps the reader's scroll position and text selection.
- const signature = JSON.stringify([selectedPlanAgent, payload.goal || "", payload.summary || "", tasks]);
+ const signature = JSON.stringify([target, payload.goal || "", payload.summary || "", tasks]);
  if (planEl && planEl.dataset.planSignature === signature) return;
  const scrolled = planEl ? planEl.scrollTop : 0;
  if (summary) summary.innerHTML = renderTaskPlanOverview(payload, tasks);
  if (planEl) { planEl.innerHTML = renderTaskPlan(tasks); planEl.dataset.planSignature = signature; planEl.scrollTop = scrolled; }
  } catch (error) {
- if (requestedSession !== sessionId || !isActivePane()) return;
+ if (ticket !== planTicket || requestedSession !== sessionId || !isActivePane()) return;
  if (planEl) planEl.dataset.planSignature = "";
  if (summary) summary.innerHTML = "";
  if (planEl) planEl.innerHTML = `<p class="empty">任务规划加载失败：${escapeHtml(error.message)}</p>`;
  throw error;
  } finally {
- if (requestedSession === sessionId) setPlanBusy(false);
+ if (ticket === planTicket) setPlanBusy(false);
  }
  }
 
@@ -1042,7 +1062,6 @@ export function createSessionPane({
  streamController.reset();
  setRunning(false);
  setStatus("正在打开会话", "running");
- selectedPlanAgent = "coordinator";
  traceBefore = null;
  messagesBefore = null;
  traceEvents = [];
@@ -1790,12 +1809,6 @@ export function createSessionPane({
  composedEl("scroll-to-bottom")?.addEventListener("click", () => chatView.followLatest());
  }
 
- function setPlanAgent(agentId) {
- selectedPlanAgent = agentId || "coordinator";
- localStorage.llmfetcherPlanAgent = selectedPlanAgent;
- renderPlanAgentPicker();
- return loadPlan();
- }
  function refreshAgentSelector() { renderAgentSelector(currentAgents); }
 
  function localeChanged() {
@@ -1839,7 +1852,6 @@ export function createSessionPane({
  refreshAgentSelector,
  updatePaneIndicators,
  filterAgentNavigation,
- setPlanAgent,
  agentStateView,
  getSessionId: () => sessionId,
  getSelectedAgent: () => selectedAgent,

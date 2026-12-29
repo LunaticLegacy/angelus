@@ -3,42 +3,42 @@ export default {
   "schema": 1,
   "generatedBy": "scripts/check_i18n_coverage.py",
   "overall": {
-    "percent": 48.3,
+    "percent": 48.4,
     "displayPercent": 48,
-    "covered": 720,
-    "uncovered": 772,
-    "total": 1492,
-    "uncoveredTemplate": 167,
-    "uncoveredScript": 605,
+    "covered": 721,
+    "uncovered": 768,
+    "total": 1489,
+    "uncoveredTemplate": 165,
+    "uncoveredScript": 603,
     "templateCovered": 138,
     "templateRuntimeCovered": 20
   },
   "keys": {
-    "total": 739,
-    "used": 720,
+    "total": 740,
+    "used": 721,
     "unused": 19,
-    "literal": 406
+    "literal": 407
   },
   "locales": {
     "zh-CN": {
-      "translated": 739,
-      "total": 739,
+      "translated": 740,
+      "total": 740,
       "percent": 100.0
     },
     "en": {
-      "translated": 739,
-      "total": 739,
+      "translated": 740,
+      "total": 740,
       "percent": 100.0
     }
   },
   "areas": [
     {
       "id": "shell",
-      "count": 304
+      "count": 302
     },
     {
       "id": "template",
-      "count": 167
+      "count": 165
     },
     {
       "id": "chat",
@@ -64,11 +64,11 @@ export default {
   "topFiles": [
     {
       "file": "templates/index.html",
-      "count": 167
+      "count": 165
     },
     {
       "file": "controllers\\session-pane-controller.js",
-      "count": 164
+      "count": 163
     },
     {
       "file": "components\\external-agent-hub-view.js",
@@ -76,7 +76,7 @@ export default {
     },
     {
       "file": "controllers\\app-shell-controller.js",
-      "count": 53
+      "count": 52
     },
     {
       "file": "components\\notes-view.js",
@@ -130,11 +130,11 @@ export default {
   "files": [
     {
       "file": "templates/index.html",
-      "count": 167
+      "count": 165
     },
     {
       "file": "controllers\\session-pane-controller.js",
-      "count": 164
+      "count": 163
     },
     {
       "file": "components\\external-agent-hub-view.js",
@@ -142,7 +142,7 @@ export default {
     },
     {
       "file": "controllers\\app-shell-controller.js",
-      "count": 53
+      "count": 52
     },
     {
       "file": "components\\notes-view.js",
@@ -250,17 +250,17 @@ export default {
     }
   ],
   "unfinished": {
-    "total": 772,
-    "template": 167,
-    "script": 605,
+    "total": 768,
+    "template": 165,
+    "script": 603,
     "areas": [
       {
         "id": "shell",
-        "count": 304
+        "count": 302
       },
       {
         "id": "template",
-        "count": 167
+        "count": 165
       },
       {
         "id": "chat",

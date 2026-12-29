@@ -717,6 +717,7 @@
   "integrations.stateUnknown": "Unknown",
   "integrations.connectionSaved": "{name} saved securely.",
   "plan.agent": "Plan owner",
+  "plan.agentCoordinator": "Coordinator (overall plan)",
   "plan.refresh": "Refresh task plan",
   "plan.progress": "Task plan progress",
   "plan.progressText": "{completed} / {total} done · {percent}%",

@@ -711,11 +711,6 @@ export function createAppShell({
  $("open-external-agent-hub")?.addEventListener("click", () => externalAgentHubView.open().catch((error) => traceLog("External Agent Hub 加载失败", error.message)));
  $("close-external-agent-hub")?.addEventListener("click", () => externalAgentHubView.close());
  $("refresh-plan")?.addEventListener("click", () => activePane()?.loadPlan?.().catch((error) => traceLog("任务规划加载失败", error.message)));
- $("plan-agent")?.addEventListener("change", (event) => {
- const pane = activePane();
- if (pane?.setPlanAgent) pane.setPlanAgent(event.target.value || "coordinator").catch((error) => traceLog("任务规划加载失败", error.message));
- else localStorage.llmfetcherPlanAgent = event.target.value || "coordinator";
- });
  $("refresh-graph")?.addEventListener("click", () => activePane()?.loadInspectorAgents?.().catch((error) => traceLog("执行图加载失败", error.message)));
  $("refresh-trace")?.addEventListener("click", () => activePane()?.loadTrace?.(true).catch((error) => traceLog("Trace 加载失败", error.message)));
  $("load-more-trace")?.addEventListener("click", () => activePane()?.loadTrace?.(false).catch((error) => traceLog("Trace 加载失败", error.message)));

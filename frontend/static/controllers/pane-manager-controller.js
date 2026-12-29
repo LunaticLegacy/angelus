@@ -6,7 +6,7 @@
  * pane is cloned from <template id="session-pane-template"> with scoped
  * data-pane-field attributes and no duplicate IDs.
  */
-import { createSessionPane } from "./session-pane-controller.js?v=task-plan-1";
+import { createSessionPane } from "./session-pane-controller.js?v=task-plan-2";
 import { hydrateIcons } from "../ui/icons.js?v=icon-9";
 import { t } from "../i18n.js";
 
