@@ -3,54 +3,54 @@ export default {
   "schema": 1,
   "generatedBy": "scripts/check_i18n_coverage.py",
   "overall": {
-    "percent": 66.8,
-    "displayPercent": 67,
-    "covered": 896,
-    "uncovered": 446,
-    "total": 1342,
+    "percent": 69.7,
+    "displayPercent": 70,
+    "covered": 912,
+    "uncovered": 396,
+    "total": 1308,
     "uncoveredTemplate": 0,
-    "uncoveredScript": 446,
+    "uncoveredScript": 396,
     "templateCovered": 354,
     "templateRuntimeCovered": 2
   },
   "keys": {
-    "total": 917,
-    "used": 896,
-    "unused": 21,
-    "literal": 494
+    "total": 936,
+    "used": 912,
+    "unused": 24,
+    "literal": 510
   },
   "locales": {
     "zh-CN": {
-      "translated": 917,
-      "total": 917,
+      "translated": 936,
+      "total": 936,
       "percent": 100.0
     },
     "en": {
-      "translated": 917,
-      "total": 917,
+      "translated": 936,
+      "total": 936,
       "percent": 100.0
     }
   },
   "areas": [
     {
       "id": "shell",
-      "count": 174
+      "count": 136
     },
     {
       "id": "chat",
-      "count": 86
+      "count": 85
     },
     {
       "id": "externalHub",
-      "count": 80
+      "count": 79
     },
     {
       "id": "notes",
-      "count": 63
+      "count": 56
     },
     {
       "id": "runtime",
-      "count": 42
+      "count": 39
     },
     {
       "id": "other",
@@ -60,23 +60,19 @@ export default {
   "topFiles": [
     {
       "file": "controllers\\session-pane-controller.js",
-      "count": 55
-    },
-    {
-      "file": "controllers\\app-shell-controller.js",
-      "count": 49
+      "count": 53
     },
     {
       "file": "components\\external-agent-hub-view.js",
-      "count": 48
-    },
-    {
-      "file": "components\\notes-view.js",
       "count": 47
     },
     {
-      "file": "controllers\\session-dialogs-controller.js",
-      "count": 41
+      "file": "components\\notes-view.js",
+      "count": 45
+    },
+    {
+      "file": "controllers\\app-shell-controller.js",
+      "count": 39
     },
     {
       "file": "slash.js",
@@ -91,20 +87,24 @@ export default {
       "count": 30
     },
     {
+      "file": "controllers\\session-dialogs-controller.js",
+      "count": 18
+    },
+    {
       "file": "plugins.js",
       "count": 17
     },
     {
-      "file": "components\\note-index-settings.js",
-      "count": 16
+      "file": "controllers\\agent-state-controller.js",
+      "count": 15
     },
     {
       "file": "controllers\\settings-shell-controller.js",
-      "count": 16
+      "count": 13
     },
     {
-      "file": "controllers\\agent-state-controller.js",
-      "count": 15
+      "file": "components\\note-index-settings.js",
+      "count": 11
     },
     {
       "file": "components\\image-composer.js",
@@ -115,34 +115,30 @@ export default {
       "count": 6
     },
     {
-      "file": "components\\trace-view.js",
+      "file": "controllers\\pane-manager-controller.js",
       "count": 5
     },
     {
-      "file": "controllers\\pane-manager-controller.js",
+      "file": "controllers\\run-stream-controller.js",
       "count": 5
     }
   ],
   "files": [
     {
       "file": "controllers\\session-pane-controller.js",
-      "count": 55
-    },
-    {
-      "file": "controllers\\app-shell-controller.js",
-      "count": 49
+      "count": 53
     },
     {
       "file": "components\\external-agent-hub-view.js",
-      "count": 48
-    },
-    {
-      "file": "components\\notes-view.js",
       "count": 47
     },
     {
-      "file": "controllers\\session-dialogs-controller.js",
-      "count": 41
+      "file": "components\\notes-view.js",
+      "count": 45
+    },
+    {
+      "file": "controllers\\app-shell-controller.js",
+      "count": 39
     },
     {
       "file": "slash.js",
@@ -157,20 +153,24 @@ export default {
       "count": 30
     },
     {
+      "file": "controllers\\session-dialogs-controller.js",
+      "count": 18
+    },
+    {
       "file": "plugins.js",
       "count": 17
     },
     {
-      "file": "components\\note-index-settings.js",
-      "count": 16
+      "file": "controllers\\agent-state-controller.js",
+      "count": 15
     },
     {
       "file": "controllers\\settings-shell-controller.js",
-      "count": 16
+      "count": 13
     },
     {
-      "file": "controllers\\agent-state-controller.js",
-      "count": 15
+      "file": "components\\note-index-settings.js",
+      "count": 11
     },
     {
       "file": "components\\image-composer.js",
@@ -179,10 +179,6 @@ export default {
     {
       "file": "app.js",
       "count": 6
-    },
-    {
-      "file": "components\\trace-view.js",
-      "count": 5
     },
     {
       "file": "controllers\\pane-manager-controller.js",
@@ -193,8 +189,8 @@ export default {
       "count": 5
     },
     {
-      "file": "controllers\\stream-controller.js",
-      "count": 3
+      "file": "components\\trace-view.js",
+      "count": 4
     },
     {
       "file": "app-loader.js",
@@ -209,42 +205,42 @@ export default {
       "count": 1
     },
     {
-      "file": "components\\navigation-panel.js",
-      "count": 1
-    },
-    {
       "file": "components\\slash-palette.js",
       "count": 1
     },
     {
       "file": "controllers\\connector-controller.js",
       "count": 1
+    },
+    {
+      "file": "controllers\\stream-controller.js",
+      "count": 1
     }
   ],
   "unfinished": {
-    "total": 446,
+    "total": 396,
     "template": 0,
-    "script": 446,
+    "script": 396,
     "areas": [
       {
         "id": "shell",
-        "count": 174
+        "count": 136
       },
       {
         "id": "chat",
-        "count": 86
+        "count": 85
       },
       {
         "id": "externalHub",
-        "count": 80
+        "count": 79
       },
       {
         "id": "notes",
-        "count": 63
+        "count": 56
       },
       {
         "id": "runtime",
-        "count": 42
+        "count": 39
       },
       {
         "id": "other",

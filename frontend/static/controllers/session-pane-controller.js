@@ -121,7 +121,7 @@ export function createSessionPane({
  const items = document.querySelectorAll(`[data-session-id="${CSS.escape(id)}"]`);
  items.forEach((item) => {
  item.dataset.status = status;
- item.title = `会话状态：${({ idle: t("agentEditor.state.idle"), running: t("agentEditor.state.running"), error: t("pane.statusError"), done: t("runtime.completed") })[status] || "待机"}`;
+ item.title = `会话状态：${({ idle: t("agentEditor.state.idle"), running: t("agentEditor.state.running"), error: t("pane.statusError"), done: t("runtime.completed") })[status] || t("agentEditor.state.idle")}`;
  });
  }
  function resizeComposer() {
@@ -1106,7 +1106,7 @@ export function createSessionPane({
  }
  let runConfig;
  try { runConfig = settingsShell.getRunConfig(paneScope); } catch (error) {
- setStatus(t("pane.mcpConfigInvalid"), "error"); trace("MCP 配置无效", error.message); alert(error.message); return false;
+ setStatus(t("pane.mcpConfigInvalid"), "error"); trace(t("pane.mcpConfigInvalid"), error.message); alert(error.message); return false;
  }
  const submittedAgent = targetAgent || selectedAgent || "all";
  const requestAgent = submittedAgent === "all" ? null : submittedAgent;

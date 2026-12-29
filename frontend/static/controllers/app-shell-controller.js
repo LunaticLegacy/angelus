@@ -53,7 +53,7 @@ export function createAppShell({
  runtimeStatuses.set(sessionId, value);
  document.querySelectorAll(`[data-session-id="${CSS.escape(sessionId)}"]`).forEach((item) => {
  item.dataset.status = value;
- item.title = `会话状态：${({ idle: t("agentEditor.state.idle"), running: t("agentEditor.state.running"), error: "错误", done: t("runtime.completed") })[value] || "待机"}`;
+ item.title = `会话状态：${({ idle: t("agentEditor.state.idle"), running: t("agentEditor.state.running"), error: t("pane.statusError"), done: t("runtime.completed") })[value] || t("agentEditor.state.idle")}`;
  });
  }
 
@@ -159,7 +159,7 @@ export function createAppShell({
  onOpen: (id) => openSessionWorkspace(id).catch((error) => traceLog("无法打开工作目录", error.message)),
  onDelete: (id, name) => deleteSession(id, name).catch((error) => {
  setStatus(`删除失败：${error.message}`, "error");
- traceLog("删除失败", error.message);
+ traceLog(t("pane.deleteFailed"), error.message);
  }),
  });
 
@@ -191,7 +191,7 @@ export function createAppShell({
  }),
  onSplitAgent: (sessionId, agentId) => onSplitSession?.(sessionId, agentId),
  onFocusPane: (paneId) => onFocusPane?.(paneId),
- onSelectAgent: (agentId) => activePane()?.selectAgent(agentId)?.catch((error) => traceLog("Agent 会话加载失败", error.message)),
+ onSelectAgent: (agentId) => activePane()?.selectAgent(agentId)?.catch((error) => traceLog(t("pane.agentSessionLoadFailed"), error.message)),
  onNewSession: () => $("new-workspace")?.click(),
  onNewProject: () => $("new-project")?.click(),
  onOpenHub: () => $("open-external-agent-hub")?.click(),
@@ -567,7 +567,7 @@ export function createAppShell({
  $("workspace")?.addEventListener("change", (event) => {
  const nextWorkspaceId = event.target.value;
  activePane()?.switchSession(nextWorkspaceId)
- .then(() => traceLog("已切换会话", event.target.options[event.target.selectedIndex].text))
+ .then(() => traceLog(t("pane.sessionSwitched"), event.target.options[event.target.selectedIndex].text))
  .catch((error) => traceLog("会话切换失败", error.message));
  });
  $("session-filter")?.addEventListener("input", (event) => filterRecentSessions(event.target.value));
@@ -710,11 +710,11 @@ export function createAppShell({
  });
  $("open-external-agent-hub")?.addEventListener("click", () => externalAgentHubView.open().catch((error) => traceLog("External Agent Hub 加载失败", error.message)));
  $("close-external-agent-hub")?.addEventListener("click", () => externalAgentHubView.close());
- $("refresh-plan")?.addEventListener("click", () => activePane()?.loadPlan?.().catch((error) => traceLog("任务规划加载失败", error.message)));
- $("refresh-graph")?.addEventListener("click", () => activePane()?.loadInspectorAgents?.().catch((error) => traceLog("执行图加载失败", error.message)));
+ $("refresh-plan")?.addEventListener("click", () => activePane()?.loadPlan?.().catch((error) => traceLog(t("pane.planLoadFailed"), error.message)));
+ $("refresh-graph")?.addEventListener("click", () => activePane()?.loadInspectorAgents?.().catch((error) => traceLog(t("pane.graphLoadFailed"), error.message)));
  $("refresh-trace")?.addEventListener("click", () => activePane()?.loadTrace?.(true).catch((error) => traceLog("Trace 加载失败", error.message)));
  $("load-more-trace")?.addEventListener("click", () => activePane()?.loadTrace?.(false).catch((error) => traceLog("Trace 加载失败", error.message)));
- $("refresh-usage")?.addEventListener("click", () => activePane()?.loadUsage?.().catch((error) => traceLog("用量加载失败", error.message)));
+ $("refresh-usage")?.addEventListener("click", () => activePane()?.loadUsage?.().catch((error) => traceLog(t("pane.usageLoadFailed"), error.message)));
  }
 
  async function initializeConsole() {
@@ -731,8 +731,8 @@ export function createAppShell({
  await pane?.loadWorkspaces?.();
  loadGraphEditInfo();
  const toolsReady = settingsShell.loadToolRegistry().catch((error) => traceLog("工具目录加载失败，已继续加载工作区", error.message));
- await settingsShell.restoreSettings(pane).catch((error) => traceLog("加载运行档案失败", error.message));
- await settingsShell.loadConnectors(pane?.getConnectorId?.() || "", pane).catch((error) => traceLog("加载连接列表失败", error.message));
+ await settingsShell.restoreSettings(pane).catch((error) => traceLog(t("pane.profileLoadFailed"), error.message));
+ await settingsShell.loadConnectors(pane?.getConnectorId?.() || "", pane).catch((error) => traceLog(t("pane.connectorListLoadFailed"), error.message));
  await toolsReady;
  if (pane?.hasSelectedSession?.()) {
  await pane.loadAgents();

@@ -250,7 +250,7 @@ export function createSettingsShell({ getActivePane, shell = {} } = {}) {
  /** Persist only completed field changes, leaving live typing responsive. */
  agentSettingsIds.forEach((id) => {
  lookup(id)?.addEventListener("change", () => {
- persistSettings().catch((error) => trace("保存运行档案失败", error.message));
+ persistSettings().catch((error) => trace(t("pane.runProfileSaveFailed"), error.message));
  });
  });
  // A completed edit of the connector's own fields is a pending connector
@@ -289,7 +289,7 @@ export function createSettingsShell({ getActivePane, shell = {} } = {}) {
  const patch = input.dataset.permissionCategory
  ? { category: input.dataset.permissionCategory, enabled: input.checked }
  : { tool: input.dataset.permissionTool, enabled: input.checked };
- applyToolPermission(patch).catch((error) => trace("保存工具权限失败", error.message));
+ applyToolPermission(patch).catch((error) => trace(t("pane.toolPermissionSaveFailed"), error.message));
  }));
  }
 
@@ -625,7 +625,7 @@ export function createSettingsShell({ getActivePane, shell = {} } = {}) {
  // binding in that mixed-version window.
  lookup("profile-scope")?.addEventListener("change", () => {
  const pane = resolvePane();
- restoreSettings(pane).then(() => loadConnectors(getConnectorId(pane), pane)).catch((error) => trace("加载运行档案失败", error.message));
+ restoreSettings(pane).then(() => loadConnectors(getConnectorId(pane), pane)).catch((error) => trace(t("pane.profileLoadFailed"), error.message));
  });
  lookup("restore-profile-inheritance")?.addEventListener("click", async () => {
  if (lookup("profile-scope")?.value === "global") return;

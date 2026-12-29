@@ -65,7 +65,7 @@ export function createStreamController({ chatView }) {
         ...previous,
         call_id: id,
         raw_arguments: (previous.raw_arguments || "") + delta,
-        status: previous.status || "参数生成中",
+        status: previous.status || t("pane.generatingArgs"),
       });
       // A late argument chunk should not redraw a card with complete arguments.
       if (previous.arguments === undefined) state.changedTools.add(id);
@@ -93,7 +93,7 @@ export function createStreamController({ chatView }) {
     if (!Array.isArray(data.tool_calls)) return;
     for (const tool of data.tool_calls) {
       if (!tool || typeof tool !== "object") continue;
-      const status = completed ? (tool.ok === false ? "失败" : t("runtime.completed")) : "准备执行";
+      const status = completed ? (tool.ok === false ? "失败" : t("runtime.completed")) : t("pane.readyToRun");
       updateTool(agent, {
         ...tool,
         round: data.round,

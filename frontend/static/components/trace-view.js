@@ -29,7 +29,7 @@ export function createTraceView() {
   function build(title, message = "", data = null, kind = "status", meta = {}) {
     const element = document.createElement("article");
     element.className = `trace-event kind-${kind || "status"}`;
-    const labels = { status: "状态", tool: t("callReader.tools"), result: "结果", warning: "警告", error: "错误", stopped: t("runtime.stopped") };
+    const labels = { status: "状态", tool: t("callReader.tools"), result: "结果", warning: "警告", error: t("pane.statusError"), stopped: t("runtime.stopped") };
     const detail = data ? `<pre>${escapeHtml(JSON.stringify(data, null, 2))}</pre>` : "";
     const agent = meta.agent ? `<span class="trace-agent">${escapeHtml(meta.agent)}</span>` : "";
     const time = meta.time ? `<time class="trace-time">${escapeHtml(meta.time)}</time>` : "";

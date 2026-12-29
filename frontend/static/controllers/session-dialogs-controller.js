@@ -113,10 +113,10 @@ function renderContextGraph(payload) {
 function contextDialogChrome(tab) {
   const selected=tab==="prompt"?"prompt":tab==="compaction"?"compaction":tab==="calls"?"calls":"graph";
   const pages={
-    graph:{title:t("context.graph"),subtitle:"实体、关系与社区来自最近一次持久化 checkpoint 的长期记忆索引。"},
-    prompt:{title:t("context.prompt"),subtitle:"按实际消息顺序检查当前请求预览；此预览尚未发送。"},
-    compaction:{title:t("context.compaction"),subtitle:"压缩触发时会发送给压缩模型的当前线性上下文输入。"},
-    calls:{title:t("context.calls"),subtitle:"选择执行记录，检查已记录的主调用轮次、内部调用及用量。"},
+    graph:{title:t("context.graph"),subtitle:t("dialogs.contextGraphNote")},
+    prompt:{title:t("context.prompt"),subtitle:t("dialogs.promptPreviewNote")},
+    compaction:{title:t("context.compaction"),subtitle:t("dialogs.compactionInputNote")},
+    calls:{title:t("context.calls"),subtitle:t("dialogs.callReaderNote")},
   };
   return {selected,...pages[selected]};
 }
@@ -136,9 +136,9 @@ function readablePromptValue(value,indent="") { if(value===null)return "null"; i
 /** Render one Agent's live compaction-input preview in the dialog's third tab. */
 function renderCompactionInput(payload) {
   const text=String(payload.text||""), characters=Number(payload.characters||0), threshold=Number(payload.threshold||0), round=Number(payload.round||0), messages=Number(payload.messages||0), omitted=Number(payload.omitted||0), estimatedTokens=Number(payload.estimated_tokens||0), preview=$("context-compaction-preview"), request=payload.request&&typeof payload.request==="object"?payload.request:null;
-  preview.textContent=request?readablePromptValue(request):"压缩请求尚不可用。";
-  $("context-compaction-note").textContent=text ? "压缩触发时，这段文本会作为摘要请求发送给压缩模型；下方完整请求同样只在内存中拼接，绝不发送。" : "压缩触发时，这段文本会作为摘要请求发送给压缩模型；当前 checkpoint 为空。";
-  $("context-compaction-status").textContent=text ? `${messages} 条消息` : "无输入";
+  preview.textContent=request?readablePromptValue(request):t("dialogs.compactionUnavailable");
+  $("context-compaction-note").textContent=text ? t("dialogs.compactionPreviewNote") : t("dialogs.compactionEmptyCheckpoint");
+  $("context-compaction-status").textContent=text ? `${messages} 条消息` : t("dialogs.noInput");
   const ratio=threshold>0 ? `${Math.round(Math.min(1,characters/threshold)*100)}%` : "—";
   $("context-compaction-stats").innerHTML=`<span>输入 <b>${characters.toLocaleString()}</b> 字符</span><span>预算 <b>${threshold.toLocaleString()}</b> 字符</span><span>占用 <b>${ratio}</b></span><span>省略 <b>${omitted}</b> 条</span><span>估算 <b>≈${estimatedTokens.toLocaleString()}</b> tokens</span><span>轮次 <b>${round}</b></span>`;
 }
@@ -186,7 +186,7 @@ const contextReader = createContextReader({
   root: $("context-panel-prompt"),
   load: async () => {
     const target=contextTarget;
- if(!target) throw new Error("尚未选择 Agent");
+ if(!target) throw new Error(t("pane.noAgentSelected"));
  const targetSession=target.sessionId, targetAgent=target.agent;
     const [context,preview]=await Promise.all([getContext(targetSession,targetAgent),previewContext(targetSession,targetAgent)]);
     return {...context,...preview,metadata:context.metadata};
@@ -206,11 +206,11 @@ async function loadCompactionInput(agentId) {
 /** Session/Agent-bound transport for the independently stateful call reader. */
 const callReader = createCallReader({
  root: $("context-panel-calls"),
- loadDetail: callId => { const target=contextTarget; return target ? getTraceCall(target.sessionId,callId) : Promise.reject(new Error("尚未选择 Agent")); },
- loadRequest: attemptId => { const target=contextTarget; return target ? getTraceRequest(target.sessionId,attemptId) : Promise.reject(new Error("尚未选择 Agent")); },
+ loadDetail: callId => { const target=contextTarget; return target ? getTraceCall(target.sessionId,callId) : Promise.reject(new Error(t("pane.noAgentSelected"))); },
+ loadRequest: attemptId => { const target=contextTarget; return target ? getTraceRequest(target.sessionId,attemptId) : Promise.reject(new Error(t("pane.noAgentSelected"))); },
  load: async executionId => {
  const target=contextTarget;
- if(!target) throw new Error("尚未选择 Agent");
+ if(!target) throw new Error(t("pane.noAgentSelected"));
  const targetSession=target.sessionId, targetAgent=target.agent;
  const [ledger,history]=await Promise.all([getCalls(targetSession,targetAgent,{executionId}),getExecutionAttempts(targetSession)]);
  return {ledger,attempts:history.attempts};
@@ -237,7 +237,7 @@ function refreshOpenContextGraph(sourceSessionId=null) {
  const dialog=$("context-graph-dialog"), target=contextTarget;
  if(!dialog||!dialog.open||!target?.agent||!contextDialogLoaded.has("graph")) return;
  if(sourceSessionId!=null && sourceSessionId!==target.sessionId) return;
- loadContextGraph(target.agent).catch(error=>trace("实体图刷新失败",error.message));
+ loadContextGraph(target.agent).catch(error=>trace(t("dialogs.graphRefreshFailed"),error.message));
 }
 
 /**
@@ -260,7 +260,7 @@ function ensureContextDialogTab(tab) {
  const token=contextDialogToken, current=()=>token===contextDialogToken&&contextTarget===target&&contextTarget.agent===agentId;
  if(tab==="graph") loadContextGraph(agentId).catch(error=>{ if(current()) $("context-graph-canvas").innerHTML=`<p class="empty">${escapeHtml(error.message)}</p>`; });
  else if(tab==="prompt") loadContextPrompt();
- else if(tab==="compaction") loadCompactionInput(agentId).catch(error=>{ if(current()){ $("context-compaction-preview").textContent=error.message; $("context-compaction-status").textContent="读取失败"; } });
+ else if(tab==="compaction") loadCompactionInput(agentId).catch(error=>{ if(current()){ $("context-compaction-preview").textContent=error.message; $("context-compaction-status").textContent=t("dialogs.readFailed"); } });
  else if(tab==="calls") loadCalls();
 }
 
@@ -273,7 +273,7 @@ async function openAgentContextInspector(agentId, sourceSessionId) {
  contextTarget={sessionId:resolvedSession,agent:resolvedAgent};
  contextDialogLoaded.clear();
  $("context-graph-summary").innerHTML=""; $("context-graph-canvas").innerHTML='<p class="empty">正在加载…</p>'; $("context-graph-nodes").innerHTML=""; $("context-graph-detail").innerHTML="";
- contextReader.reset();$("context-compaction-preview").textContent="正在拼接完整压缩请求…";$("context-compaction-status").textContent="读取中…";
+ contextReader.reset();$("context-compaction-preview").textContent=t("dialogs.assemblingRequest");$("context-compaction-status").textContent=t("dialogs.reading");
  callReader.reset();
  if(!dialog.open) dialog.showModal();
  selectContextDialogTab(contextDialogTab);
@@ -311,7 +311,7 @@ function panesShowingSession(savedSessionId) {
 function refreshWorkflowSurfaces(savedSessionId) {
  const panes = panesShowingSession(savedSessionId);
  return Promise.all(panes.map((pane) => Promise.resolve(pane?.loadInspectorAgents?.())))
- .catch(error=>trace("执行图加载失败",error.message));
+ .catch(error=>trace(t("pane.graphLoadFailed"),error.message));
 }
 function ensureAgentWorkspace() {
  if(agentWorkspace) return agentWorkspace;
@@ -321,7 +321,7 @@ function ensureAgentWorkspace() {
  dialog, unsavedDialog,
  readSession:()=>agentWorkspaceSessionId?{id:agentWorkspaceSessionId,name:(workspaceController?.getSessions?.()||[]).find(row=>row.id===agentWorkspaceSessionId)?.name||agentWorkspaceSessionId}:null,
  onSaved:savedSessionId=>refreshWorkflowSurfaces(savedSessionId),
- onContext:id=>Promise.resolve(openAgentContextInspector(id, agentWorkspaceSessionId)).catch(error=>trace("上下文加载失败",error.message)),
+ onContext:id=>Promise.resolve(openAgentContextInspector(id, agentWorkspaceSessionId)).catch(error=>trace(t("dialogs.contextLoadFailed"),error.message)),
  onSettings:()=>settings?.openSettings?.("agent"),
  });
  return agentWorkspace;
@@ -369,7 +369,7 @@ function showNextMcpApproval() {
 function openMcpApproval(event, sourcePane=null) {
  if(!event?.id) return;
  const sessionId=mcpApprovalTargetSession(sourcePane);
- if(!sessionId){ trace("MCP 审批缺少目标会话",""); return; }
+ if(!sessionId){ trace(t("dialogs.mcpApprovalNoSession"),""); return; }
  if(mcpApprovalActive?.id===event.id || mcpApprovalQueue.some(item=>item.id===event.id)) return;
  mcpApprovalQueue.push({ ...event, sessionId });
  showNextMcpApproval();
@@ -391,7 +391,7 @@ function notifyMcpApprovalResolved(event, sourceSessionId=null) {
 async function answerMcpApproval(decision="allow") {
  const active=mcpApprovalActive;
  if(!active || mcpApprovalSubmitting) return;
- if(decision!=="allow" && decision!=="reject") throw new Error("不支持的 MCP 审批决定");
+ if(decision!=="allow" && decision!=="reject") throw new Error(t("dialogs.mcpApprovalUnsupported"));
  mcpApprovalSubmitting=true;
  const dialog=$("mcp-approval-dialog");
  const buttons=dialog ? Array.from(dialog.querySelectorAll("button")) : [];
@@ -419,10 +419,10 @@ function init() {
  $("close-context-graph")?.addEventListener("click", ()=>closeContextDialog());
  document.querySelectorAll("[data-context-dialog-tab]").forEach(button=>button.addEventListener("click",()=>{const tab=button.dataset.contextDialogTab;selectContextDialogTab(tab);ensureContextDialogTab(tab);}));
  $("open-agent-workspace")?.addEventListener("click", ()=>{ openAgentWorkspace(); });
- $("mcp-approval-form")?.addEventListener("submit",event=>{event.preventDefault();answerMcpApproval("allow").catch(error=>trace("MCP 审批失败",error.message));});
- $("reject-mcp-approval")?.addEventListener("click",()=>answerMcpApproval("reject").catch(error=>trace("MCP 审批失败",error.message)));
+ $("mcp-approval-form")?.addEventListener("submit",event=>{event.preventDefault();answerMcpApproval("allow").catch(error=>trace(t("dialogs.mcpApprovalFailed"),error.message));});
+ $("reject-mcp-approval")?.addEventListener("click",()=>answerMcpApproval("reject").catch(error=>trace(t("dialogs.mcpApprovalFailed"),error.message)));
  const approvalDialog=$("mcp-approval-dialog");
- approvalDialog?.addEventListener("cancel",event=>{event.preventDefault();answerMcpApproval("reject").catch(error=>trace("MCP 审批失败",error.message));});
+ approvalDialog?.addEventListener("cancel",event=>{event.preventDefault();answerMcpApproval("reject").catch(error=>trace(t("dialogs.mcpApprovalFailed"),error.message));});
 }
 
  return {

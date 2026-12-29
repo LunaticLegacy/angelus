@@ -104,7 +104,7 @@ export function createNavigationPanel({
  const iconMarkup = icon ? `<i class="navigation-option-icon ${escapeHtml(icon)}" aria-hidden="true"></i>` : "";
  const option = `<button class="navigation-option ${active ? "active" : ""}" type="button" data-panel-pick="${escapeHtml(type)}" data-target-id="${escapeHtml(id)}" data-search-text="${escapeHtml(search || `${name} ${id} ${meta}`)}"${activeMarkup}>${iconMarkup}<span class="navigation-option-main"><strong>${escapeHtml(name)}</strong><small>${escapeHtml(meta)}</small></span></button>`;
  if (type !== "session") return option;
- return `<div class="navigation-panel-option-row">${option}<button class="navigation-option-split" type="button" data-panel-split="${escapeHtml(id)}" data-icon="split" title=t("pane.openRight") aria-label="在右侧窗格打开"></button></div>`;
+ return `<div class="navigation-panel-option-row">${option}<button class="navigation-option-split" type="button" data-panel-split="${escapeHtml(id)}" data-icon="split" title=t("pane.openRight") aria-label=t("pane.openRight")></button></div>`;
  }
 
  function pinnedMarkup(snapshot, query) {

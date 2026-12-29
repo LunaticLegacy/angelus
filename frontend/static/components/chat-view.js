@@ -330,8 +330,8 @@ export function createChatView({ getAgentLabel, getSessionId = () => null, onFol
     failed: t("agentEditor.state.failed"),
     unconfirmed: "结果未确认",
     not_started: t("plan.status.notStarted"),
-    running: "执行中",
-    generating: "参数生成中",
+    running: t("pane.executing"),
+    generating: t("pane.generatingArgs"),
   };
 
   /** Format a wall-clock duration in milliseconds as a compact human label. */
@@ -651,7 +651,7 @@ export function createChatView({ getAgentLabel, getSessionId = () => null, onFol
         list.append(card);
       }
       element.querySelector("[data-stream-tool-count]").textContent = String(list.children.length);
-      const status = String(tool.status || "参数生成中");
+      const status = String(tool.status || t("pane.generatingArgs"));
       const started = Number(tool.started_at || 0);
       const elapsed = started > 0 ? Math.max(0, Date.now() / 1000 - started) * 1000 : null;
       const duration = tool.duration_ms ?? elapsed;
@@ -662,7 +662,7 @@ export function createChatView({ getAgentLabel, getSessionId = () => null, onFol
       const detailsOpen = card.querySelector(".tool-call-details")?.open;
       card.innerHTML = `<div class="tool-call-summary"><span class="tool-call-icon" aria-hidden="true">↳</span><strong>${escapeHtml(tool.name || "工具调用")}</strong><span class="tool-live-status">${escapeHtml(status)}</span>${duration != null ? `<span class="tool-duration">${escapeHtml(formatDuration(duration))}</span>` : ""}${previewMarkup}</div><details class="tool-call-details"><summary>查看参数与结果</summary><p>参数</p>${renderToolPayload(args, "正在接收参数…")}${result !== undefined ? `<p>结果</p>${renderToolPayload(result, "无返回内容")}` : ""}</details>`;
       if (detailsOpen) card.querySelector(".tool-call-details").open = true;
-      if (started > 0 && ["running", "执行中"].includes(status) && !toolTimers.has(id)) {
+      if (started > 0 && ["running", t("pane.executing")].includes(status) && !toolTimers.has(id)) {
         // Tick only the duration node. Re-rendering the whole card on every
         // tick would rebuild the <details> element and collapse the payload
         // the reader opened while the tool is still running.
@@ -673,7 +673,7 @@ export function createChatView({ getAgentLabel, getSessionId = () => null, onFol
         }, 250);
         toolTimers.set(id, timer);
       }
-      if (!["running", "执行中"].includes(status) && toolTimers.has(id)) {
+      if (!["running", t("pane.executing")].includes(status) && toolTimers.has(id)) {
         clearInterval(toolTimers.get(id)); toolTimers.delete(id);
       }
     }

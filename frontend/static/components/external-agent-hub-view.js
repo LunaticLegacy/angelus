@@ -138,7 +138,7 @@ export function createExternalAgentHubView(dialog, root) {
     const tools = element("div", "external-hub-actions");
     tools.append(button("健康检查", () => loadHealth(agent.id, view), "secondary"), button(t("integrations.delete"), async () => {
       if (!window.confirm(`删除“${agent.title || agent.id}”的 Hub 定义？连接器凭据不会被删除。`)) return;
-      await mutate("删除失败", async () => { await request(`/api/external-agents/${encodeURIComponent(agent.id)}`, { method: "DELETE" }); selectedId = ""; });
+      await mutate(t("pane.deleteFailed"), async () => { await request(`/api/external-agents/${encodeURIComponent(agent.id)}`, { method: "DELETE" }); selectedId = ""; });
     }, "danger"));
     const health = element("div", "external-hub-health", "尚未检查连接。");
     health.dataset.hubHealth = agent.id;

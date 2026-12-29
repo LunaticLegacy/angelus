@@ -7,7 +7,7 @@ export function initNoteIndexSettings(readSession,readAgent=()=>""){
  const root=document.createElement("section");root.className="note-index-settings";
  document.querySelector('[data-settings-panel="agent"]').append(root);
  let ticket=0;let target="";
- async function json(url,options){const response=await request(url,options);const value=await response.json();if(!response.ok)throw new Error(value.detail||"读取失败");return value;}
+ async function json(url,options){const response=await request(url,options);const value=await response.json();if(!response.ok)throw new Error(value.detail||t("dialogs.readFailed"));return value;}
  function policyUrl(id){
  if(target&&target!=="__project__")return `/api/sessions/${encodeURIComponent(id)}/note-index?agent=${encodeURIComponent(target)}`;
  return `/api/sessions/${encodeURIComponent(id)}/note-index`;
@@ -37,8 +37,8 @@ export function initNoteIndexSettings(readSession,readAgent=()=>""){
  const control=document.createElement("select");label.append(control);root.append(label);
  const inherited=policy.project_overrides?.[scope]??policy.defaults[scope];
  let options;let current;
- if(projectLayer){options=[["inherit",`跟随全局默认：${policy.defaults[scope]?t("settings.thinkingOn"):t("settings.thinkingOff")}`],["true","开启"],["false","关闭"]];current=policy.project_overrides[scope]===null?"inherit":String(policy.project_overrides[scope]);}
- else if(agentLayer){options=[["inherit",`跟随默认：${inherited?t("settings.thinkingOn"):t("settings.thinkingOff")}`],["true","开启"],["false","关闭"]];current=policy.overrides[scope]===null?"inherit":String(policy.overrides[scope]);}
+ if(projectLayer){options=[["inherit",`跟随全局默认：${policy.defaults[scope]?t("settings.thinkingOn"):t("settings.thinkingOff")}`],["true",t("settings.thinkingOn")],["false",t("settings.thinkingOff")]];current=policy.project_overrides[scope]===null?"inherit":String(policy.project_overrides[scope]);}
+ else if(agentLayer){options=[["inherit",`跟随默认：${inherited?t("settings.thinkingOn"):t("settings.thinkingOff")}`],["true",t("settings.thinkingOn")],["false",t("settings.thinkingOff")]];current=policy.overrides[scope]===null?"inherit":String(policy.overrides[scope]);}
  else{options=[["true",t("settings.thinkingOn")],["false",t("settings.thinkingOff")]];current=String(policy.defaults[scope]);}
  for(const [value,text] of options){const option=document.createElement("option");option.value=value;option.textContent=text;control.append(option);}
  control.value=current;
