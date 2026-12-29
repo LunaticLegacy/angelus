@@ -3,31 +3,31 @@ export default {
   "schema": 1,
   "generatedBy": "scripts/check_i18n_coverage.py",
   "overall": {
-    "percent": 48.5,
-    "displayPercent": 48,
-    "covered": 720,
-    "uncovered": 764,
-    "total": 1484,
-    "uncoveredTemplate": 161,
+    "percent": 58.0,
+    "displayPercent": 58,
+    "covered": 833,
+    "uncovered": 603,
+    "total": 1436,
+    "uncoveredTemplate": 0,
     "uncoveredScript": 603,
-    "templateCovered": 138,
-    "templateRuntimeCovered": 20
+    "templateCovered": 354,
+    "templateRuntimeCovered": 2
   },
   "keys": {
-    "total": 740,
-    "used": 720,
-    "unused": 20,
+    "total": 851,
+    "used": 833,
+    "unused": 18,
     "literal": 406
   },
   "locales": {
     "zh-CN": {
-      "translated": 740,
-      "total": 740,
+      "translated": 851,
+      "total": 851,
       "percent": 100.0
     },
     "en": {
-      "translated": 740,
-      "total": 740,
+      "translated": 851,
+      "total": 851,
       "percent": 100.0
     }
   },
@@ -35,10 +35,6 @@ export default {
     {
       "id": "shell",
       "count": 302
-    },
-    {
-      "id": "template",
-      "count": 161
     },
     {
       "id": "chat",
@@ -65,10 +61,6 @@ export default {
     {
       "file": "controllers\\session-pane-controller.js",
       "count": 163
-    },
-    {
-      "file": "templates/index.html",
-      "count": 161
     },
     {
       "file": "components\\external-agent-hub-view.js",
@@ -125,16 +117,16 @@ export default {
     {
       "file": "app.js",
       "count": 6
+    },
+    {
+      "file": "controllers\\pane-manager-controller.js",
+      "count": 6
     }
   ],
   "files": [
     {
       "file": "controllers\\session-pane-controller.js",
       "count": 163
-    },
-    {
-      "file": "templates/index.html",
-      "count": 161
     },
     {
       "file": "components\\external-agent-hub-view.js",
@@ -250,17 +242,13 @@ export default {
     }
   ],
   "unfinished": {
-    "total": 764,
-    "template": 161,
+    "total": 603,
+    "template": 0,
     "script": 603,
     "areas": [
       {
         "id": "shell",
         "count": 302
-      },
-      {
-        "id": "template",
-        "count": 161
       },
       {
         "id": "chat",
@@ -285,46 +273,6 @@ export default {
     ]
   },
   "samples": [
-    {
-      "line": 17,
-      "kind": "text",
-      "text": "编辑笔记"
-    },
-    {
-      "line": 17,
-      "kind": "attr:aria-label",
-      "text": "关闭笔记编辑器"
-    },
-    {
-      "line": 18,
-      "kind": "attr:aria-label",
-      "text": "笔记编辑模式"
-    },
-    {
-      "line": 18,
-      "kind": "text",
-      "text": "编辑"
-    },
-    {
-      "line": 18,
-      "kind": "text",
-      "text": "预览"
-    },
-    {
-      "line": 19,
-      "kind": "attr:placeholder",
-      "text": "给这条笔记起个标题"
-    },
-    {
-      "line": 19,
-      "kind": "attr:aria-label",
-      "text": "笔记标题"
-    },
-    {
-      "line": 19,
-      "kind": "attr:placeholder",
-      "text": "记录想法、待办或运行线索…"
-    },
     {
       "file": "app-loader.js",
       "line": 21,
