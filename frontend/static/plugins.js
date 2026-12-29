@@ -253,12 +253,9 @@ function _renderPanel(registration) {
     const heading = document.createElement("div");
     heading.className = "section-title";
     const inner = document.createElement("div");
-    const eyebrow = document.createElement("p");
-    eyebrow.className = "eyebrow";
-    eyebrow.textContent = "PLUGIN";
     const title = document.createElement("h3");
     title.textContent = registration.title;
-    inner.append(eyebrow, title);
+    inner.append(title);
     heading.appendChild(inner);
     section.appendChild(heading);
 

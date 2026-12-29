@@ -198,7 +198,7 @@
   "agentEditor.search": "Find an Agent",
   "agentEditor.graph": "Agent graph",
   "agentEditor.edges": "Dependency and delegation edges",
-  "agentEditor.legend": "Solid: workflow dependency; purple dotted: creation tree; blue dashed: dispatch; green dashed: report. Select for details.",
+  "agentEditor.legend": "Solid: workflow dependency · dotted: creation tree · dashed: dispatch · green dashed: report. Select for details.",
   "agentEditor.saved": "Saved",
   "agentEditor.unsaved": "Unsaved changes",
   "agentEditor.loading": "Loading…",

@@ -22,7 +22,7 @@ const KIMI_CODE_PROVIDER = "kimi-code";
 const KIMI_CODE_BASE_URL = "https://api.kimi.com/coding/v1";
 const KIMI_CODE_DEFAULT_MODEL = "kimi-for-coding";
 const KIMI_CODE_TEMPERATURE =1;
-const TOOL_ICONS = { knowledge: "⌘", planning: "✓", file_discovery: "⌕", shell: "›_", swarm: "✦", turn_control: "■" };
+const TOOL_ICONS = { knowledge: "⌘", planning: "✓", file_discovery: "⌕", shell: "›_", swarm: "⋈", turn_control: "■" };
 const agentSettingsIds = ["system-prompt", "temperature", "max-tokens", "thinking-mode", "reasoning-effort", "max-rounds", "max-retries", "request-timeout-seconds", "max-context-threshold", "compaction-output-max-tokens", "context-keep-recent", "context-handler", "max-swarm-agents", "session-memory-sessions"];
 /** Fields that describe the selected connector, not the run profile. */
 const connectorFieldIds = ["provider", "model", "api-url"];

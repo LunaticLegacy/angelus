@@ -327,7 +327,7 @@ export function createNavigationPanel({
  : "";
  root.dataset.view = view;
  root.innerHTML = `<header class="navigation-panel-header">
- <div><p class="eyebrow">NAVIGATION</p><h2 id="navigation-panel-title">${escapeHtml(viewTitle(view))}</h2></div>
+ <div><h2 id="navigation-panel-title">${escapeHtml(viewTitle(view))}</h2></div>
  <button class="navigation-panel-close" type="button" data-panel-close data-icon="close" title="${escapeHtml(t("navPanel.close"))}" aria-label="${escapeHtml(t("navPanel.close"))}"></button>
  </header>
  <div class="navigation-panel-controls">

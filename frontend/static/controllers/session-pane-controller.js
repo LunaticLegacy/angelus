@@ -951,7 +951,7 @@ export function createSessionPane({
  const loadMore = ensureLoadMoreMessagesButton();
  chat.replaceChildren(loadMore);
  if (!messages.length && !(page.steering || []).length) {
- loadMore.insertAdjacentHTML("afterend", `<div class="welcome"><div class="welcome-symbol">✦</div><h2>暂无 ${escapeHtml(selectedAgent)} 的轨迹</h2><p>此视图会展示该 Agent 的回复、思考和工具调用详情。</p></div>`);
+ loadMore.insertAdjacentHTML("afterend", `<div class="welcome"><h2>暂无 ${escapeHtml(selectedAgent)} 的轨迹</h2><p>此视图会展示该 Agent 的回复、思考和工具调用详情。</p></div>`);
  loadMore.hidden = true;
  return;
  }

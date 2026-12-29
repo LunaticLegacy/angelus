@@ -134,7 +134,7 @@ export function createPluginMcpSettings({ getActivePane, shell = {} } = {}) {
  if (count) count.textContent = String(visible.length);
  if (!pluginStatuses.length) {
  detailPluginKey = "";
- list.innerHTML = `<div class="settings-empty-state"><span class="empty-glyph">✦</span><strong>${escapeHtml(t("integrations.noPluginsTitle"))}</strong><p>${escapeHtml(t("integrations.noPluginsHint"))}</p></div>`;
+ list.innerHTML = `<div class="settings-empty-state"><strong>${escapeHtml(t("integrations.noPluginsTitle"))}</strong><p>${escapeHtml(t("integrations.noPluginsHint"))}</p></div>`;
  if (detail) detail.innerHTML = `<div class="settings-empty-state"><strong>${escapeHtml(t("integrations.noPluginsDetailTitle"))}</strong><p>${escapeHtml(t("integrations.noPluginsDetailHint"))}</p></div>`;
  return Promise.resolve();
  }

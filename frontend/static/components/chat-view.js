@@ -742,7 +742,7 @@ export function createChatView({ getAgentLabel, getSessionId = () => null, onFol
     }
     chat.replaceChildren(loadMore);
     if (!messages.length) {
-      loadMore.insertAdjacentHTML("afterend", '<div class="welcome"><div class="welcome-symbol">✦</div><h2>等待 Agent 回复</h2><p>用户输入和 Agent 回复会按时间顺序显示在这里。</p></div>');
+      loadMore.insertAdjacentHTML("afterend", '<div class="welcome"><h2>等待 Agent 回复</h2><p>用户输入和 Agent 回复会按时间顺序显示在这里。</p></div>');
       applyScroll();
       return;
     }

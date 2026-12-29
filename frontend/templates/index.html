@@ -7,14 +7,14 @@
     </script>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Angelus · Agent Workbench</title>
+    <title>Angelus</title>
     <link rel="icon" type="image/svg+xml" href="/static/angelus-icon.svg?v=2" />
-    <link rel="stylesheet" href="/static/app.css?v=task-plan-2" />
+    <link rel="stylesheet" href="/static/app.css?v=workbench-1" />
   </head>
   <body>
     <dialog id="notes-edit-dialog" class="session-dialog notes-edit-dialog" aria-labelledby="notes-edit-title">
       <form id="notes-edit-form" class="notes-edit-form">
-        <header class="notes-edit-head"><div><p class="eyebrow">DURABLE NOTE</p><h2 id="notes-edit-title">编辑笔记</h2></div><button id="close-notes-edit" class="dialog-close" type="button" aria-label="关闭笔记编辑器">×</button></header>
+        <header class="notes-edit-head"><div><h2 id="notes-edit-title">编辑笔记</h2></div><button id="close-notes-edit" class="dialog-close" type="button" aria-label="关闭笔记编辑器">×</button></header>
         <div class="notes-edit-tabs" role="tablist" aria-label="笔记编辑模式"><button type="button" class="notes-edit-tab active" data-notes-tab="write" role="tab" aria-selected="true">编辑</button><button type="button" class="notes-edit-tab" data-notes-tab="preview" role="tab" aria-selected="false">预览</button></div>
         <section class="notes-edit-pane active" data-notes-pane="write" role="tabpanel"><input id="notes-edit-title-input" class="notes-title" placeholder="给这条笔记起个标题" aria-label="笔记标题" maxlength="200" /><textarea id="notes-edit-content" class="notes-editor" aria-label="笔记内容" placeholder="记录想法、待办或运行线索…"></textarea><input id="notes-edit-tags" class="notes-tags" placeholder="标签，用逗号分隔" aria-label="笔记标签" /></section>
         <section class="notes-edit-pane notes-preview markdown" data-notes-pane="preview" role="tabpanel" hidden aria-label="Markdown 预览"></section>
@@ -63,7 +63,7 @@
     </dialog>
     <dialog id="settings-dialog" class="session-dialog settings-dialog" aria-labelledby="settings-title">
       <div class="settings-dialog-form">
-        <header class="settings-dialog-head"><div><p class="eyebrow">WORKBENCH</p><h2 id="settings-title">设置</h2></div><button id="close-settings" class="dialog-close" type="button" data-icon="close" aria-label="关闭设置"></button></header>
+        <header class="settings-dialog-head"><div><h2 id="settings-title">设置</h2></div><button id="close-settings" class="dialog-close" type="button" data-icon="close" aria-label="关闭设置"></button></header>
         <div class="settings-dialog-body">
           <nav class="settings-navigation" aria-label="设置类别" role="tablist">
             <button class="settings-nav-item active" type="button" data-settings-section="connection" role="tab" aria-selected="true">连接器</button>
@@ -187,21 +187,21 @@
     </dialog>
     <dialog id="context-graph-dialog" class="session-dialog context-graph-dialog" aria-labelledby="context-dialog-title">
       <div class="context-graph-dialog-body">
-        <header class="context-graph-dialog-head"><div><p class="eyebrow">AGENT CONTEXT</p><h2 id="context-dialog-title">Agent 上下文</h2><p id="context-dialog-subtitle">选择一种检查方式。</p></div><button id="close-context-graph" class="dialog-close" type="button" data-icon="close" aria-label="关闭 Agent 上下文检查器"></button></header>
+        <header class="context-graph-dialog-head"><div><h2 id="context-dialog-title">Agent 上下文</h2><p id="context-dialog-subtitle">选择一种检查方式。</p></div><button id="close-context-graph" class="dialog-close" type="button" data-icon="close" aria-label="关闭 Agent 上下文检查器"></button></header>
         <div class="context-dialog-tabs" role="tablist" aria-label="Agent 上下文查看方式"><button type="button" role="tab" id="context-tab-prompt" data-context-dialog-tab="prompt" aria-controls="context-panel-prompt" aria-selected="true">上下文</button><button type="button" role="tab" id="context-tab-calls" data-context-dialog-tab="calls" aria-controls="context-panel-calls" aria-selected="false">调用</button><button type="button" role="tab" id="context-tab-compaction" data-context-dialog-tab="compaction" aria-controls="context-panel-compaction" aria-selected="false">压缩输入</button><button type="button" role="tab" id="context-tab-graph" data-context-dialog-tab="graph" aria-controls="context-panel-graph" aria-selected="false">实体图</button></div>
         <section id="context-panel-graph" class="context-dialog-panel" role="tabpanel" aria-labelledby="context-tab-graph"><div id="context-graph-summary" class="context-graph-summary"></div><div id="context-graph-canvas" class="context-graph-canvas" aria-label="上下文实体关系图"></div><div class="context-graph-details"><section><h3>实体</h3><div id="context-graph-nodes" class="context-graph-nodes"></div></section><section><h3>详情</h3><div id="context-graph-detail" class="context-graph-detail"><p class="empty">点击图中的实体查看其摘要、出现时间和关联。</p></div></section></div></section>
         <section id="context-panel-prompt" class="context-dialog-panel context-transcript context-reader" role="tabpanel" aria-labelledby="context-tab-prompt" hidden></section>
-        <section id="context-panel-compaction" class="context-dialog-panel context-transcript" role="tabpanel" aria-labelledby="context-tab-compaction" hidden><header><div><p class="eyebrow">COMPACTION REQUEST</p><h3 id="context-compaction-title">完整压缩模型请求预览</h3><p id="context-compaction-note">压缩触发时会发送给压缩模型的完整请求；实时从当前 checkpoint 重建，只拼接、不发送。</p></div><span id="context-compaction-status" class="context-prompt-status">—</span></header><div id="context-compaction-stats" class="context-request-stats" aria-label="压缩输入长度统计"></div><pre id="context-compaction-preview" class="context-prompt-preview"><span class="empty">选择 Agent 后拼接完整压缩请求。</span></pre></section>
+        <section id="context-panel-compaction" class="context-dialog-panel context-transcript" role="tabpanel" aria-labelledby="context-tab-compaction" hidden><header><div><h3 id="context-compaction-title">完整压缩模型请求预览</h3><p id="context-compaction-note">压缩触发时会发送给压缩模型的完整请求；实时从当前 checkpoint 重建，只拼接、不发送。</p></div><span id="context-compaction-status" class="context-prompt-status">—</span></header><div id="context-compaction-stats" class="context-request-stats" aria-label="压缩输入长度统计"></div><pre id="context-compaction-preview" class="context-prompt-preview"><span class="empty">选择 Agent 后拼接完整压缩请求。</span></pre></section>
         <section id="context-panel-calls" class="context-dialog-panel context-transcript call-reader" role="tabpanel" aria-labelledby="context-tab-calls" hidden></section>
       </div>
     </dialog>
     <dialog id="external-agent-hub-dialog" class="external-hub-dialog" aria-label="External Agent Hub">
-      <header><div><p class="eyebrow">EXTERNAL AGENTS</p><h2>External Agent Hub</h2></div><button id="close-external-agent-hub" class="dialog-close" type="button" data-icon="close" aria-label="关闭 External Agent Hub"></button></header>
+      <header><div><h2>External Agent Hub</h2></div><button id="close-external-agent-hub" class="dialog-close" type="button" data-icon="close" aria-label="关闭 External Agent Hub"></button></header>
       <div id="external-agent-hub-root" class="external-hub-root"></div>
     </dialog>
     <aside class="sidebar" id="sidebar" aria-label="工作区与会话">
       <button id="toggle-sidebar" class="shell-toggle sidebar-toggle" type="button" aria-controls="sidebar" aria-expanded="true" title="收起侧栏" aria-label="收起侧栏"><span aria-hidden="true" data-icon="collapse"></span></button>
-      <a class="brand" href="/" aria-label="Angelus 工作台首页"><span class="brand-mark"><img src="/static/angelus-icon.svg?v=2" alt="" /></span><span class="brand-copy"><strong>Angelus</strong><small>AGENT WORKBENCH</small></span></a>
+      <a class="brand" href="/" aria-label="Angelus 工作台首页"><span class="brand-mark"><img src="/static/angelus-icon.svg?v=2" alt="" /></span><span class="brand-copy"><strong>Angelus</strong></span></a>
 
         <section class="side-block workspace-section">
  <span class="side-block-icon" data-icon="sidebar" aria-hidden="true"></span>
@@ -272,13 +272,13 @@
      <div id="workspace-stage" class="workspace-stage" data-pane-count="1">
  <main class="main-panel session-pane" id="session-pane-primary" data-pane="primary">
       <header class="topbar">
-        <div class="title"><p>ACTIVE WORKSPACE</p><h1>与你的 Agent 一起工作</h1></div>
+
         <div class="run-overview"><span class="status-dot"></span><strong id="status" class="status idle" data-pane-field="status">准备就绪</strong><span class="overview-divider"></span><div><small data-i18n="run.tokens">Tokens</small><b id="header-tokens" data-pane-field="header-tokens">—</b></div><div><small data-i18n="run.duration">时长</small><b id="header-duration" data-pane-field="header-duration">—</b></div><button id="split-pane" class="split-pane-button" type="button" data-pane-field="split-pane" aria-pressed="false" title="在右侧打开分屏">分屏</button><button id="stop" class="stop-button" type="button" data-pane-field="stop" disabled><span>■</span> 停止</button><button id="force-stop" class="force-button" type="button" data-pane-field="force-stop" disabled>强行停止</button></div>
       </header>
 
       <p id="agent-location" class="agent-location" data-pane-field="agent-location" hidden></p>
 
-      <section id="chat" class="chat" data-pane-field="chat"><button id="load-more-messages" class="load-more-messages" type="button" data-pane-field="load-more-messages" hidden>加载更早消息</button><div class="welcome"><div class="welcome-symbol">✦</div><h2>开始一个新对话</h2><p>配置模型后，把任务交给你的 Agent。<br />执行过程、任务计划和协作关系会实时显示。</p></div></section>
+      <section id="chat" class="chat" data-pane-field="chat"><button id="load-more-messages" class="load-more-messages" type="button" data-pane-field="load-more-messages" hidden>加载更早消息</button><div class="welcome"><h2>开始一个新对话</h2><p>在下方输入任务开始对话。</p></div></section>
 
       <button id="scroll-to-bottom" class="scroll-to-bottom" type="button" data-pane-field="scroll-to-bottom" hidden aria-label="滚动到底部" title="滚动到底部"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v13m0 0 6-6m-6 6-6-6" /></svg></button>
 
@@ -288,13 +288,13 @@
  <template id="session-pane-template">
  <main class="main-panel session-pane" data-pane="secondary">
       <header class="topbar">
-        <div class="title"><p>ACTIVE WORKSPACE</p><h1>与你的 Agent 一起工作</h1></div>
+
         <div class="run-overview"><span class="status-dot"></span><strong class="status idle" data-pane-field="status">准备就绪</strong><span class="overview-divider"></span><div><small data-i18n="run.tokens">Tokens</small><b data-pane-field="header-tokens">—</b></div><div><small data-i18n="run.duration">时长</small><b data-pane-field="header-duration">—</b></div><button class="split-pane-button" type="button" data-pane-field="split-pane" aria-pressed="false" title="在右侧打开分屏">分屏</button><button class="stop-button" type="button" data-pane-field="stop" disabled><span>■</span> 停止</button><button class="force-button" type="button" data-pane-field="force-stop" disabled>强行停止</button><button class="pane-close-button" type="button" data-pane-field="close-pane" aria-label="关闭右侧窗格" title="关闭右侧窗格">×</button></div>
       </header>
 
       <p class="agent-location" data-pane-field="agent-location" hidden></p>
 
-      <section class="chat" data-pane-field="chat"><button class="load-more-messages" type="button" data-pane-field="load-more-messages" hidden>加载更早消息</button><div class="welcome"><div class="welcome-symbol">✦</div><h2>开始一个新对话</h2><p>配置模型后，把任务交给你的 Agent。<br />执行过程、任务计划和协作关系会实时显示。</p></div></section>
+      <section class="chat" data-pane-field="chat"><button class="load-more-messages" type="button" data-pane-field="load-more-messages" hidden>加载更早消息</button><div class="welcome"><h2>开始一个新对话</h2><p>在下方输入任务开始对话。</p></div></section>
 
       <button class="scroll-to-bottom" type="button" data-pane-field="scroll-to-bottom" hidden aria-label="滚动到底部" title="滚动到底部"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v13m0 0 6-6m-6 6-6-6" /></svg></button>
 
@@ -304,10 +304,10 @@
  <aside class="activity" aria-label="会话执行信息" data-inspector-open="false">
        <div class="inspector-business">
          <div class="inspector-panels">
-           <section id="inspector-plan" class="inspector-panel active"><div class="section-title"><div><p class="eyebrow">TASK PLAN</p><h3>任务计划</h3></div><button id="refresh-plan" class="refresh-button" type="button" data-icon="refresh" aria-label="刷新任务计划" title="刷新任务计划" data-i18n-aria-label="plan.refresh" data-i18n-title="plan.refresh"></button></div><p class="plan-agent-target"><span data-i18n="plan.agent">计划所属 Agent</span><strong id="plan-target-agent"></strong></p><div id="plan-summary" class="plan-overview"><p class="plan-note">Agent 生成的任务计划会显示在这里。</p></div><div id="task-plan" class="task-plan"><div class="plan-empty"><strong>尚未建立任务计划。</strong><p>Agent 生成计划后，任务会按层级显示在这里。</p></div></div></section>
-           <section id="inspector-agents" class="inspector-panel"><div class="section-title"><div><p class="eyebrow">AGENT SWARM</p><h3>协作拓扑</h3></div><button id="refresh-graph" class="refresh-button" type="button" data-icon="refresh"></button></div><p class="agents-legend" data-i18n="agentIdentity.legend">缩进只表示明确的汇报关系；依赖关系请在执行图查看。点击卡片查看上下文。</p><div class="agent-workspace-entry"><div><strong data-i18n="agentEditor.entryTitle">执行图</strong><p id="agent-workspace-entry-summary" data-i18n="agentEditor.entryHint">查看并编辑完整工作流</p></div><button type="button" id="open-agent-workspace" data-i18n="agentEditor.entryOpen">打开面板 ↗</button></div><div id="inspector-agents-list" class="inspector-agents-list"><p class="empty">当前 session 尚未创建 Agent。</p></div></section>
-           <section id="inspector-trace" class="inspector-panel"><div class="section-title"><div><p class="eyebrow">EVENT STREAM</p><h3>Trace</h3></div><button id="refresh-trace" class="refresh-button" type="button" data-icon="refresh"></button></div><div id="trace" class="trace"><p class="empty">当前 session 尚无事件。</p></div><button id="load-more-trace" class="load-more-trace" type="button" hidden>加载更早事件</button></section>
-           <section id="inspector-usage" class="inspector-panel"><div class="section-title"><div><p class="eyebrow">TOKEN USAGE</p><h3>当前会话用量</h3></div><button id="refresh-usage" class="refresh-button" type="button" data-icon="refresh"></button></div><div id="usage-total" class="usage-total"><p class="empty">尚无已完成的模型调用。</p></div><div id="usage-agents" class="usage-agents"></div></section>
+           <section id="inspector-plan" class="inspector-panel active"><div class="section-title"><div><h3>任务计划</h3></div><button id="refresh-plan" class="refresh-button" type="button" data-icon="refresh" aria-label="刷新任务计划" title="刷新任务计划" data-i18n-aria-label="plan.refresh" data-i18n-title="plan.refresh"></button></div><p class="plan-agent-target"><span data-i18n="plan.agent">计划所属 Agent</span><strong id="plan-target-agent"></strong></p><div id="plan-summary" class="plan-overview"><p class="plan-note">Agent 生成的任务计划会显示在这里。</p></div><div id="task-plan" class="task-plan"><div class="plan-empty"><strong>尚未建立任务计划。</strong><p>Agent 生成计划后，任务会按层级显示在这里。</p></div></div></section>
+           <section id="inspector-agents" class="inspector-panel"><div class="section-title"><div><h3>协作拓扑</h3></div><button id="refresh-graph" class="refresh-button" type="button" data-icon="refresh"></button></div><p class="agents-legend" data-i18n="agentIdentity.legend">缩进只表示明确的汇报关系；依赖关系请在执行图查看。点击卡片查看上下文。</p><div class="agent-workspace-entry"><div><strong data-i18n="agentEditor.entryTitle">执行图</strong><p id="agent-workspace-entry-summary" data-i18n="agentEditor.entryHint">查看并编辑完整工作流</p></div><button type="button" id="open-agent-workspace" data-i18n="agentEditor.entryOpen">打开面板 ↗</button></div><div id="inspector-agents-list" class="inspector-agents-list"><p class="empty">当前 session 尚未创建 Agent。</p></div></section>
+           <section id="inspector-trace" class="inspector-panel"><div class="section-title"><div><h3>Trace</h3></div><button id="refresh-trace" class="refresh-button" type="button" data-icon="refresh"></button></div><div id="trace" class="trace"><p class="empty">当前 session 尚无事件。</p></div><button id="load-more-trace" class="load-more-trace" type="button" hidden>加载更早事件</button></section>
+           <section id="inspector-usage" class="inspector-panel"><div class="section-title"><div><h3>当前会话用量</h3></div><button id="refresh-usage" class="refresh-button" type="button" data-icon="refresh"></button></div><div id="usage-total" class="usage-total"><p class="empty">尚无已完成的模型调用。</p></div><div id="usage-agents" class="usage-agents"></div></section>
            <section id="inspector-notes" class="inspector-panel notes-panel"></section>
          </div>
        </div>

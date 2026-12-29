@@ -3,21 +3,21 @@ export default {
   "schema": 1,
   "generatedBy": "scripts/check_i18n_coverage.py",
   "overall": {
-    "percent": 48.4,
+    "percent": 48.5,
     "displayPercent": 48,
-    "covered": 721,
-    "uncovered": 768,
-    "total": 1489,
-    "uncoveredTemplate": 165,
+    "covered": 720,
+    "uncovered": 764,
+    "total": 1484,
+    "uncoveredTemplate": 161,
     "uncoveredScript": 603,
     "templateCovered": 138,
     "templateRuntimeCovered": 20
   },
   "keys": {
     "total": 740,
-    "used": 721,
-    "unused": 19,
-    "literal": 407
+    "used": 720,
+    "unused": 20,
+    "literal": 406
   },
   "locales": {
     "zh-CN": {
@@ -38,7 +38,7 @@ export default {
     },
     {
       "id": "template",
-      "count": 165
+      "count": 161
     },
     {
       "id": "chat",
@@ -63,12 +63,12 @@ export default {
   ],
   "topFiles": [
     {
-      "file": "templates/index.html",
-      "count": 165
-    },
-    {
       "file": "controllers\\session-pane-controller.js",
       "count": 163
+    },
+    {
+      "file": "templates/index.html",
+      "count": 161
     },
     {
       "file": "components\\external-agent-hub-view.js",
@@ -129,12 +129,12 @@ export default {
   ],
   "files": [
     {
-      "file": "templates/index.html",
-      "count": 165
-    },
-    {
       "file": "controllers\\session-pane-controller.js",
       "count": 163
+    },
+    {
+      "file": "templates/index.html",
+      "count": 161
     },
     {
       "file": "components\\external-agent-hub-view.js",
@@ -250,8 +250,8 @@ export default {
     }
   ],
   "unfinished": {
-    "total": 768,
-    "template": 165,
+    "total": 764,
+    "template": 161,
     "script": 603,
     "areas": [
       {
@@ -260,7 +260,7 @@ export default {
       },
       {
         "id": "template",
-        "count": 165
+        "count": 161
       },
       {
         "id": "chat",

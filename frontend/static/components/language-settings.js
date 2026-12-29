@@ -57,7 +57,6 @@ export function renderLanguageCoverage() {
  root.innerHTML = `
  <div class="language-coverage-head">
  <div>
- <p class="eyebrow">${escapeHtml(t("settings.language.coverage.eyebrow"))}</p>
  <h4>${escapeHtml(t("settings.language.coverage.title"))}</h4>
  <p>${escapeHtml(summary)}</p>
  </div>
