@@ -14,7 +14,7 @@ import { createSlashPalette } from "../components/slash-palette.js?v=slash-palet
 import { createComposerScope } from "../components/composer-scope.js?v=composer-scope-8";
 import { createImageComposer } from "../components/image-composer.js?v=pane-drafts-2";
 import { createFileComposer } from "../components/file-composer.js?v=pane-drafts-1";
-import { renderTaskPlanItem } from "../components/task-plan-view.js?v=task-plan-1";
+import { renderTaskPlan, renderTaskPlanEmpty, renderTaskPlanOverview } from "../components/task-plan-view.js?v=task-plan-2";
 import { isRuntimeWarning, runtimeWarningPresentation } from "../components/runtime-notice.js?v=runtime-notice-1";
 import { createStreamController, streamRoundKey } from "./stream-controller.js?v=round-stream-2";
 import { createRunStreamController } from "./run-stream-controller.js?v=combined-1";
@@ -50,7 +50,7 @@ export function createSessionPane({
  // Elements deliberately shared by the whole shell (sidebar and Inspector).
  const SHARED_FIELDS = new Set([
  "agent-row", "agent-search", "agent-workspace-entry-summary", "inspector-agents-list",
- "load-more-trace", "open-agent-workspace", "plan-agent", "plan-summary", "profile-scope",
+ "load-more-trace", "open-agent-workspace", "plan-agent", "plan-summary", "profile-scope", "refresh-plan",
  "system-prompt", "task-plan", "trace", "usage-agents", "usage-total", "workspace",
  ]);
  // Every pane resolves its own fields first. The secondary template carries
@@ -851,20 +851,40 @@ export function createSessionPane({
  async function loadPlan() {
  if (!isActivePane()) return;
  renderPlanAgentPicker();
- const summary = composedEl("plan-summary"), planEl = composedEl("task-plan");
+ const summary = composedEl("plan-summary"), planEl = composedEl("task-plan"), refresh = composedEl("refresh-plan");
+ // aria-busy tells assistive tech a read is in flight; it must not disable or
+ // dim the button, because a background reload would then flicker on every event.
+ const setPlanBusy = (busy) => { refresh?.setAttribute("aria-busy", String(busy)); };
  if (!hasSelectedSession()) {
- if (summary) summary.textContent = "请先创建或选择一个会话。";
- if (planEl) planEl.innerHTML = `<p class="empty">尚无会话。</p>`;
+ if (planEl) planEl.dataset.planSignature = "";
+ if (summary) summary.innerHTML = `<p class="plan-note">${escapeHtml(t("plan.noSession"))}</p>`;
+ if (planEl) planEl.innerHTML = renderTaskPlanEmpty(t("plan.noSessionHint"));
  return;
  }
  const requestedSession = sessionId;
+ setPlanBusy(true);
+ try {
  const payload = await getPlan(requestedSession, selectedPlanAgent);
  if (requestedSession !== sessionId || !isActivePane()) return;
  const tasks = Array.isArray(payload.tasks) ? payload.tasks : (Array.isArray(payload.plan) ? payload.plan : []);
- const agentLabel = selectedPlanAgent === "coordinator" ? "协调者" : selectedPlanAgent;
- const goal = payload.goal ? ` · ${payload.goal}` : "";
- if (summary) summary.textContent = tasks.length ? `${agentLabel} · ${tasks.length} 项根任务${goal}` : `${agentLabel}${selectedPlanAgent === "coordinator" ? "" : " "}尚未建立任务计划。`;
- if (planEl) planEl.innerHTML = tasks.map((task) => renderTaskPlanItem(task)).join("") || `<p class="empty">尚未建立任务计划。</p>`;
+ // Reloads arrive from events, not only from the refresh button, and the
+ // inspector DOM is shared by both panes, so what is painted is recorded on
+ // the element itself: a read that found the same plan repaints nothing and
+ // keeps the reader's scroll position and text selection.
+ const signature = JSON.stringify([selectedPlanAgent, payload.goal || "", payload.summary || "", tasks]);
+ if (planEl && planEl.dataset.planSignature === signature) return;
+ const scrolled = planEl ? planEl.scrollTop : 0;
+ if (summary) summary.innerHTML = renderTaskPlanOverview(payload, tasks);
+ if (planEl) { planEl.innerHTML = renderTaskPlan(tasks); planEl.dataset.planSignature = signature; planEl.scrollTop = scrolled; }
+ } catch (error) {
+ if (requestedSession !== sessionId || !isActivePane()) return;
+ if (planEl) planEl.dataset.planSignature = "";
+ if (summary) summary.innerHTML = "";
+ if (planEl) planEl.innerHTML = `<p class="empty">任务规划加载失败：${escapeHtml(error.message)}</p>`;
+ throw error;
+ } finally {
+ if (requestedSession === sessionId) setPlanBusy(false);
+ }
  }
 
  async function loadAllAgentBehavior(snapshot) {

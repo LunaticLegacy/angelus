@@ -3,38 +3,38 @@ export default {
   "schema": 1,
   "generatedBy": "scripts/check_i18n_coverage.py",
   "overall": {
-    "percent": 47.1,
-    "displayPercent": 47,
-    "covered": 698,
-    "uncovered": 784,
-    "total": 1482,
+    "percent": 48.3,
+    "displayPercent": 48,
+    "covered": 720,
+    "uncovered": 772,
+    "total": 1492,
     "uncoveredTemplate": 167,
-    "uncoveredScript": 617,
-    "templateCovered": 135,
+    "uncoveredScript": 605,
+    "templateCovered": 138,
     "templateRuntimeCovered": 20
   },
   "keys": {
-    "total": 717,
-    "used": 698,
+    "total": 739,
+    "used": 720,
     "unused": 19,
-    "literal": 386
+    "literal": 406
   },
   "locales": {
     "zh-CN": {
-      "translated": 717,
-      "total": 717,
+      "translated": 739,
+      "total": 739,
       "percent": 100.0
     },
     "en": {
-      "translated": 717,
-      "total": 717,
+      "translated": 739,
+      "total": 739,
       "percent": 100.0
     }
   },
   "areas": [
     {
       "id": "shell",
-      "count": 309
+      "count": 304
     },
     {
       "id": "template",
@@ -42,7 +42,7 @@ export default {
     },
     {
       "id": "chat",
-      "count": 96
+      "count": 89
     },
     {
       "id": "externalHub",
@@ -63,12 +63,12 @@ export default {
   ],
   "topFiles": [
     {
-      "file": "controllers\\session-pane-controller.js",
-      "count": 169
-    },
-    {
       "file": "templates/index.html",
       "count": 167
+    },
+    {
+      "file": "controllers\\session-pane-controller.js",
+      "count": 164
     },
     {
       "file": "components\\external-agent-hub-view.js",
@@ -117,24 +117,24 @@ export default {
     {
       "file": "components\\image-composer.js",
       "count": 9
-    },
-    {
-      "file": "components\\task-plan-view.js",
-      "count": 7
     },
     {
       "file": "components\\trace-view.js",
       "count": 7
+    },
+    {
+      "file": "app.js",
+      "count": 6
     }
   ],
   "files": [
     {
-      "file": "controllers\\session-pane-controller.js",
-      "count": 169
-    },
-    {
       "file": "templates/index.html",
       "count": 167
+    },
+    {
+      "file": "controllers\\session-pane-controller.js",
+      "count": 164
     },
     {
       "file": "components\\external-agent-hub-view.js",
@@ -183,10 +183,6 @@ export default {
     {
       "file": "components\\image-composer.js",
       "count": 9
-    },
-    {
-      "file": "components\\task-plan-view.js",
-      "count": 7
     },
     {
       "file": "components\\trace-view.js",
@@ -254,13 +250,13 @@ export default {
     }
   ],
   "unfinished": {
-    "total": 784,
+    "total": 772,
     "template": 167,
-    "script": 617,
+    "script": 605,
     "areas": [
       {
         "id": "shell",
-        "count": 309
+        "count": 304
       },
       {
         "id": "template",
@@ -268,7 +264,7 @@ export default {
       },
       {
         "id": "chat",
-        "count": 96
+        "count": 89
       },
       {
         "id": "externalHub",
