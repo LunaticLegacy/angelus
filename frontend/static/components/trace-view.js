@@ -41,10 +41,20 @@ export function createTraceView() {
     return element;
   }
 
+  // Live events arrive far faster than anyone reads them: the panel keeps the
+  // newest nodes and drops the oldest, so one long run cannot grow the DOM
+  // without bound the way the in-memory event list is already capped.
+  const MAX_EVENT_NODES = 300;
+
+  function trim(target) {
+    while (target.childElementCount > MAX_EVENT_NODES) target.lastElementChild.remove();
+  }
+
   function append(title, message = "", data = null, kind = "") {
     const target = $("trace");
     target.querySelector(".empty")?.remove();
     target.prepend(build(title, message, data, kind));
+    trim(target);
   }
 
   function appendEvent(event, position = "prepend") {
@@ -57,6 +67,8 @@ export function createTraceView() {
     const target = $("trace");
     target.querySelector(".empty")?.remove();
     target[position](node);
+    // Only a prepend puts the newest node first, so the tail is always the oldest.
+    if (position === "prepend") trim(target);
   }
 
   return { append, appendEvent, build, formatTime, kindFor };

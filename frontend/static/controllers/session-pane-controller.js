@@ -9,7 +9,7 @@ import { createTraceStreamReader } from "../runtime/trace-stream-reader.js?v=rou
 import { initComposerAdd } from "../components/composer-add.js?v=composer-2";
 import { agentIdentity } from "../components/agent-identity.js?v=agent-semantics-1";
 import { escapeHtml } from "../components/dom.js?v=dom-selectors-1";
-import { createChatView } from "../components/chat-view.js?v=round-stream-2";
+import { createChatView } from "../components/chat-view.js?v=stream-throttle-1";
 import { createSlashPalette } from "../components/slash-palette.js?v=slash-palette-1";
 import { createComposerScope } from "../components/composer-scope.js?v=composer-scope-8";
 import { createImageComposer } from "../components/image-composer.js?v=pane-drafts-2";
@@ -17,7 +17,7 @@ import { createFileComposer } from "../components/file-composer.js?v=pane-drafts
 import { renderTaskPlan, renderTaskPlanEmpty, renderTaskPlanOverview } from "../components/task-plan-view.js?v=task-plan-2";
 import { isRuntimeWarning, runtimeWarningPresentation } from "../components/runtime-notice.js?v=runtime-notice-1";
 import { createStreamController, streamRoundKey } from "./stream-controller.js?v=round-stream-2";
-import { createRunStreamController } from "./run-stream-controller.js?v=combined-1";
+import { createRunStreamController } from "./run-stream-controller.js?v=frame-batch-1";
 import { createRunController } from "./run-controller.js?v=split-routing-2";
 import { createAgentStateController } from "./agent-state-controller.js";
 import { createEventStream, EVENT_STREAM_CLOSED } from "../runtime/backend-bridge.js";
@@ -340,8 +340,6 @@ export function createSessionPane({
  breadcrumb.hidden = !session;
  }
  if (row && isActivePane()) {
- const scrollTop = row.querySelector(".session-subagent-list")?.scrollTop ||0;
- const focusAgent = row.contains(document.activeElement) ? document.activeElement.dataset.agent : null;
  const cards = (items) => items.map((agent) => {
  const view = agentStateView(agent.id, visible);
  return agentCard(agent, agent.id === selectedAgent, view, view.canonical === "succeeded" ? t("agentNav.acknowledge") : view.message);
@@ -350,7 +348,15 @@ export function createSessionPane({
  const others = visible.filter((agent) => !["all", "coordinator"].includes(agent.id));
  const subagents = others.filter((agent) => agentIdentity(agent, currentRunGraph.edges || []).role === "subagent");
  const workers = others.filter((agent) => agentIdentity(agent, currentRunGraph.edges || []).role !== "subagent");
- row.innerHTML = `<div class="session-agent-fixed">${cards(fixed)}</div>${workers.length ? `<section class="session-agent-group" data-agent-group="workflow" aria-label="${escapeHtml(t("agentNav.workflow"))}"><h3>${escapeHtml(t("agentNav.workflow"))}</h3>${cards(workers)}</section>` : ""}${subagents.length ? `<section class="session-agent-group" data-agent-group="subagent" aria-label="Subagent"><h3>Subagent · <span data-agent-count>${subagents.length}</span></h3><div class="session-subagent-list" tabindex="0" role="region" aria-label="${escapeHtml(t("agentNav.subagents"))}">${cards(subagents)}</div></section>` : ""}<p class="session-agent-empty" role="status" hidden>${escapeHtml(t("agentNav.noMatches"))}</p>`;
+ const html = `<div class="session-agent-fixed">${cards(fixed)}</div>${workers.length ? `<section class="session-agent-group" data-agent-group="workflow" aria-label="${escapeHtml(t("agentNav.workflow"))}"><h3>${escapeHtml(t("agentNav.workflow"))}</h3>${cards(workers)}</section>` : ""}${subagents.length ? `<section class="session-agent-group" data-agent-group="subagent" aria-label="Subagent"><h3>Subagent · <span data-agent-count>${subagents.length}</span></h3><div class="session-subagent-list" tabindex="0" role="region" aria-label="${escapeHtml(t("agentNav.subagents"))}">${cards(subagents)}</div></section>` : ""}<p class="session-agent-empty" role="status" hidden>${escapeHtml(t("agentNav.noMatches"))}</p>`;
+ // Both panes paint this one shared row from every live event, so what is
+ // painted is recorded on the element itself: an unchanged Agent list keeps
+ // its DOM, listeners, focus and scroll instead of being rebuilt each frame.
+ if (row.dataset.agentRowSignature !== html) {
+ row.dataset.agentRowSignature = html;
+ const scrollTop = row.querySelector(".session-subagent-list")?.scrollTop ||0;
+ const focusAgent = row.contains(document.activeElement) ? document.activeElement.dataset.agent : null;
+ row.innerHTML = html;
  filterAgentNavigation();
  const scroller = row.querySelector(".session-subagent-list");
  if (scroller) scroller.scrollTop = scrollTop;
@@ -371,6 +377,7 @@ export function createSessionPane({
  const agentId = dot.dataset.ackAgent;
  if (agentStateView(agentId).canonical === "succeeded") acknowledgeAgent(agentId);
  }));
+ }
  }
  renderPlanTarget();
  updateStopAvailability();
@@ -710,7 +717,7 @@ export function createSessionPane({
  if (!isActivePane()) return;
  loadInspectorAgents().catch((error) => trace(t("pane.graphLoadFailed"), error.message));
  loadPlan().catch((error) => trace(t("pane.planLoadFailed"), error.message));
- },150, { maxWait:1200 });
+ },400, { maxWait:1200 });
  const scheduleInspectorAgentsRefresh = debounce(() => {
  if (!isActivePane()) return;
  loadInspectorAgents().catch((error) => trace(t("pane.agentInspectorLoadFailed"), error.message));
@@ -719,6 +726,12 @@ export function createSessionPane({
  if (!isActivePane()) return;
  loadUsage().catch((error) => trace(t("pane.usageLoadFailed"), error.message));
  },1000, { maxWait:2000 });
+ // A `result` lands once per finished round and used to re-read the whole
+ // transcript each time; the read now waits for that burst to settle.
+ const scheduleResultHistoryReload = debounce(() => {
+ if (destroyed) return;
+ loadHistory().catch((error) => trace(t("pane.aggregateHistoryLoadFailed"), error.message));
+ },500, { maxWait:2000 });
 
  async function loadTrace(reset = true) {
  if (!isActivePane()) return;
@@ -774,7 +787,7 @@ export function createSessionPane({
  if (!isActivePane()) return;
  const target = composedEl("inspector-agents-list");
  if (!target) return;
- if (!agents.length) { target.innerHTML = `<p class="empty">${t("pane.noAgentsYet")}</p>`; return; }
+ if (!agents.length) { target.dataset.topologySignature = ""; target.innerHTML = `<p class="empty">${t("pane.noAgentsYet")}</p>`; return; }
  const byId = Object.fromEntries(agents.map((agent) => [agent.id, agent]));
  const parent = {}, children = {};
  const nodeById = Object.fromEntries((graph.nodes || []).filter((node) => node && node.id).map((node) => [node.id, node]));
@@ -795,12 +808,18 @@ export function createSessionPane({
  const roots = agents.filter((agent) => !parent[agent.id]).map((agent) => agent.id).sort((a, b) => a === "coordinator" ? -1 : b === "coordinator" ?1 : a.localeCompare(b));
  const parts = roots.map((id) => render(id));
  for (const agent of agents) if (!rendered.has(agent.id)) parts.push(render(agent.id));
- target.innerHTML = parts.join("");
+ const html = parts.join("");
+ // The shared Inspector list is repainted from every graph event; a topology
+ // that renders to the same markup keeps its nodes and listeners instead.
+ if (target.dataset.topologySignature === html) return;
+ target.dataset.topologySignature = html;
+ target.innerHTML = html;
  target.querySelectorAll("[data-context-agent]").forEach((control) => {
  const open = () => dialogs?.openAgentContextInspector?.(control.dataset.contextAgent, sessionId);
  control.addEventListener("click", open);
  control.addEventListener("keydown", (event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); open(); } });
  });
+ }
  }
  async function loadInspectorAgents() {
  if (!hasSelectedSession()) {
@@ -909,7 +928,7 @@ export function createSessionPane({
 
  async function loadAllAgentBehavior(snapshot) {
  try {
- const page = await listMessages(snapshot.session, { agent: snapshot.agent });
+ const page = await listMessages(snapshot.session, { agent: snapshot.agent, limit: MESSAGES_PAGE_SIZE });
  if (snapshot.generation !== historyGeneration || snapshot.session !== sessionId || snapshot.agent !== selectedAgent) return;
  messagesBefore = page.next_cursor ?? null;
  steeringRecords.clear();
@@ -1236,7 +1255,8 @@ export function createSessionPane({
  return;
  }
  if (event.type === "context:compact_delta") { compactCardEvent(event); return; }
- pushTraceEvent(event); indexTraceEvent(event); tracePayload(event); scheduleLiveAgentRender();
+ if (!event.ephemeral) { pushTraceEvent(event); indexTraceEvent(event); tracePayload(event); }
+ scheduleLiveAgentRender();
  if (isRuntimeWarning(event)) {
   const data = event.data || {};
   const warningKey = event.event_id || `${event.agent || ""}:${event.type || ""}:${data.source || ""}:${data.code || ""}:${data.message || event.message || ""}`;
@@ -1347,7 +1367,7 @@ export function createSessionPane({
  if (event.event === "result") {
  const resultAgent = event.agent || "coordinator";
  discardAgentStreams(resultAgent);
- if (selectedAgent === "all" || selectedAgent === resultAgent) loadHistory().catch((error) => trace(t("pane.aggregateHistoryLoadFailed"), error.message));
+ if (selectedAgent === "all" || selectedAgent === resultAgent) scheduleResultHistoryReload();
  updateHeaderMetrics(event);
  dialogs?.refreshOpenContextGraph?.(sessionId);
  scheduleGraphPlanReload();
