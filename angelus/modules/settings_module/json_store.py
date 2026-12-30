@@ -4,6 +4,16 @@ Documents are written as JSON objects and read back through a typed decoder.
 The helpers below are the only place allowed to turn an untrusted ``object``
 from ``json.loads`` into a value a dataclass field can accept, so every store
 validates the same way.
+
+Durability boundary: ``write_json`` fsyncs the temporary file and its parent
+directory before ``os.replace`` publishes the document, so a reader always sees
+one complete generation.  Because publishing is a rename, reads need no lock;
+writers serialize on the process-local per-path lock from
+:func:`document_write_lock`, a *leaf* lock that owns the fsync boundary.  No
+other lock may be acquired while the writer lock is held, and stores release
+their state lock before publishing.  One registry owner (``PluginManager``)
+still publishes records while holding its state lock; that acyclic exception
+(state lock -> writer lock) is recorded in ``angelus/modules/LOCK_RELATION.md``.
 """
 
 from __future__ import annotations
@@ -13,6 +23,8 @@ import os
 import tempfile
 from collections.abc import Collection, Mapping
 from pathlib import Path
+
+from ...lock_pool import LockPool, PooledLock
 
 
 class JsonSchemaError(ValueError):
@@ -144,11 +156,51 @@ def read_json(path: Path, default: object) -> object:
         raise ValueError(f"cannot read settings document: {path}") from exc
 
 
+# Bounded pool of per-document writer locks.  Keys whose lock nobody holds or
+# waits for are evicted once the pool exceeds its limit; a key in use is never
+# evicted, so one document can never be guarded by two locks at once.
+_WRITER_LOCKS = LockPool("json_store.document_write_lock")
+
+
+def document_write_lock(path: Path) -> PooledLock:
+    """Return the handle for the process-local lock of one document's writers.
+
+    Args:
+        path: Document location, or the storage root that owns the documents a
+            writer publishes.  Symlinks and relative segments are resolved, so
+            every owner of the same file shares one lock.
+
+    Returns:
+        A handle for the key's reentrant leaf lock.  The handle proxies the
+        underlying ``threading.RLock``, so it is used exactly like the lock
+        itself, including ``with document_write_lock(path) as lock:``.  The
+        handle pins its key only while this thread holds or awaits the lock,
+        so a store may keep the handle for its own lifetime without keeping a
+        pool entry alive, and eviction can never leave two locks in use for the
+        same document.
+
+        A store that reads, modifies and rewrites one document holds this lock
+        for the whole cycle instead of holding its own state lock across disk
+        I/O.  Because the rewrite happens inside the same lock as the read it
+        was derived from, a superseded generation can never reach the disk
+        afterwards, so no sequence ordinal is needed to discard stale
+        snapshots.
+
+    Ordering rule:
+        This is a *leaf* lock: while it is held no other Angelus lock may be
+        acquired, and a caller must release its state lock before taking it, so
+        no state lock ever covers an fsync.  It is reentrant only so that one
+        store method may delegate to another method writing the same document.
+    """
+    return _WRITER_LOCKS.borrow(os.path.normcase(str(path.resolve())))
+
+
 def write_json(path: Path, value: object) -> None:
     """Atomically replace one JSON document after flushing file and directory.
 
     A sibling temporary file is fsynced then renamed into place.  A failure
     removes only that temporary file and leaves the prior committed document.
+    Callers must not hold a store state lock; see :func:`document_write_lock`.
     """
     path.parent.mkdir(parents=True, exist_ok=True)
     descriptor, temporary = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
@@ -174,3 +226,16 @@ def write_json(path: Path, value: object) -> None:
         except FileNotFoundError:
             pass
         raise
+
+
+def publish_json(path: Path, value: object) -> None:
+    """Durably replace one document under its per-path writer lock.
+
+    Use this for a complete replacement that needs no prior document: the
+    document is fsynced before returning and is serialized with every other
+    writer of ``path`` in this process.  A read-modify-write store holds
+    :func:`document_write_lock` around both its read and its
+    :func:`write_json` call instead.
+    """
+    with document_write_lock(path):
+        write_json(path, value)
