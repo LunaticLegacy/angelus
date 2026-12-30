@@ -820,7 +820,6 @@ export function createSessionPane({
  control.addEventListener("keydown", (event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); open(); } });
  });
  }
- }
  async function loadInspectorAgents() {
  if (!hasSelectedSession()) {
  currentRunGraph = DEFAULT_GRAPH();
