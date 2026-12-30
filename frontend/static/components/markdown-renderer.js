@@ -72,8 +72,15 @@ export function renderMarkdownInto(target, source) {
   }
 }
 
+// A streaming parse costs O(accumulated length), so projecting the whole reply
+// on every animation frame turns one answer into O(n²) work. Full projections
+// are throttled; between them only the unparsed tail is written as plain text
+// so the reader still sees progress.
+const STREAM_RENDER_INTERVAL_MS = 120;
+const STREAM_RENDER_CHAR_STEP = 600;
+
 /**
- * Create an animation-frame-batched renderer for one streaming message field.
+ * Create a throttled renderer for one streaming message field.
  *
  * Args:
  *   target: Existing message body that receives the safe Markdown projection.
@@ -85,13 +92,62 @@ export function renderMarkdownInto(target, source) {
 export function createMarkdownStream(target, afterRender = () => {}) {
   let source = "";
   let frame = 0;
+  let timer = null;
   let disposed = false;
+  // Length of `source` already projected by a full parse. Streaming sources are
+  // append-only, so the remainder is exactly the not-yet-rendered tail.
+  let renderedLength = 0;
+  let renderedAt = 0;
+  let tail = null;
+
+  function clearTail() {
+    if (!tail) return;
+    tail.remove();
+    tail = null;
+  }
+
+  function clearTimer() {
+    if (timer === null) return;
+    try { clearTimeout(timer); } catch {}
+    timer = null;
+  }
+
+  /** Project the unparsed tail as text so deltas stay visible between parses. */
+  function projectTail() {
+    const pending = source.slice(renderedLength);
+    if (!pending) { clearTail(); return; }
+    if (!tail) {
+      tail = document.createElement("span");
+      tail.className = "plain-text";
+      tail.dataset.streamTail = "";
+      target.append(tail);
+    }
+    tail.textContent = pending;
+  }
+
+  /** Project the whole accumulated source through the sanitizing parser. */
+  function renderNow() {
+    clearTimer();
+    clearTail();
+    renderMarkdownInto(target, source);
+    renderedLength = source.length;
+    renderedAt = Date.now();
+    afterRender();
+  }
 
   function flush() {
     frame = 0;
     if (disposed) return;
-    renderMarkdownInto(target, source);
+    if (source.length === renderedLength) return;
+    const due = !renderedAt || Date.now() - renderedAt >= STREAM_RENDER_INTERVAL_MS;
+    if (due || source.length - renderedLength >= STREAM_RENDER_CHAR_STEP) {
+      renderNow();
+      return;
+    }
+    projectTail();
     afterRender();
+    // A quiet stream must still finish its projection without another delta.
+    if (timer === null) timer = setTimeout(() => { timer = null; if (!disposed && !frame) renderNow(); }, STREAM_RENDER_INTERVAL_MS);
   }
 
   return {
@@ -117,7 +173,9 @@ export function createMarkdownStream(target, afterRender = () => {}) {
      */
     flush() {
       if (frame) cancelAnimationFrame(frame);
-      flush();
+      frame = 0;
+      if (disposed) return;
+      renderNow();
     },
 
     /**
@@ -130,6 +188,8 @@ export function createMarkdownStream(target, afterRender = () => {}) {
       disposed = true;
       if (frame) cancelAnimationFrame(frame);
       frame = 0;
+      clearTimer();
+      clearTail();
     },
   };
 }

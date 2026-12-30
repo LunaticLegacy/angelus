@@ -1,5 +1,5 @@
 import { $, escapeHtml } from "./dom.js?v=dom-selectors-1";
-import { createMarkdownStream, renderMarkdownInto } from "./markdown-renderer.js";
+import { createMarkdownStream, renderMarkdownInto } from "./markdown-renderer.js?v=stream-throttle-1";
 import { attachmentImageUrl } from "./image-composer.js?v=pane-drafts-2";
 import { t } from "../i18n.js";
 
@@ -638,38 +638,80 @@ export function createChatView({ getAgentLabel, getSessionId = () => null, onFol
     const reasoningRenderer = createMarkdownStream(reasoningTarget, afterReasoningRender);
     const contentRenderer = createMarkdownStream(element.querySelector(".bubble"), scrollToLatestIfFollowing);
     const toolTimers = new Map();
+    const toolFields = new WeakMap();
     function updateTool(tool = {}) {
       const id = String(tool.call_id || `${tool.round || ""}:${tool.name || "tool"}`);
       const tools = element.querySelector(".streaming-tool-calls");
       const list = element.querySelector("[data-stream-tool-list]");
       tools.hidden = false;
       let card = list.querySelector(`[data-tool-call-id="${CSS.escape(id)}"]`);
-      if (!card) {
-        card = document.createElement("article");
-        card.className = "tool-call";
-        card.dataset.toolCallId = id;
-        list.append(card);
+      let fields = card ? toolFields.get(card) : null;
+      if (!fields) {
+        // The card shell and its payload hosts are created once. Streaming then
+        // rewrites only the fields that changed instead of rebuilding the whole
+        // card, which also kept collapsing a payload the reader had opened.
+        if (!card) {
+          card = document.createElement("article");
+          card.className = "tool-call";
+          card.dataset.toolCallId = id;
+          list.append(card);
+        }
+        card.innerHTML = `<div class="tool-call-summary"><span class="tool-call-icon" aria-hidden="true">↳</span><strong data-tool-name></strong><span class="tool-live-status" data-tool-status></span><span class="tool-duration" data-tool-duration hidden></span><span class="tool-call-preview" data-tool-preview hidden></span></div><details class="tool-call-details"><summary>${escapeHtml(t("chat.toolDetailsSummary"))}</summary><p>${escapeHtml(t("chat.toolArguments"))}</p><div data-tool-args></div><div data-tool-result hidden></div></details>`;
+        fields = {
+          name: card.querySelector("[data-tool-name]"),
+          status: card.querySelector("[data-tool-status]"),
+          duration: card.querySelector("[data-tool-duration]"),
+          preview: card.querySelector("[data-tool-preview]"),
+          args: card.querySelector("[data-tool-args]"),
+          result: card.querySelector("[data-tool-result]"),
+          nameText: null,
+          statusText: null,
+          durationText: null,
+          previewText: null,
+          argsValue: null,
+          resultValue: null,
+        };
+        toolFields.set(card, fields);
       }
       element.querySelector("[data-stream-tool-count]").textContent = String(list.children.length);
+      const name = String(tool.name || t("chat.toolCall"));
+      if (fields.nameText !== name) { fields.nameText = name; fields.name.textContent = name; }
       const status = String(tool.status || t("pane.generatingArgs"));
+      if (fields.statusText !== status) { fields.statusText = status; fields.status.textContent = status; }
       const started = Number(tool.started_at || 0);
       const elapsed = started > 0 ? Math.max(0, Date.now() / 1000 - started) * 1000 : null;
       const duration = tool.duration_ms ?? elapsed;
+      const durationText = duration == null ? "" : formatDuration(duration);
+      if (fields.durationText !== durationText) {
+        fields.durationText = durationText;
+        fields.duration.textContent = durationText;
+        fields.duration.hidden = !durationText;
+      }
       const args = tool.arguments ?? tool.raw_arguments ?? "";
+      const previewText = toolPreview({ ...tool, arguments: args });
+      if (fields.previewText !== previewText) {
+        fields.previewText = previewText;
+        fields.preview.textContent = previewText;
+        fields.preview.hidden = !previewText;
+      }
+      if (fields.argsValue !== args) {
+        fields.argsValue = args;
+        fields.args.innerHTML = renderToolPayload(args, t("chat.toolReceivingArgs"));
+      }
       const result = tool.result;
-      const preview = toolPreview({...tool, arguments: args});
-      const previewMarkup = preview ? `<span class="tool-call-preview">${escapeHtml(preview)}</span>` : "";
-      const detailsOpen = card.querySelector(".tool-call-details")?.open;
-      card.innerHTML = `<div class="tool-call-summary"><span class="tool-call-icon" aria-hidden="true">↳</span><strong>${escapeHtml(tool.name || t("chat.toolCall"))}</strong><span class="tool-live-status">${escapeHtml(status)}</span>${duration != null ? `<span class="tool-duration">${escapeHtml(formatDuration(duration))}</span>` : ""}${previewMarkup}</div><details class="tool-call-details"><summary>${escapeHtml(t("chat.toolDetailsSummary"))}</summary><p>${escapeHtml(t("chat.toolArguments"))}</p>${renderToolPayload(args, t("chat.toolReceivingArgs"))}${result !== undefined ? `<p>${escapeHtml(t("trace.kindResult"))}</p>${renderToolPayload(result, t("chat.toolNoResult"))}` : ""}</details>`;
-      if (detailsOpen) card.querySelector(".tool-call-details").open = true;
+      if (fields.resultValue !== result) {
+        fields.resultValue = result;
+        fields.result.innerHTML = result === undefined ? "" : `<p>${escapeHtml(t("trace.kindResult"))}</p>${renderToolPayload(result, t("chat.toolNoResult"))}`;
+        fields.result.hidden = result === undefined;
+      }
       if (started > 0 && ["running", t("pane.executing")].includes(status) && !toolTimers.has(id)) {
-        // Tick only the duration node. Re-rendering the whole card on every
-        // tick would rebuild the <details> element and collapse the payload
-        // the reader opened while the tool is still running.
+        // Tick only the duration node. Rebuilding the card on every tick would
+        // collapse the payload the reader opened while the tool is still running.
         const timer = setInterval(() => {
           if (!card.isConnected) { clearInterval(timer); toolTimers.delete(id); return; }
-          const durationNode = card.querySelector(".tool-duration");
-          if (durationNode) durationNode.textContent = formatDuration(Math.max(0, Date.now() / 1000 - started) * 1000);
+          fields.durationText = formatDuration(Math.max(0, Date.now() / 1000 - started) * 1000);
+          fields.duration.textContent = fields.durationText;
+          fields.duration.hidden = !fields.durationText;
         }, 250);
         toolTimers.set(id, timer);
       }
