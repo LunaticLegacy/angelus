@@ -80,6 +80,12 @@ def pool_limit(default: int = DEFAULT_POOL_LIMIT) -> int:
     return max(1, value)
 
 
+#: Sentinel for the "no idle entry to evict" answer of ``LockPool._prune``.
+#: ``None`` cannot serve as that sentinel: it is a legal, hashable pool key, so
+#: a pool holding ``None`` would mistake it for "nothing found" and stop pruning.
+_MISSING = object()
+
+
 class _Entry:
     """One pooled mutex plus the number of handles currently pinning it."""
 
@@ -195,9 +201,9 @@ class LockPool:
         while len(self._entries) > self._limit:
             victim = next(
                 (candidate for candidate, entry in self._entries.items() if entry.pins == 0),
-                None,
+                _MISSING,
             )
-            if victim is None:
+            if victim is _MISSING:
                 return
             del self._entries[victim]
             self._evicted += 1

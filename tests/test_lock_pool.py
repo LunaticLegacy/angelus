@@ -90,6 +90,60 @@ class LockPoolBoundingTests(unittest.TestCase):
         self.assertEqual(3, pool.limit)
 
 
+class NoneKeyPruningTests(unittest.TestCase):
+    """``None`` is a legal pool key and must not double as the prune sentinel.
+
+    The prune scan used to ask for its first idle entry with ``next(..., None)``
+    and read ``None`` as "there is nothing to evict".  A pool holding an idle
+    ``None`` entry therefore returned early from every later prune and grew
+    without bound.
+    """
+
+    def test_angelus_pool_prunes_a_none_key(self) -> None:
+        self._assert_prunes(LockPool("test.none-key", limit=1))
+
+    def test_fetcher_pool_prunes_a_none_key(self) -> None:
+        self._assert_prunes(FetcherLockPool("test.fetcher.none-key", limit=1))
+
+    def _assert_prunes(self, pool: LockPool | FetcherLockPool) -> None:
+        # Releasing ``None`` while the other key is still pinned leaves ``None``
+        # as the first idle entry the scan sees, so it has to be the victim.
+        none_handle = pool.borrow(None)
+        other_handle = pool.borrow("other")
+        none_handle.acquire()
+        other_handle.acquire()
+        self.assertEqual(2, pool.size())
+        self.assertEqual(2, pool.pinned())
+        none_handle.release()
+        self.assertLessEqual(pool.size(), 1)
+        other_handle.release()
+        self.assertEqual(0, pool.pinned())
+        self.assertLessEqual(pool.size(), 1)
+
+        # The reverse release order evicts the other key instead; the pinned
+        # ``None`` entry keeps its mutex and the pool still fits its limit.
+        none_handle = pool.borrow(None)
+        other_handle = pool.borrow("other")
+        none_handle.acquire()
+        other_handle.acquire()
+        self.assertEqual(2, pool.size())
+        other_handle.release()
+        self.assertLessEqual(pool.size(), 1)
+        self.assertEqual(1, pool.pinned())
+        none_handle.release()
+        self.assertEqual(0, pool.pinned())
+        self.assertLessEqual(pool.size(), 1)
+
+        # An already idle ``None`` entry must not block the prune either: a
+        # later key still has to fit inside the limit.
+        with pool.borrow(None):
+            pass
+        self.assertEqual(1, pool.size())
+        with pool.borrow("later"):
+            self.assertLessEqual(pool.size(), 1)
+        self.assertEqual(0, pool.pinned())
+
+
 class LockPoolMutualExclusionTests(unittest.TestCase):
     def test_handles_for_one_key_share_one_mutex(self) -> None:
         pool = LockPool("test.shared", limit=4)
