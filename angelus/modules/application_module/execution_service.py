@@ -61,6 +61,12 @@ _GRAPH_CHECKPOINT_EVENTS = frozenset({
 })
 
 
+# Upper bound on the per-attempt set of sequences already claimed for a
+# checkpoint write; older claims are trimmed because the cadence itself rejects
+# any sequence it has already committed.
+_MAX_CLAIMED_CHECKPOINTS = 512
+
+
 class _GraphCheckpointCadence:
     """Decide when a RunGraph snapshot is worth committing.
 
@@ -226,6 +232,15 @@ class ExecutionService:
         binding = _JournalBinding()
         cadence = _GraphCheckpointCadence()
         checkpoint_lock = threading.Lock()
+        # Claim bookkeeping for one checkpoint at a time.  This lock is only
+        # ever held for a few field updates and never across I/O, so it is safe
+        # to wait on while the gate above stays non-blocking.
+        checkpoint_state_lock = threading.Lock()
+        # Sequences already claimed for a durable commit; the same generation
+        # is never written twice, and a second emitter cannot write while one
+        # claim is still in flight.
+        claimed_checkpoints: set[int] = set()
+        checkpoint_in_flight = False
 
         def _journal_hook(event: Any) -> None:
             """Journal one swarm event and commit a safe graph generation.
@@ -237,6 +252,7 @@ class ExecutionService:
                 None. Context-checkpoint events additionally commit a graph
                 view and Agent-owned context references through the attempt.
             """
+            nonlocal checkpoint_in_flight
             attempt = binding.attempt
             if attempt is None:
                 return
@@ -283,45 +299,90 @@ class ExecutionService:
             # optimization, so a concurrent emitter must not wait for it:
             # dispatch can hold Console while a snapshot is reading Console.
             # Waiting here would invert those locks and freeze the Session.
+            now = time.monotonic()
+            # The cadence predicate reads attempt-local counters only, so the
+            # usual "nothing to commit" event is decided without the gate.
+            if not cadence.should_commit(event_type, sequence, now):
+                return
+            # The gate now only claims this generation.  One emitter decides at
+            # a time and only the claimer persists it; projection, the Console
+            # blueprint read and the checkpoint write all happen below, after
+            # the gate is released.
             if not checkpoint_lock.acquire(blocking=False):
                 return
             try:
-                now = time.monotonic()
-                if not cadence.should_commit(event_type, sequence, now):
-                    return
-                live_graph = self._core.swarm_graph.live_view(session_id)
-                if live_graph is None:
-                    return
-                first_context = not cadence.context_safe and event_type == "agent:context_checkpoint"
+                with checkpoint_state_lock:
+                    # A concurrent emitter may have committed, or be writing,
+                    # while this one was deciding: re-read the cheap predicate
+                    # and honour the single in-flight claim.
+                    if checkpoint_in_flight or sequence in claimed_checkpoints:
+                        return
+                    if not cadence.should_commit(event_type, sequence, now):
+                        return
+                    first_context = not cadence.context_safe and event_type == "agent:context_checkpoint"
+                    # Advance the cadence exactly as a completed commit would,
+                    # so competing emitters take the same decision they took
+                    # when the write happened under the gate.
+                    previous_cadence = (cadence.context_safe, cadence.last_seq, cadence.last_at)
+                    claimed_checkpoints.add(sequence)
+                    checkpoint_in_flight = True
+                    cadence.committed(sequence, now, context_safe=first_context)
+            finally:
+                checkpoint_lock.release()
+            committed = False
+            cursor_after: int | None = None
+            finished_at: float | None = None
+            try:
                 if first_context:
                     reason = f"{event.agent_name}:round:{data.get('round')}"
                 elif event_type in _GRAPH_CHECKPOINT_EVENTS:
                     reason = f"{event.agent_name}:{event_type}"
                 else:
                     reason = f"{event.agent_name}:fallback"
-                run_graph = RunGraphProjector().project(
-                    session_id,
-                    attempt.root.parent.parent,
-                    execution_id=attempt.execution_id,
-                    live_snapshot=live_graph,
-                    live_status=asdict(attempt.snapshot()),
-                )
-                recovery_descriptor = {
-                    "schema_version": 1,
-                    "strategy": "new_attempt",
-                    "safe_boundary": "agent_context_checkpoint",
-                    "unfinished_node_policy": "mark_interrupted_or_cancelled",
-                    "workflow_revision": session.console.blueprint().schema_version if session.console is not None else 0,
-                }
-                attempt.commit_checkpoint(
-                    uuid4().hex,
-                    reason=reason,
-                    run_graph=compact_checkpoint_snapshot(run_graph),
-                    recovery=recovery_descriptor,
-                )
-                cadence.committed(attempt.journal.cursor, time.monotonic(), context_safe=first_context)
+                live_graph = self._core.swarm_graph.live_view(session_id)
+                if live_graph is not None:
+                    run_graph = RunGraphProjector().project(
+                        session_id,
+                        attempt.root.parent.parent,
+                        execution_id=attempt.execution_id,
+                        live_snapshot=live_graph,
+                        live_status=asdict(attempt.snapshot()),
+                    )
+                    recovery_descriptor = {
+                        "schema_version": 1,
+                        "strategy": "new_attempt",
+                        "safe_boundary": "agent_context_checkpoint",
+                        "unfinished_node_policy": "mark_interrupted_or_cancelled",
+                        "workflow_revision": session.console.blueprint().schema_version if session.console is not None else 0,
+                    }
+                    attempt.commit_checkpoint(
+                        uuid4().hex,
+                        reason=reason,
+                        run_graph=compact_checkpoint_snapshot(run_graph),
+                        recovery=recovery_descriptor,
+                    )
+                    committed = True
+                    # The journal cursor may have advanced while the write ran;
+                    # read it here because it is a store read, not bookkeeping.
+                    cursor_after = int(attempt.journal.cursor)
+                    finished_at = time.monotonic()
             finally:
-                checkpoint_lock.release()
+                with checkpoint_state_lock:
+                    if committed:
+                        if cursor_after is not None:
+                            cadence.last_seq = max(cadence.last_seq, cursor_after)
+                        if finished_at is not None:
+                            cadence.last_at = finished_at
+                        if len(claimed_checkpoints) > _MAX_CLAIMED_CHECKPOINTS:
+                            newest = sorted(claimed_checkpoints)[-(_MAX_CLAIMED_CHECKPOINTS // 2):]
+                            claimed_checkpoints.intersection_update(newest)
+                    else:
+                        # Nothing reached the disk: release the claim and
+                        # restore the cadence an uncommitted event leaves, so a
+                        # later event can still take this generation.
+                        cadence.context_safe, cadence.last_seq, cadence.last_at = previous_cadence
+                        claimed_checkpoints.discard(sequence)
+                    checkpoint_in_flight = False
         def journal_hook(event):
             from llmfetcher.events import TracePersistenceError
             try:
