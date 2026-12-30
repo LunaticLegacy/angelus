@@ -40,6 +40,9 @@ def _rollback_failures(
     failures: list[BaseException] = []
     try:
         console.replace(previous)
+        # The restore is durable only once its deferred write lands, so the
+        # commit belongs to this rollback scope and its failure to ``failures``.
+        console.commit()
     except BaseException as exc:
         failures.append(exc)
     if cleanup is not None:
@@ -291,6 +294,10 @@ class SwarmGraphService:
                     try:
                         console.replace(candidate)
                         self.materialize(session_id)
+                        # The deferred durable write is part of the mutation:
+                        # committing it here keeps a failed fsync inside the
+                        # rollback scope instead of escaping after the guard.
+                        console.commit()
                     except BaseException as exc:
                         session.swarm, session.agents = previous_swarm, previous_agents
                         failures = _rollback_failures(console, previous)
@@ -412,6 +419,7 @@ class SwarmGraphService:
                         session.run_control.for_agent(name)
                 else:
                     self.materialize(session_id)
+                console.commit()
             except BaseException as exc:
                 cleanup = (
                     (lambda: session.swarm.dynamic_remove_agent(name))
@@ -465,6 +473,7 @@ class SwarmGraphService:
                         session.run_control.forget_agent(name)
                 else:
                     self.materialize(session_id)
+                console.commit()
             except BaseException as exc:
                 failures = _rollback_failures(console, previous)
                 if failures:
@@ -518,6 +527,7 @@ class SwarmGraphService:
                     session.run_control.for_agent(name)
                 from .task_history_service import persist_task_history
                 persist_task_history(session)
+                console.commit()
             except BaseException as exc:
                 def cleanup():
                     from .task_history_service import persist_task_history
@@ -680,6 +690,7 @@ class SwarmGraphService:
                         raise ConsoleDomainError(str(result))
                 else:
                     self.materialize(session_id)
+                console.commit()
             except BaseException:
                 console.replace(previous)
                 raise

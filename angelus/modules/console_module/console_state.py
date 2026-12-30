@@ -284,6 +284,12 @@ class ConsoleState:
         to capture a snapshot, mutate, apply a live change, and optionally
         restore the snapshot as one atomic unit.
 
+        A caller that owns rollback state must call :meth:`commit` itself, so
+        a failed write is still caught while the previous snapshot can be
+        restored.  The commit in this method's ``finally`` only covers callers
+        that never commit explicitly: it runs after the caller's ``with`` body
+        has finished, so its failure can no longer be rolled back.
+
         Yields:
             This state object while its per-Session lock is held.
         """
@@ -303,13 +309,37 @@ class ConsoleState:
             if pending is not None:
                 self._writer.commit(*pending)
 
+    def commit(self) -> None:
+        """Write the snapshot deferred by :meth:`transaction`.
+
+        The pending snapshot is taken under the per-Session state lock and
+        written outside it, so the fsync never extends the state critical
+        section.  Callers that own rollback state commit here, inside their own
+        error handling, so a failed write restores the previous snapshot
+        instead of surfacing after their ``with`` block already succeeded.
+
+        Returns:
+            None. The pending snapshot is fsynced, or nothing happens when no
+            :meth:`save` is pending.
+
+        Raises:
+            OSError: If the atomic write fails.  The pending snapshot is dropped
+                either way, so a later :meth:`save` retries with a higher
+                ordinal.
+        """
+        with self._lock:
+            pending, self._pending_write = self._pending_write, None
+        if pending is not None:
+            self._writer.commit(*pending)
+
     def save(self) -> None:
         """Atomically commit the current secret-free blueprint.
 
         The snapshot and its ordinal are taken under the per-Session state
         lock; the fsync runs outside it, serialized per state-file path.  A
-        save inside :meth:`transaction` is committed when the outermost
-        transaction releases the state lock.
+        save inside :meth:`transaction` is committed by an explicit
+        :meth:`commit`, or else when the outermost transaction releases the
+        state lock.
 
         Returns:
             None. The write is fsynced before this method returns, or before
