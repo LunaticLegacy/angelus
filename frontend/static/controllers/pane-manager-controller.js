@@ -6,7 +6,7 @@
  * pane is cloned from <template id="session-pane-template"> with scoped
  * data-pane-field attributes and no duplicate IDs.
  */
-import { createSessionPane } from "./session-pane-controller.js?v=pane-perf-1";
+import { createSessionPane } from "./session-pane-controller.js?v=pane-agent-first-1";
 import { hydrateIcons } from "../ui/icons.js?v=icon-9";
 import { applyTranslations, t } from "../i18n.js";
 
@@ -148,7 +148,7 @@ export function createPaneManager({
  if (changed && notify) onActiveChange(entry.controller, entry);
  }
 
- function createEntry(id, element, { initialSessionId } = {}) {
+ function createEntry(id, element, { initialSessionId, initialAgentId } = {}) {
  const entry = { id, element, controller: null, destroyed: false, ready: null, pendingSwitch: null };
  element.dataset.pane = id;
  element.dataset.active = entryById(activeId) ? "false" : "true";
@@ -162,6 +162,7 @@ export function createPaneManager({
  notesView: dependencies.notesView,
  navigationPanel: dependencies.navigationPanel,
  initialSessionId,
+ initialAgentId,
  shell: {
  ...shell,
  root: element,
@@ -220,7 +221,7 @@ export function createPaneManager({
  const controller = entry.controller;
  let loaded = false;
  try {
- if (target) loaded = await controller.switchSession(target) !== false;
+ if (target) loaded = await controller.switchSession(target, { agentId }) !== false;
  else {
  await controller.loadWorkspaces(null);
  loaded = true;
@@ -331,7 +332,7 @@ export function createPaneManager({
  if (entry.destroyed) return;
  try {
  if (entry.controller.getSessionId?.() !== target) {
- const switched = await entry.controller.switchSession(target);
+ const switched = await entry.controller.switchSession(target, { agentId });
  if (switched === false) return;
  }
  if (entry.destroyed || entry.controller.getSessionId?.() !== target) return;
@@ -451,7 +452,7 @@ export function createPaneManager({
  }
  primaryEl.dataset.pane = "primary";
  const storedPrimary = readPrimarySession();
- const primaryEntry = createEntry("primary", primaryEl, storedPrimary ? { initialSessionId: storedPrimary } : {});
+ const primaryEntry = createEntry("primary", primaryEl, { ...(storedPrimary ? { initialSessionId: storedPrimary } : {}), initialAgentId: store.get(PRIMARY_AGENT_KEY) || "all" });
  activeId = primaryEntry.id;
  applyActiveVisuals();
  applyViewportFallback();

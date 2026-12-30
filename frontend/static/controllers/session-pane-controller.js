@@ -40,6 +40,7 @@ export function createSessionPane({
  notesView,
  navigationPanel = null,
  initialSessionId,
+ initialAgentId,
  shell = {},
 } = {}) {
  const lookup = shell.element || ((id) => document.getElementById(id));
@@ -76,8 +77,12 @@ export function createSessionPane({
  let connectorId = "";
  let currentProfile = null;
 
- let selectedAgent = "all";
+ let selectedAgent = initialAgentId || "all";
  let currentAgents = [];
+ // The Agent a session switch should land on. switchSession sets it before
+ // the pane reloads, so the first paint is already the target Agent instead
+ // of showing the aggregate view and jumping a moment later.
+ let pendingAgent = null;
  let currentRunGraph = DEFAULT_GRAPH();
  let activeInspectorPanel = localStorage.llmfetcherInspectorPanel || "inspector-plan";
  let traceBefore = null;
@@ -1025,7 +1030,7 @@ export function createSessionPane({
 
  function applySelectedSession(value) {
  if (sessionId !== value) {
- selectedAgent = "all";
+ selectedAgent = pendingAgent || "all";
  currentAgents = [];
  currentRunGraph = DEFAULT_GRAPH();
  }
@@ -1053,10 +1058,11 @@ export function createSessionPane({
  return result;
  }
 
- async function switchSession(selected) {
+ async function switchSession(selected, { agentId = null } = {}) {
  const ticket = ++switchTicket;
  sessionSwitching = true;
  switchingTarget = selected;
+ pendingAgent = agentId || "all";
  settingsShell.setConnectorsLoading(true, paneScope);
  try {
  if (dialogs?.beforeSessionChange && !await dialogs.beforeSessionChange()) {
@@ -1088,15 +1094,26 @@ export function createSessionPane({
  durableEventOffset =0;
  await loadWorkspaces(selected);
  if (ticket !== switchTicket) return false;
- if (selected && sessionId !== selected) return false;
+ if (selected && sessionId !== selected) {
  selectedAgent = "all";
- const history = loadHistory();
+ return false;
+ }
+ selectedAgent = pendingAgent || "all";
+ let history = loadHistory();
  await Promise.all([
  settingsShell.restoreSettings(paneScope, { targetSessionId: selected }).catch((error) => trace(t("pane.profileLoadFailed"), error.message))
  .then(() => settingsShell.loadConnectors(connectorId, paneScope)).catch((error) => trace(t("pane.connectorListLoadFailed"), error.message)),
  loadAgents().catch((error) => trace(t("pane.agentListLoadFailed"), error.message)),
  ]);
  if (ticket !== switchTicket) return false;
+ if (pendingAgent && pendingAgent !== "all" && selectedAgent !== pendingAgent) {
+ // The Agent is not in this Session any more (or never was): the selector
+ // already fell back to the aggregate view, so reload that transcript
+ // instead of leaving the one that was fetched for the missing Agent.
+ selectedAgent = "all";
+ history = loadHistory();
+ }
+ if (pendingAgent) shell.onAgentChange?.(selectedAgent);
  await history;
  if (ticket !== switchTicket) return false;
  await restoreRunState();
@@ -1108,6 +1125,7 @@ export function createSessionPane({
  if (ticket === switchTicket) {
  sessionSwitching = false;
  switchingTarget = null;
+ pendingAgent = null;
  settingsShell.setConnectorsLoading(false, paneScope);
  }
  }
