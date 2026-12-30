@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 import importlib.util
 from pathlib import Path
@@ -402,7 +402,6 @@ class PluginManager:
                     loaded = self._loaded.pop(manifest.name, None)
                     break
             self._await_pending(manifest.name, pending)
-        updated = PluginRecord(record.id, record.name, record.package_path, False, record.permissions_granted, record.settings)
         try:
             # Phase 2 (unlocked): unpublish tools, tear package code down and
             # purge its import namespace.
@@ -421,7 +420,13 @@ class PluginManager:
                 # revision in the same order as before.
                 if loaded is not None:
                     self._bump()
-                self.store.put(updated)
+                # Re-read the durable record inside the registry document write
+                # lock and force only ``enabled`` off: settings or permission
+                # grants saved while teardown ran unlocked must survive. The
+                # order is manager ``_lock`` -> registry writer lock, the same
+                # acyclic exception ``load`` already takes; the store never
+                # calls back into the manager.
+                updated = self.store.update(plugin_id, _disabled_record)
         finally:
             self._release(manifest.name, job)
         return _status(manifest, updated, "inactive", "")
@@ -497,8 +502,11 @@ class PluginManager:
         if not manifest.settings_enabled:
             raise KeyError(plugin_id)
         settings = _validate_settings(manifest, values)
-        updated = PluginRecord(record.id, record.name, record.package_path, record.enabled, record.permissions_granted, settings)
-        self.store.put(updated)
+        # Only the validated settings are replaced: the merge runs inside the
+        # registry document write lock on a freshly read record, so an enabled
+        # flag or permission grant committed by a concurrent load/unload is
+        # kept instead of being overwritten by the snapshot validated above.
+        updated = self.store.update(plugin_id, _settings_merge(settings))
         self._bump()
         return {"id": updated.id, "name": updated.name, "settings": _settings_json(updated.settings)}
 
@@ -856,6 +864,32 @@ def _entrypoint(module: ModuleType) -> PluginEntrypoint:
     if not callable(getattr(entrypoint, "teardown", None)):
         setattr(entrypoint, "teardown", lambda: None)
     return entrypoint
+
+
+def _disabled_record(record: PluginRecord) -> PluginRecord:
+    """Return one record with only the enabled flag cleared.
+
+    Args:
+        record: Record read inside the registry document write lock.
+
+    Returns:
+        Record keeping the latest granted permissions and settings.
+    """
+    return PluginRecord(record.id, record.name, record.package_path, False, record.permissions_granted, record.settings)
+
+
+def _settings_merge(settings: tuple[PluginSettingValue, ...]) -> Callable[[PluginRecord], PluginRecord]:
+    """Build the registry merge step that replaces only persisted settings.
+
+    Args:
+        settings: Validated settings to persist.
+
+    Returns:
+        Projection keeping the record fields read inside the write lock.
+    """
+    def merge(record: PluginRecord) -> PluginRecord:
+        return PluginRecord(record.id, record.name, record.package_path, record.enabled, record.permissions_granted, settings)
+    return merge
 
 
 def _status(manifest: PluginManifest, record: PluginRecord | None, state: str, error: str) -> dict[str, object]:

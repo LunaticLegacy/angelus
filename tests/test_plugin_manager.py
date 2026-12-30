@@ -6,12 +6,14 @@ import json
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
+import threading
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
 from angelus.core import AngelusCore, _bundled_plugin_root, _development_plugin_root
 from angelus.modules.plugin_module import PluginManager, PluginRecord, PluginUiActionResult
+from angelus.modules.plugin_module import manager as plugin_manager_module
 from angelus.modules.tool_module import ToolPolicy, ToolRegistry
 
 
@@ -372,6 +374,79 @@ class PluginManagerTests(unittest.TestCase):
             manager.unload("toggle")
             self.assertGreater(manager.revision, invoked)
 
+    def test_unload_keeps_settings_saved_while_teardown_runs_unlocked(self) -> None:
+        """A settings save racing an in-flight unload must not be overwritten.
+
+        Returns:
+            ``None`` after asserting the locked phase-3 commit keeps the newest
+            settings while still disabling the plugin.
+        """
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            manager, plugin_id = _loaded_settings_plugin(root)
+            teardown_started = threading.Event()
+            teardown_release = threading.Event()
+            original_remove = plugin_manager_module._remove_plugin_modules
+
+            def blocking_remove(module_name: str) -> None:
+                teardown_started.set()
+                self.assertTrue(teardown_release.wait(10))
+                original_remove(module_name)
+
+            with patch.object(plugin_manager_module, "_remove_plugin_modules", blocking_remove):
+                unloader = threading.Thread(target=manager.unload, args=(plugin_id,), name="plugin-unload")
+                unloader.start()
+                self.assertTrue(teardown_started.wait(10))
+                manager.replace_settings(plugin_id, {"instructions": "saved during teardown"})
+                teardown_release.set()
+                unloader.join(10)
+            self.assertFalse(unloader.is_alive())
+            record = manager.store.get(plugin_id)
+            self.assertIsNotNone(record)
+            self.assertFalse(record.enabled)
+            self.assertEqual(
+                {"instructions": "saved during teardown"},
+                {item.key: item.value for item in record.settings},
+            )
+
+    def test_settings_save_does_not_resurrect_enabled_flag_of_concurrent_unload(self) -> None:
+        """A late settings save must not re-enable an already disabled plugin.
+
+        Returns:
+            ``None`` after asserting the merge keeps the enabled flag committed
+            by the concurrent unload while still storing the new settings.
+        """
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            manager, plugin_id = _loaded_settings_plugin(root)
+            validated = threading.Event()
+            resume = threading.Event()
+            original_refresh = manager._refresh_record_path
+
+            def blocking_refresh(record: PluginRecord) -> PluginRecord:
+                refreshed = original_refresh(record)
+                if threading.current_thread().name == "plugin-settings":
+                    validated.set()
+                    self.assertTrue(resume.wait(10))
+                return refreshed
+
+            with patch.object(manager, "_refresh_record_path", blocking_refresh):
+                saver = threading.Thread(
+                    target=manager.replace_settings,
+                    args=(plugin_id, {"instructions": "late save"}),
+                    name="plugin-settings",
+                )
+                saver.start()
+                self.assertTrue(validated.wait(10))
+                manager.unload(plugin_id)
+                resume.set()
+                saver.join(10)
+            self.assertFalse(saver.is_alive())
+            record = manager.store.get(plugin_id)
+            self.assertIsNotNone(record)
+            self.assertFalse(record.enabled)
+            self.assertEqual({"instructions": "late save"}, {item.key: item.value for item in record.settings})
+
     def test_repository_plugin_manifests_match_current_contract(self) -> None:
         """Every bundled source plugin is valid and POFP tools can publish.
 
@@ -391,6 +466,39 @@ class PluginManagerTests(unittest.TestCase):
                 ["plugin.pofp-ctf.ctf_read", "plugin.pofp-ctf.ctf_search"],
                 sorted(item.id for item in manager._tool_registry.definitions()),
             )
+
+
+def _loaded_settings_plugin(root: Path) -> tuple[PluginManager, str]:
+    """Register and load one tool plugin that exposes a settings schema.
+
+    Args:
+        root: Temporary directory owning the plugin home.
+
+    Returns:
+        The owning manager and the durable ID of the loaded plugin.
+    """
+    package = root / "plugins" / "package" / "settings-tools"
+    package.mkdir(parents=True)
+    _json(package / "manifest.json", {
+        "name": "settings-tools", "version": "1.0.0", "api_version": "1", "kind": "tool", "entry": "main",
+        "frontend": {"assets": [], "settings": True},
+        "settings_schema": [{"key": "instructions", "type": "string", "title": "Instructions", "default": "default instructions"}],
+    })
+    (package / "main.py").write_text(
+        "from angelus.modules.plugin_module import PluginToolCategory, PluginToolContribution, PluginToolDefinition\n"
+        "class Provider:\n"
+        "    def materialize(self, session_id, policy, role): return []\n"
+        "class Plugin:\n"
+        "    def setup(self, runtime):\n"
+        "        runtime.register_tool_provider(PluginToolContribution(Provider(), (PluginToolCategory('utility', 'Utility', 'Helpers'),), (PluginToolDefinition('note', 'utility', 'Note', 'Notes one value', frozenset({'coordinator'})),)))\n"
+        "    def teardown(self): pass\n"
+        "angelus_plugin = Plugin()\n",
+        encoding="utf-8",
+    )
+    manager = PluginManager(root, ToolRegistry(), root / "dev-plugins")
+    registered = manager.register("settings-tools")
+    manager.load(registered["id"], grant_permissions=False)
+    return manager, str(registered["id"])
 
 
 def _json(path: Path, value: object) -> None:
