@@ -1153,16 +1153,19 @@ class SessionArchiveService:
             )
         reuse_source_id = target_id == source_id
         sessions_root = (self._core.state_root / "sessions").resolve()
-        sessions_root.mkdir(parents=True, exist_ok=True)
-        extraction_root = Path(tempfile.mkdtemp(prefix=".import-", dir=str(self.staging_root)))
-        extracted_session = extraction_root / "session"
         target_state_path = sessions_root / target_id
+        extraction_root: Path | None = None
         session_registered = False
         workspace_registered = False
         moved = False
         preferences_applied = False
         previous_preference: str | None = None
         try:
+            # Directory creation belongs to the guarded phase as well, so a
+            # failure here still releases the reserved Session key below.
+            sessions_root.mkdir(parents=True, exist_ok=True)
+            extraction_root = Path(tempfile.mkdtemp(prefix=".import-", dir=str(self.staging_root)))
+            extracted_session = extraction_root / "session"
             # Heavy phase outside the lock: extraction, ID rewriting and
             # validation only touch the private staging directory.
             self._extract_validated_session(inspected, extracted_session)
@@ -1263,7 +1266,8 @@ class SessionArchiveService:
                 raise SessionArchiveError(f"Unable to import session: {exc}") from exc
             raise
         finally:
-            shutil.rmtree(extraction_root, ignore_errors=True)
+            if extraction_root is not None:
+                shutil.rmtree(extraction_root, ignore_errors=True)
             self._end_job(session_key, token)
 
     def _inspect_archive(self, path: Path) -> _InspectedArchive:
