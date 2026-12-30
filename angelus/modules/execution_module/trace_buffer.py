@@ -61,7 +61,10 @@ class TraceBuffer:
     Lock discipline: ``_lock`` protects in-memory state only and is never held
     across store I/O, writer-thread start or writer-thread join. ``_write_lock``
     serializes every store write; when both are needed ``_write_lock`` is taken
-    first, and no holder of ``_lock`` ever waits for ``_write_lock``.
+    first, and no holder of ``_lock`` ever waits for ``_write_lock``. A producer
+    that would exceed the hard pending ceiling waits on a ``Condition`` over
+    ``_lock``, so its wait releases ``_lock``; the flush that frees capacity
+    wakes it after releasing ``_write_lock`` and never waits for a producer.
     """
 
     def __init__(
@@ -71,29 +74,45 @@ class TraceBuffer:
         *,
         flush_interval: float = 0.25,
         flush_at: int = 32768,
+        max_pending: int | None = None,
     ) -> None:
-        """Configure a lazy timer and a total pending UTF-8 byte threshold.
+        """Configure a lazy timer, a soft pending threshold and a hard ceiling.
 
         Args:
             store: Session-owned durable trace boundary.
             execution_id: Execution whose attempts may open buffered streams.
             flush_interval: Positive number of seconds between timer flushes.
             flush_at: Positive total pending byte count forcing a caller flush.
+            max_pending: Positive hard ceiling on accepted-but-not-durable
+                bytes; defaults to four times ``flush_at``. Producers block on a
+                condition above it instead of growing the buffer further.
 
         Raises:
-            ValueError: If either buffering bound is nonpositive.
+            ValueError: If any buffering bound is nonpositive.
         """
         if flush_interval <= 0 or flush_at <= 0:
             raise ValueError("trace flush interval and byte threshold must be positive")
+        if max_pending is None:
+            max_pending = flush_at * 4
+        if max_pending <= 0:
+            raise ValueError("trace pending ceiling must be positive")
         self.store: TraceStore = store
         self.execution_id: str = execution_id
         self._interval: float = flush_interval
         self._threshold: int = flush_at
+        self._max_pending: int = max_pending
         self._lock = threading.RLock()
+        # Wakes producers blocked by the hard ceiling; shares _lock as its
+        # underlying lock so no second lock is introduced.
+        self._cond = threading.Condition(self._lock)
         # Serializes store writes (open_stream/append_chunk) and the writer
         # thread handshake; never acquired while holding _lock.
         self._write_lock = threading.RLock()
         self._pending: dict[StreamKey, bytearray] = {}
+        # Accepted-but-not-durable bytes: pending bytes plus the bytes a flush
+        # has claimed but not yet committed, which stay in _pending until their
+        # commit succeeds. Protected by _lock; drives the hard ceiling.
+        self._pending_bytes: int = 0
         self._heads: dict[StreamKey, _StreamHead] = {}
         # Headers being opened outside _lock, keyed like _heads.
         self._opening: dict[StreamKey, _StreamOpen] = {}
@@ -146,6 +165,10 @@ class TraceBuffer:
         self._open_stream_once(key, attempt, channel, tool)
         with self._lock:
             self._require_writable_locked()
+            # Reserve capacity before publishing byte cursors, so the aggregate
+            # accepted bytes cannot outrun the hard ceiling while several
+            # producers queue for _write_lock behind a slow commit.
+            self._reserve_locked(len(raw))
             head = self._heads[key]
             data.update(
                 stream_id=head.stream_id,
@@ -154,14 +177,40 @@ class TraceBuffer:
             )
             head.live_bytes += len(raw)
             self._pending[key].extend(raw)
-            # Synchronous flushing bounds the aggregate pending bytes to the
-            # threshold plus at most one validated incoming fragment.
-            pressure = sum(len(value) for value in self._pending.values()) >= self._threshold
+            self._pending_bytes += len(raw)
+            # Crossing the soft threshold forces a caller flush; the hard
+            # ceiling above bounds what the flush can be asked to hold.
+            pressure = self._pending_bytes >= self._threshold
             wants_thread = self._thread is None and not self._stop.is_set()
         if wants_thread:
             self._start_writer()
         if pressure:
             self._flush_pending()
+
+    def _reserve_locked(self, size: int) -> None:
+        """Wait for capacity, releasing ``_lock``, before accepting ``size``.
+
+        A fragment is always accepted when nothing is pending, so a validated
+        fragment never blocks on itself; otherwise the aggregate stays at or
+        below ``_max_pending``. Writability is re-checked after every wait, so a
+        producer parked here raises the same closed/failed error ``append``
+        raises elsewhere instead of entering a buffer that is shutting down. A
+        stopped timer accepts the fragment rather than waiting for a flush that
+        can no longer happen.
+        """
+        while True:
+            if self._closed or self._closing:
+                raise RuntimeError("trace buffer is closed")
+            if self._error is not None:
+                raise RuntimeError("trace flush failed") from self._error
+            fits = self._pending_bytes == 0 or self._pending_bytes + size <= self._max_pending
+            if fits:
+                return
+            if self._stop.is_set():
+                # No timer flush can free capacity; the caller's own flush
+                # below reports the store failure instead of hanging here.
+                return
+            self._cond.wait()
 
     def _require_writable_locked(self) -> None:
         """Reject new deltas on a closed buffer or after a retained failure."""
@@ -242,29 +291,38 @@ class TraceBuffer:
         uses its expected durable revision. A failure leaves that stream and all
         later batches pending; earlier successful commits remain cleared, so a
         retry cannot duplicate their byte ranges.
+
+        Producers blocked by the hard ceiling are woken only after
+        ``_write_lock`` is released, so a woken producer never competes with
+        the commit that freed its capacity.
         """
-        with self._write_lock:
-            while True:
-                with self._lock:
-                    claimed = [
-                        (
-                            key,
-                            self._heads[key].stream_id,
-                            self._heads[key].revision,
-                            bytes(raw),
-                        )
-                        for key, raw in self._pending.items()
-                        if raw
-                    ]
-                if not claimed:
-                    return
-                for key, stream_id, revision, payload in claimed:
-                    self.store.append_chunk(
-                        stream_id, payload, expected_revision=revision
-                    )
+        try:
+            with self._write_lock:
+                while True:
                     with self._lock:
-                        self._heads[key].revision = revision + 1
-                        del self._pending[key][: len(payload)]
+                        claimed = [
+                            (
+                                key,
+                                self._heads[key].stream_id,
+                                self._heads[key].revision,
+                                bytes(raw),
+                            )
+                            for key, raw in self._pending.items()
+                            if raw
+                        ]
+                    if not claimed:
+                        return
+                    for key, stream_id, revision, payload in claimed:
+                        self.store.append_chunk(
+                            stream_id, payload, expected_revision=revision
+                        )
+                        with self._lock:
+                            self._heads[key].revision = revision + 1
+                            del self._pending[key][: len(payload)]
+                            self._pending_bytes -= len(payload)
+        finally:
+            with self._lock:
+                self._cond.notify_all()
 
     def flush(self) -> None:
         """Commit every pending byte or raise the retained/store write failure.
@@ -293,17 +351,26 @@ class TraceBuffer:
                     # accepted earlier cannot outlive the committed tail; the
                     # flag is cleared again when the flush fails.
                     self._closing = True
+                    # Producers waiting for capacity must fail closed instead of
+                    # waiting for a flush that will never free room for them.
+                    self._cond.notify_all()
                 try:
                     self._flush_pending()
                 except BaseException:
                     with self._lock:
                         self._closing = False
+                        self._cond.notify_all()
                     raise
                 with self._lock:
                     self._closed = True
                     thread = self._thread
+                    self._cond.notify_all()
         finally:
             self._stop.set()
+            # A failed close leaves _closing cleared, so the stop signal is the
+            # only state a still-waiting producer can re-check; wake it here.
+            with self._lock:
+                self._cond.notify_all()
         if thread is not None:
             thread.join(timeout=2)
 
@@ -319,4 +386,5 @@ class TraceBuffer:
             except Exception as exc:
                 with self._lock:
                     self._error = exc
-                self._stop.set()
+                    self._stop.set()
+                    self._cond.notify_all()
