@@ -264,17 +264,29 @@ class SwarmGraphService:
         console = self._require_console(session)
         # Match the existing console -> executor lock order used by graph reads.
         with console.transaction():
+            # Read-only preparation: copying the blueprint, hashing the
+            # canonical revision and validating the complete draft do not
+            # change Session state, and the console transaction already
+            # excludes other editors while the admission lock is still free.
+            previous = console.blueprint()
+            revision = self._workflow_document(previous)["revision"]
+            candidate: ConsoleBlueprint | None = None
+            candidate_error: ConsoleDomainError | None = None
+            try:
+                candidate = console.workflow_candidate(nodes, edges, mappers, routers)
+            except ConsoleDomainError as exc:
+                # Reported below, so an active execution still answers
+                # ``workflow_locked`` ahead of an invalid draft.
+                candidate_error = exc
             guard = session.execution.idle_edit() if session.execution else nullcontext()
             try:
                 with guard:
-                    previous = console.blueprint()
-                    revision = self._workflow_document(previous)["revision"]
                     if expected_revision != revision:
                         raise WorkflowError("revision_conflict", "Workflow changed; reload before saving", str(revision))
-                    try:
-                        candidate = console.workflow_candidate(nodes, edges, mappers, routers)
-                    except ConsoleDomainError as exc:
-                        raise WorkflowError("invalid_workflow", str(exc)) from exc
+                    if candidate_error is not None:
+                        raise WorkflowError("invalid_workflow", str(candidate_error)) from candidate_error
+                    if candidate is None:  # pragma: no cover - both paths set a value
+                        raise WorkflowError("invalid_workflow", "Workflow draft could not be validated")
                     previous_swarm, previous_agents = session.swarm, session.agents
                     try:
                         console.replace(candidate)
@@ -287,11 +299,13 @@ class SwarmGraphService:
                         if not isinstance(exc, Exception):
                             raise
                         raise WorkflowError("materialization_failed", "Workflow could not be applied; previous configuration restored") from None
-                    return self.topology(session_id)
             except RuntimeError as exc:
                 if str(exc) == "workflow_locked":
                     raise WorkflowError("workflow_locked", "Workflow editing is locked while an execution is active") from None
                 raise
+            # The projection is read-only: computing it after the admission
+            # guard is released keeps attempt allocation unblocked for it.
+            return self.topology(session_id)
 
     def materialize(self, session_id: str, *, connector_id: str | None = None) -> None:
         """Rebuild the live swarm from the durable blueprint.

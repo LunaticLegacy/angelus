@@ -1492,6 +1492,11 @@ class ConsoleProjectionService:
         any out-of-process writer) transparently invalidates it.  A prefix state
         is reused only while the path and execution identity are unchanged, so a
         rotated or recreated file can never mix into a stale cursor.
+
+        ``_steering_lock`` guards cache bookkeeping only: the durable journal
+        read (SQLite pages plus blob hydration) runs outside it.  The lock is
+        taken again to validate the prefix version the read was computed
+        against, and a prefix that moved meanwhile is never grafted onto.
         """
         signature = self._journal_signature(attempt)
         if signature is None:
@@ -1500,32 +1505,47 @@ class ConsoleProjectionService:
                 self._reduce_steering_event(records, event)
             return self._steering_records(records)
         path, size, execution = signature
-        with self._steering_lock:
-            cached = self._steering_cache.get(signature)
-            if cached is not None:
-                self._steering_cache.move_to_end(signature)
-                return cached
-            previous = self._steering_state
-            if previous is not None and previous[0] == path and previous[1] == execution:
-                state = previous[2]
-            else:
-                state = {"records": {}, "cursor": 0}
-            if size < state["cursor"]:
-                # The append-only file shrank (for example a rotation or an
-                # out-of-band rewrite), so the cached prefix no longer matches
-                # the durable bytes; discard it and re-read from the start.
-                state = {"records": {}, "cursor": 0}
-            if size > state["cursor"]:
-                for event in attempt.journal.events(after=state['cursor']):
-                    self._reduce_steering_event(state['records'], event)
+        recompute = False
+        while True:
+            with self._steering_lock:
+                cached = self._steering_cache.get(signature)
+                if cached is not None:
+                    self._steering_cache.move_to_end(signature)
+                    return cached
+                version = self._steering_state
+                reuse = (not recompute and version is not None and version[0] == path
+                         and version[1] == execution and size >= version[2]["cursor"])
+                if reuse:
+                    state, cursor = version[2], version[2]["cursor"]
+                else:
+                    # No reusable prefix: the path or execution identity changed,
+                    # or the append-only file shrank (a rotation or an
+                    # out-of-band rewrite), so the cached prefix no longer
+                    # matches the durable bytes; re-read from the start.
+                    state, cursor = {"records": {}, "cursor": 0}, 0
+            # Durable I/O: never under the projection lock.
+            events = list(attempt.journal.events(after=cursor)) if size > cursor else []
+            with self._steering_lock:
+                cached = self._steering_cache.get(signature)
+                if cached is not None:
+                    self._steering_cache.move_to_end(signature)
+                    return cached
+                if reuse and self._steering_state is not version:
+                    # Another caller advanced or reset the prefix while these
+                    # bytes were being read; recompute a self-contained state
+                    # instead of grafting the delta onto a different prefix.
+                    recompute = True
+                    continue
+                for event in events:
+                    self._reduce_steering_event(state["records"], event)
                 state["cursor"] = size
-            records = self._steering_records(state["records"])
-            self._steering_state = (path, execution, state)
-            self._steering_cache[signature] = records
-            self._steering_cache.move_to_end(signature)
-            while len(self._steering_cache) > self._STEERING_CACHE_LIMIT:
-                self._steering_cache.popitem(last=False)
-            return records
+                records = self._steering_records(state["records"])
+                self._steering_state = (path, execution, state)
+                self._steering_cache[signature] = records
+                self._steering_cache.move_to_end(signature)
+                while len(self._steering_cache) > self._STEERING_CACHE_LIMIT:
+                    self._steering_cache.popitem(last=False)
+                return records
 
     @staticmethod
     def _steering_image_references(value: object) -> list[dict[str, object]]:
@@ -1689,6 +1709,11 @@ class ConsoleProjectionService:
         writing swarm transparently invalidates it.  A prefix state is reused
         only while the path and execution identity are unchanged, so a rotated
         or recreated file can never mix into a stale cursor.
+
+        ``_calls_lock`` guards cache bookkeeping only: the durable journal read
+        (SQLite pages plus blob hydration) runs outside it.  The lock is taken
+        again to validate the prefix version the read was computed against, and
+        a prefix that moved meanwhile is never grafted onto.
         """
         signature = self._journal_signature(attempt)
         if signature is None:
@@ -1697,30 +1722,46 @@ class ConsoleProjectionService:
                 self._reduce_calls_event(state, event)
             return state
         path, size, execution = signature
-        with self._calls_lock:
-            cached = self._calls_cache.get(signature)
-            if cached is not None:
-                self._calls_cache.move_to_end(signature)
-                return cached
-            previous = self._calls_state
-            if previous is not None and previous[0] == path and previous[1] == execution:
-                state = previous[2]
-            else:
-                state = CallsState()
-            if size < state.cursor:
-                # The append-only file shrank (rotation or out-of-band rewrite),
-                # so the cached prefix no longer matches the durable bytes.
-                state = CallsState()
-            if size > state.cursor:
-                for event in attempt.journal.events(after=state.cursor):
+        recompute = False
+        while True:
+            with self._calls_lock:
+                cached = self._calls_cache.get(signature)
+                if cached is not None:
+                    self._calls_cache.move_to_end(signature)
+                    return cached
+                version = self._calls_state
+                reuse = (not recompute and version is not None and version[0] == path
+                         and version[1] == execution and size >= version[2].cursor)
+                if reuse:
+                    state, cursor = version[2], version[2].cursor
+                else:
+                    # No reusable prefix: the path or execution identity changed,
+                    # or the append-only file shrank (rotation or an out-of-band
+                    # rewrite), so the cached prefix no longer matches the
+                    # durable bytes; re-read from the start.
+                    state, cursor = CallsState(), 0
+            # Durable I/O: never under the projection lock.
+            events = list(attempt.journal.events(after=cursor)) if size > cursor else []
+            with self._calls_lock:
+                cached = self._calls_cache.get(signature)
+                if cached is not None:
+                    self._calls_cache.move_to_end(signature)
+                    return cached
+                if reuse and self._calls_state is not version:
+                    # Another caller advanced or reset the prefix while these
+                    # bytes were being read; recompute a self-contained state
+                    # instead of grafting the delta onto a different prefix.
+                    recompute = True
+                    continue
+                for event in events:
                     self._reduce_calls_event(state, event)
                 state.cursor = size
-            self._calls_state = (path, execution, state)
-            self._calls_cache[signature] = state
-            self._calls_cache.move_to_end(signature)
-            while len(self._calls_cache) > self._CALLS_CACHE_LIMIT:
-                self._calls_cache.popitem(last=False)
-            return state
+                self._calls_state = (path, execution, state)
+                self._calls_cache[signature] = state
+                self._calls_cache.move_to_end(signature)
+                while len(self._calls_cache) > self._CALLS_CACHE_LIMIT:
+                    self._calls_cache.popitem(last=False)
+                return state
 
     @staticmethod
     def _primary_call(agent: str, round_idx: int, sequence: int,
