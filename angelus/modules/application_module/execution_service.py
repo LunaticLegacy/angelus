@@ -294,7 +294,9 @@ class ExecutionService:
                     plan_status = "completed" if event.event_type == "task:reported" and report_status == "completed" else "blocked"
                     session.console.update_assignment_status(assignment_id, plan_status)
             event_type = str(event.event_type or "")
-            sequence = int(journaled.get("seq", attempt.journal.cursor)) if isinstance(journaled, dict) else attempt.journal.cursor
+            # Only read the durable cursor when the append returned no sequence;
+            # the default argument would open the Trace store on every event.
+            sequence = int(journaled["seq"]) if isinstance(journaled, dict) and "seq" in journaled else attempt.journal.cursor
             # Facts above are already durable. A checkpoint is a replay
             # optimization, so a concurrent emitter must not wait for it:
             # dispatch can hold Console while a snapshot is reading Console.

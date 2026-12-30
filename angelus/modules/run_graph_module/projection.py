@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import copy
 import json
 import hashlib
+import threading
 from pathlib import Path
 from typing import Any, Mapping
 
@@ -17,6 +19,44 @@ from .reducer import (
     apply_run_graph_snapshot,
     apply_task_event,
 )
+
+
+# Live readers poll the same attempt several times per second and each SSE
+# connection owns its own projector, so both memoized derivations are module
+# level.  Neither cache changes semantics: the checkpoint entry is keyed on the
+# file's stat identity (a rewrite invalidates it), the reduced graph on the
+# exact sequence it was handed out at (any other cursor replays instead).
+# The lock guards dictionary access only; all file and store I/O stays outside.
+_CACHE_LIMIT = 32
+_cache_lock = threading.Lock()
+_MISSING = object()
+_CHECKPOINT_PAYLOADS: dict[tuple[str, int, int, str], Mapping[str, Any] | None] = {}
+_PROJECTIONS: dict[tuple[str, str, str, int], "_Projection"] = {}
+
+
+class _Projection:
+    """Last reduced graph one projector returned, with the sequence it is at."""
+
+    __slots__ = ("graph", "sequence")
+
+    def __init__(self, graph: RunGraph, sequence: int) -> None:
+        self.graph = graph
+        self.sequence = sequence
+
+
+def _cache_get(cache: dict, key: object) -> Any:
+    """Return one cached value under the lock, or the miss sentinel."""
+    with _cache_lock:
+        return cache.get(key, _MISSING)
+
+
+def _cache_put(cache: dict, key: object, value: object) -> None:
+    """Store one value under the lock, dropping the oldest entries past the limit."""
+    with _cache_lock:
+        cache.pop(key, None)
+        cache[key] = value
+        while len(cache) > _CACHE_LIMIT:
+            cache.pop(next(iter(cache)))
 
 
 class RunGraphProjector:
@@ -205,19 +245,30 @@ class RunGraphProjector:
             raise LookupError("Session has no execution attempt")
         manifest = self._json(attempt_root / "execution-manifest.json")
         execution = _string(manifest.get("execution_id")) or attempt_root.name
-        graph = RunGraph(session_id=session_id, execution_id=execution, attempt=_int(manifest.get("attempt")))
+        attempt = _int(manifest.get("attempt"))
         start = max(0, cursor)
         page: list[dict[str, object]] = []
         maximum = max(1, min(limit, 500))
-        # Only resume from the checkpoint when the caller already consumed every
-        # fact up to it; otherwise the page must replay from the file start so
-        # early events stay observable.
-        cursor_at, skip = self._replay_prefix(graph, attempt_root, manifest)
-        if cursor_at and start < cursor_at:
-            # The caller still needs facts from before the checkpoint, so replay
-            # the whole file rather than resuming mid-stream.
-            graph = RunGraph(session_id=session_id, execution_id=execution, attempt=_int(manifest.get("attempt")))
-            cursor_at, skip = 0, 0
+        # A live stream polls with the cursor this projector last returned.  When
+        # that cursor is exactly the state already reduced, continue from it
+        # instead of re-reading the checkpoint and replaying every consumed fact.
+        # Any other cursor falls back to the full replay below.
+        identity = (str(attempt_root), session_id, execution, attempt)
+        resumed = _cache_get(_PROJECTIONS, identity)
+        if resumed is not _MISSING and resumed.sequence == start:
+            graph = copy.deepcopy(resumed.graph)
+            cursor_at, skip = start, start
+        else:
+            graph = RunGraph(session_id=session_id, execution_id=execution, attempt=attempt)
+            # Only resume from the checkpoint when the caller already consumed every
+            # fact up to it; otherwise the page must replay from the file start so
+            # early events stay observable.
+            cursor_at, skip = self._replay_prefix(graph, attempt_root, manifest)
+            if cursor_at and start < cursor_at:
+                # The caller still needs facts from before the checkpoint, so replay
+                # the whole file rather than resuming mid-stream.
+                graph = RunGraph(session_id=session_id, execution_id=execution, attempt=attempt)
+                cursor_at, skip = 0, 0
         sequence = cursor_at
         has_more = False
         for event in self._events(attempt_root / "execution.events.ndjson", skip_lines=skip):
@@ -232,6 +283,9 @@ class RunGraphProjector:
             if sequence <= start:
                 continue
             page.append(_run_graph_event(graph, event, sequence, previous_run_state, previous_node_state))
+        # The reduced graph stands at exactly ``sequence``, so a later poll that
+        # resumes there can continue from it instead of replaying.
+        _cache_put(_PROJECTIONS, identity, _Projection(graph, sequence))
         return {
             "events": page,
             "next_cursor": start + len(page),
@@ -262,6 +316,20 @@ class RunGraphProjector:
         if attempt_root.resolve() not in candidate.parents:
             return None
         expected_hash = _string(reference.get("sha256"))
+        # The verified parse is a pure function of the file bytes, so it is keyed
+        # on the stat identity instead of being re-read and re-hashed per poll.
+        identity = _file_identity(candidate, expected_hash)
+        if identity is not None:
+            cached = _cache_get(_CHECKPOINT_PAYLOADS, identity)
+            if cached is not _MISSING:
+                return cached
+        payload = self._read_checkpoint_payload(candidate, expected_hash)
+        if identity is not None:
+            _cache_put(_CHECKPOINT_PAYLOADS, identity, payload)
+        return payload
+
+    def _read_checkpoint_payload(self, candidate: Path, expected_hash: str | None) -> Mapping[str, Any] | None:
+        """Verify and parse one checkpoint file; the caller memoizes the result."""
         if expected_hash:
             try:
                 if hashlib.sha256(candidate.read_bytes()).hexdigest() != expected_hash:
@@ -284,6 +352,15 @@ class RunGraphProjector:
         except (OSError, json.JSONDecodeError):
             return {}
         return dict(value) if isinstance(value, Mapping) else {}
+
+
+def _file_identity(path: Path, expected_hash: str | None) -> tuple[str, int, int, str] | None:
+    """Return the stat identity a cached checkpoint parse is valid for."""
+    try:
+        stat = path.stat()
+    except OSError:
+        return None
+    return (str(path), stat.st_size, stat.st_mtime_ns, expected_hash or "")
 
 
 def _mapping(value: object) -> Mapping[str, Any]:
