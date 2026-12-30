@@ -79,12 +79,20 @@ class MCPRuntime:
             self.bridge.start()
         except Exception as exc:
             with self._lock:
-                self._state = MCPRuntimeState.FAILED
-                self._error = f"{type(exc).__name__}: {exc}"
+                # A drain that ran while the transport was connecting already
+                # owns this instance: its state must not be overwritten.
+                if self._state is MCPRuntimeState.STARTING:
+                    self._state = MCPRuntimeState.FAILED
+                    self._error = f"{type(exc).__name__}: {exc}"
             self.bridge.close()
             raise
         with self._lock:
-            self._state = MCPRuntimeState.READY
+            # Only the STARTING -> READY transition belongs to the start.  A
+            # concurrent drain()/close() has already moved this instance to
+            # DRAINING/CLOSED and closes its transport, so writing READY here
+            # would let lease() hand out a bridge that is being shut down.
+            if self._state is MCPRuntimeState.STARTING:
+                self._state = MCPRuntimeState.READY
 
     @contextmanager
     def lease(self) -> Iterator[MCPToolBridge]:
@@ -201,17 +209,59 @@ class MCPRuntimeManager:
         runtime.drain(timeout=timeout)
         return True
 
-    def drain(self, *, server_id: str | None = None, revision: str | None = None, timeout: float = 5.0) -> None:
+    def detach_matching(
+        self,
+        *,
+        server_id: str | None = None,
+        revision: str | None = None,
+        uses_server: str | None = None,
+    ) -> tuple[MCPRuntime, ...]:
+        """Remove every matching runtime and return exactly the detached instances.
+
+        Bookkeeping only, so a caller may run it inside its own critical
+        section.  The returned instances are the *only* runtimes a later, slow
+        drain may touch: nothing is looked up in the registry once this lock is
+        released, so a runtime that a concurrent attempt registers under a
+        matching key afterwards is never closed by an invalidation that started
+        before it existed.  The identity of each returned instance is the
+        generation the caller revoked.
+
+        Args:
+            server_id: Runtime-key owner to match.  The key's ``server_id``
+                carries the Session id, not a configured server.
+            revision: Runtime-key revision to match.
+            uses_server: Configured server record id.  Matches the runtimes
+                whose resolved server set contains it, which is how a catalog
+                edit selects the bridges that actually became stale instead of
+                every bridge in the process.
+        """
         with self._lock:
             selected = [
                 (key, runtime)
                 for key, runtime in self._runtimes.items()
                 if (server_id is None or key.server_id == server_id)
                 and (revision is None or key.server_revision == revision)
+                and (
+                    uses_server is None
+                    or any(item.record.id == uses_server for item in runtime.servers)
+                )
             ]
             for key, _ in selected:
                 self._runtimes.pop(key, None)
-        for _, runtime in selected:
+        return tuple(runtime for _, runtime in selected)
+
+    def drain(
+        self,
+        *,
+        server_id: str | None = None,
+        revision: str | None = None,
+        uses_server: str | None = None,
+        timeout: float = 5.0,
+    ) -> None:
+        """Detach matching runtimes and drain exactly those instances outside the lock."""
+        for runtime in self.detach_matching(
+            server_id=server_id, revision=revision, uses_server=uses_server
+        ):
             runtime.drain(timeout=timeout)
 
     def close(self, *, timeout: float = 5.0) -> None:
