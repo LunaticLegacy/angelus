@@ -131,8 +131,75 @@ class MCPRuntimeManager:
             if runtime is None or runtime.state in {MCPRuntimeState.CLOSED, MCPRuntimeState.FAILED}:
                 runtime = MCPRuntime(key, servers)
                 self._runtimes[key] = runtime
-        runtime.start()
+        try:
+            runtime.start()
+        except BaseException:
+            # A runtime that could not start reaches no caller through the
+            # cache, so the attempt reclaims the instance it created instead of
+            # leaving a dead transport under the key.  The start error itself is
+            # what the caller must see, hence the guarded cleanup.
+            self._reclaim(key, runtime)
+            raise
         return runtime
+
+    def _reclaim(self, key: MCPRuntimeKey, runtime: MCPRuntime) -> None:
+        """Drop an owned runtime, never masking the caller's own failure."""
+        try:
+            self.drop(key, expected=runtime)
+        except Exception as exc:
+            _LOGGER.warning(
+                "Could not reclaim MCP runtime %s: %s", key.server_id, exc
+            )
+
+    def detach(
+        self,
+        key: MCPRuntimeKey,
+        *,
+        expected: MCPRuntime | None = None,
+    ) -> MCPRuntime | None:
+        """Remove one key's cached runtime without draining it.
+
+        Bookkeeping only, so a caller may run it inside its own critical
+        section: an attempt that was revoked or failed has to disappear from
+        the cache atomically with releasing the key that new attempts wait on,
+        otherwise a retry starting during the multi-second transport close
+        would pick up the dying runtime and publish a dead bridge.  The slow
+        drain -- waiting for active call leases, then closing the transport,
+        which joins the MCP event-loop thread -- stays outside every lock, as
+        in ``drop`` below and ``_release_bridges`` on the service side.
+
+        ``expected`` pins the ownership to the instance the caller created, so
+        a slow attempt can only reclaim its own runtime and never the one a
+        newer attempt already published for the same key.
+
+        Returns the detached runtime, or ``None`` when nothing was removed.
+        """
+        with self._lock:
+            runtime = self._runtimes.get(key)
+            if runtime is None or (expected is not None and runtime is not expected):
+                return None
+            self._runtimes.pop(key, None)
+            return runtime
+
+    def drop(
+        self,
+        key: MCPRuntimeKey,
+        *,
+        expected: MCPRuntime | None = None,
+        timeout: float = 5.0,
+    ) -> bool:
+        """Detach one key's runtime and drain exactly that instance outside the lock.
+
+        A start that was revoked or that failed reaches no caller through the
+        cache, so its runtime must not squat under its key until the next
+        ``drain``/``close``: a later ``ensure_ready`` would hand the dead bridge
+        back out.  Returns whether an entry was removed.
+        """
+        runtime = self.detach(key, expected=expected)
+        if runtime is None:
+            return False
+        runtime.drain(timeout=timeout)
+        return True
 
     def drain(self, *, server_id: str | None = None, revision: str | None = None, timeout: float = 5.0) -> None:
         with self._lock:

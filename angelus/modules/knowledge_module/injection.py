@@ -12,11 +12,10 @@ implementation rather than a hard dependency.
 from __future__ import annotations
 
 import re
-import threading
 from collections.abc import Sequence
 from pathlib import Path
 
-from ..settings_module.json_store import read_json, write_json
+from ..settings_module.json_store import document_write_lock, read_json, write_json
 from .corpus import KnowledgeCorpus
 
 MAX_PINS = 24
@@ -39,8 +38,6 @@ class KnowledgeInjectionService:
     def __init__(self, state_root: Path, corpus: KnowledgeCorpus | None = None) -> None:
         self._root = state_root / "sessions"
         self._corpus = corpus
-        self._locks: dict[Path, threading.RLock] = {}
-        self._guard = threading.Lock()
 
     @property
     def available(self) -> bool:
@@ -64,11 +61,6 @@ class KnowledgeInjectionService:
     def _document(self, session_id: str) -> Path:
         """Return the session's knowledge directory without creating it."""
         return self._root / session_id / "knowledge" / "injection.json"
-
-    def _lock(self, path: Path) -> threading.RLock:
-        """Return the process-wide lock guarding one Session's pin file."""
-        with self._guard:
-            return self._locks.setdefault(path, threading.RLock())
 
     @staticmethod
     def _agent(value: object) -> str:
@@ -106,13 +98,14 @@ class KnowledgeInjectionService:
         """Return the pinned knowledge paths for one Agent."""
         document = self._document(session_id)
         scope = self._agent(agent)
-        with self._lock(document):
-            raw = read_json(document, {})
-            agents = raw.get("agents") if isinstance(raw, dict) else None
-            values = agents.get(scope) if isinstance(agents, dict) else None
-            if not isinstance(values, list):
-                return ()
-            return tuple(item for item in values if isinstance(item, str))
+        # Lock-free durable read: the pin document is published by an atomic
+        # rename, so a reader never waits for the writer's fsync.
+        raw = read_json(document, {})
+        agents = raw.get("agents") if isinstance(raw, dict) else None
+        values = agents.get(scope) if isinstance(agents, dict) else None
+        if not isinstance(values, list):
+            return ()
+        return tuple(item for item in values if isinstance(item, str))
 
     def set_pins(self, session_id: str, agent: str, pins: Sequence[object]) -> tuple[str, ...]:
         """Replace one Agent's pin list atomically.
@@ -131,7 +124,9 @@ class KnowledgeInjectionService:
         document = self._document(session_id)
         scope = self._agent(agent)
         targets = self._targets(list(pins))
-        with self._lock(document):
+        # Leaf per-path writer lock: it serializes the read-modify-write of this
+        # Session's pin file without covering any other lock's critical section.
+        with document_write_lock(document):
             raw = read_json(document, {})
             agents = raw.get("agents") if isinstance(raw, dict) else None
             stored: dict[str, list[str]] = {}
@@ -149,13 +144,15 @@ class KnowledgeInjectionService:
     def add(self, session_id: str, agent: str, path: str) -> tuple[str, ...]:
         """Append one path to the Agent's pin list through ``set_pins``."""
         document = self._document(session_id)
-        with self._lock(document):
+        # The reentrant per-path writer lock keeps read and rewrite of the pin
+        # file atomic; ``set_pins`` reacquires it on the same thread.
+        with document_write_lock(document):
             return self.set_pins(session_id, agent, [*self.read(session_id, agent), path])
 
     def remove(self, session_id: str, agent: str, path: str) -> tuple[str, ...]:
         """Remove one path from the Agent's pin list through ``set_pins``."""
         document = self._document(session_id)
-        with self._lock(document):
+        with document_write_lock(document):
             return self.set_pins(
                 session_id, agent,
                 [item for item in self.read(session_id, agent) if item != path],

@@ -4,9 +4,8 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from pathlib import Path
-import threading
 
-from ..settings_module.json_store import read_json, write_json
+from ..settings_module.json_store import document_write_lock, read_json, write_json
 from .models import ExternalAgentAdapterKind, ExternalAgentDefinition
 
 
@@ -23,7 +22,9 @@ class ExternalAgentHubStore:
             None.
         """
         self._path = state_root / "external-agent-hub" / "agents.json"
-        self._lock = threading.RLock()
+        # Leaf write lock shared by every owner of this document; it covers the
+        # read-modify-write cycle only, so no state lock spans the fsync.
+        self._write_lock = document_write_lock(self._path)
 
     def list(self) -> tuple[ExternalAgentDefinition, ...]:
         """Return all definitions in durable document order.
@@ -31,8 +32,8 @@ class ExternalAgentHubStore:
         Returns:
             Immutable external Agent definition snapshot.
         """
-        with self._lock:
-            return self._read()
+        # Lock-free: the document is published by an atomic rename.
+        return self._read()
 
     def get(self, agent_id: str) -> ExternalAgentDefinition | None:
         """Find one definition by stable identifier.
@@ -54,7 +55,7 @@ class ExternalAgentHubStore:
         Returns:
             Persisted declaration.
         """
-        with self._lock:
+        with self._write_lock:
             records = [item for item in self._read() if item.id != definition.id]
             records.append(definition)
             write_json(self._path, {"schema_version": 1, "agents": [_json(item) for item in records]})
@@ -69,7 +70,7 @@ class ExternalAgentHubStore:
         Returns:
             ``True`` when an existing declaration was removed.
         """
-        with self._lock:
+        with self._write_lock:
             records = self._read()
             remaining = tuple(item for item in records if item.id != agent_id)
             if len(remaining) == len(records):

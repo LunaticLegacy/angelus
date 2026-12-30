@@ -5,11 +5,15 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-import threading
 from uuid import uuid4
 
 from ..settings_module.json_schema import decode_record, encode_record
-from ..settings_module.json_store import JsonSchemaError, read_json, write_json
+from ..settings_module.json_store import (
+    JsonSchemaError,
+    document_write_lock,
+    read_json,
+    write_json,
+)
 
 _SCHEMA_VERSION = 1
 
@@ -92,13 +96,15 @@ class ConnectorStore:
         self._metadata_path = state_root / "settings" / "connectors.json"
         # One write-only secret document per connector, outside catalog JSON.
         self._secret_root = state_root / "secrets" / "connectors"
-        # Serializes metadata/secret changes within this process.
-        self._lock = threading.RLock()
+        # Leaf write lock shared by every owner of the catalog path.  It covers
+        # only the read-modify-write cycle, so no state lock ever spans an fsync.
+        self._write_lock = document_write_lock(self._metadata_path)
 
     def list(self) -> tuple[ConnectorView, ...]:
         """List public metadata without exposing or reading API-key values."""
-        with self._lock:
-            return tuple(self._view(item) for item in self._records().values())
+        # Lock-free: the catalog is published by an atomic rename, so a reader
+        # observes one complete generation and never waits for a writer's fsync.
+        return tuple(self._view(item) for item in self._records().values())
 
     def create(self, values: Mapping[str, object]) -> ConnectorView:
         """Create a connector and persist its optional API key separately.
@@ -107,7 +113,7 @@ class ConnectorStore:
             A public projection including ``has_api_key`` but never the key.
         """
         draft = self._validate(values)
-        with self._lock:
+        with self._write_lock:
             records = self._records()
             connector_id = f"connector_{uuid4().hex[:16]}"
             record = ConnectorRecord(
@@ -120,7 +126,7 @@ class ConnectorStore:
             records[connector_id] = record
             self._write_records(records)
             self._write_secret(connector_id, draft.api_key)
-            return self._view(record)
+        return self._view(record)
 
     def replace(self, connector_id: str, values: Mapping[str, object]) -> ConnectorView:
         """Replace public fields, retaining secret when submitted key is blank.
@@ -131,7 +137,7 @@ class ConnectorStore:
         """
         self._validate_id(connector_id)
         draft = self._validate(values)
-        with self._lock:
+        with self._write_lock:
             records = self._records()
             if connector_id not in records:
                 raise KeyError(connector_id)
@@ -146,12 +152,12 @@ class ConnectorStore:
             self._write_records(records)
             if draft.api_key:
                 self._write_secret(connector_id, draft.api_key)
-            return self._view(record)
+        return self._view(record)
 
     def remove(self, connector_id: str) -> None:
         """Delete metadata and companion secret after service-level reference checks."""
         self._validate_id(connector_id)
-        with self._lock:
+        with self._write_lock:
             records = self._records()
             if connector_id not in records:
                 raise KeyError(connector_id)
@@ -164,17 +170,15 @@ class ConnectorStore:
 
     def exists(self, connector_id: str) -> bool:
         """Return whether a connector ID has durable metadata, not a valid secret."""
-        with self._lock:
-            return connector_id in self._records()
+        return connector_id in self._records()
 
     def config(self, connector_id: str) -> ConnectorConfig:
         """Return non-secret connection metadata for runtime materialization."""
         self._validate_id(connector_id)
-        with self._lock:
-            record = self._records().get(connector_id)
-            if record is None:
-                raise KeyError(connector_id)
-            return ConnectorConfig(record.provider, record.model, record.api_url)
+        record = self._records().get(connector_id)
+        if record is None:
+            raise KeyError(connector_id)
+        return ConnectorConfig(record.provider, record.model, record.api_url)
 
     def api_key(self, connector_id: str) -> str:
         """Return one connector secret for execution-time Agent construction.
@@ -188,23 +192,22 @@ class ConnectorStore:
             KeyError: If metadata or a non-empty secret is absent.
         """
         self._validate_id(connector_id)
-        with self._lock:
-            if connector_id not in self._records():
-                raise KeyError(connector_id)
-            document = read_json(self._secret_path(connector_id), None)
-            if document is None:
-                raise KeyError(connector_id)
-            try:
-                secret = decode_record(
-                    ConnectorSecret,
-                    document,
-                    f"connector secret {connector_id}",
-                )
-            except JsonSchemaError as exc:
-                raise KeyError(connector_id) from exc
-            if not secret.api_key:
-                raise KeyError(connector_id)
-            return secret.api_key
+        if connector_id not in self._records():
+            raise KeyError(connector_id)
+        document = read_json(self._secret_path(connector_id), None)
+        if document is None:
+            raise KeyError(connector_id)
+        try:
+            secret = decode_record(
+                ConnectorSecret,
+                document,
+                f"connector secret {connector_id}",
+            )
+        except JsonSchemaError as exc:
+            raise KeyError(connector_id) from exc
+        if not secret.api_key:
+            raise KeyError(connector_id)
+        return secret.api_key
 
     def api_url(self, connector_id: str) -> str:
         """Return the configured public endpoint for one connector.
@@ -214,14 +217,17 @@ class ConnectorStore:
         ``connector_id`` continue to use custom providers correctly.
         """
         self._validate_id(connector_id)
-        with self._lock:
-            record = self._records().get(connector_id)
-            if record is None:
-                raise KeyError(connector_id)
-            return record.api_url.strip()
+        record = self._records().get(connector_id)
+        if record is None:
+            raise KeyError(connector_id)
+        return record.api_url.strip()
 
     def _records(self) -> dict[str, ConnectorRecord]:
         """Decode the metadata envelope into an ID-indexed map.
+
+        This is the one durable read of the catalog: public lookups call it
+        without any lock, while writers call it inside ``_write_lock`` so that
+        reading and rewriting the same generation stay atomic.
 
         Raises:
             ValueError: If a record is duplicated or the document does not

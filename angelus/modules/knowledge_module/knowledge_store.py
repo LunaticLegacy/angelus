@@ -6,11 +6,15 @@ from dataclasses import dataclass
 import json
 from pathlib import Path
 import re
-import threading
 import time
 
 from ..settings_module.json_schema import decode_record, encode_record
-from ..settings_module.json_store import JsonSchemaError, read_json, write_json
+from ..settings_module.json_store import (
+    JsonSchemaError,
+    document_write_lock,
+    read_json,
+    write_json,
+)
 
 
 _MAX_DOCUMENT_BYTES = 256 * 1024
@@ -48,7 +52,9 @@ class KnowledgeStore:
 
     def __init__(self, root: Path) -> None:
         self._path = root / "knowledge" / "documents.json"
-        self._lock = threading.RLock()
+        # Leaf write lock shared by every owner of this document; it covers the
+        # read-modify-write cycle only, so no state lock spans the fsync.
+        self._write_lock = document_write_lock(self._path)
 
     @staticmethod
     def _terms(value: str) -> list[str]:
@@ -99,7 +105,7 @@ class KnowledgeStore:
         if not isinstance(tags, list) or not all(isinstance(tag, str) and tag.strip() and len(tag) <= 80 for tag in tags):
             raise ValueError("tags must be an array of non-blank strings of at most 80 characters")
         normalized_tags = tuple(dict.fromkeys(tag.strip() for tag in tags))
-        with self._lock:
+        with self._write_lock:
             documents = self._document()
             documents[identifier] = KnowledgeDocument(
                 title=title.strip(),
@@ -130,8 +136,9 @@ class KnowledgeStore:
         terms = self._terms(query)
         if not terms:
             raise ValueError("query has no searchable terms")
-        with self._lock:
-            documents = self._document()
+        # Lock-free durable read: the document is published by an atomic
+        # rename, and ranking never mutates it.
+        documents = self._document()
         ranked: list[tuple[float, str, KnowledgeDocument]] = []
         required = Counter(terms)
         for identifier, item in documents.items():
@@ -169,8 +176,7 @@ class KnowledgeStore:
         max_chars = self._integer(max_chars, "max_chars")
         if not 1 <= max_chars <= 6_000:
             raise ValueError("max_chars must be between 1 and 6000")
-        with self._lock:
-            item = self._document().get(identifier)
+        item = self._document().get(identifier)
         if item is None:
             raise KeyError(identifier)
         return {
@@ -184,7 +190,7 @@ class KnowledgeStore:
     def delete(self, identifier: object) -> bool:
         """Delete one explicitly named document; missing IDs are harmless."""
         identifier = self._validate_id(identifier)
-        with self._lock:
+        with self._write_lock:
             documents = self._document()
             existed = documents.pop(identifier, None) is not None
             if existed:

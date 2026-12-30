@@ -2,10 +2,10 @@
 from __future__ import annotations
 
 import json
-import threading
 from pathlib import Path
 
 from ..execution_module.checkpoint_store import _write_json_atomically
+from ..settings_module.json_store import document_write_lock
 from .store import NoteError, NoteStore
 
 
@@ -18,12 +18,14 @@ class NoteIndexPolicy:
     access, which is authorized separately by project boundaries and Global
     note grants.
 
+    Writes are serialized per policy document by the leaf writer lock in
+    ``settings_module.json_store``: no class-wide lock covers the fsync, and
+    reads take no lock at all because every document is replaced atomically.
+
     Attributes:
         defaults: Global defaults before any persisted override.
-        lock: Class-wide lock serializing policy document writes.
     """
 
-    lock = threading.RLock()
     defaults = {"agent": True, "session": True, "project": True, "global": False}
 
     def __init__(self, state_root, session_root=None, agent_name=None, *, project_id=None, project_root=None):
@@ -63,26 +65,27 @@ class NoteIndexPolicy:
 
     def view(self):
         """Return defaults, Project overrides, Agent overrides and effective values."""
-        with self.lock:
-            global_values = {scope: value for scope, value in self._read(self.global_path).items() if scope in self.defaults}
-            defaults = {**self.defaults, **global_values}
-            project = self._layer(self.project_path)
-            overrides = self._layer(self.agent_path)
-            effective = {}
-            for scope in self.defaults:
-                if overrides[scope] is not None:
-                    effective[scope] = overrides[scope]
-                elif project[scope] is not None:
-                    effective[scope] = project[scope]
-                else:
-                    effective[scope] = defaults[scope]
-            return {
-                "defaults": defaults,
-                "project_id": self.project_id,
-                "project_overrides": project,
-                "overrides": overrides,
-                "effective": effective,
-            }
+        # Lock-free: each layer is one atomically replaced document, so a
+        # projection never has to wait for a writer's fsync.
+        global_values = {scope: value for scope, value in self._read(self.global_path).items() if scope in self.defaults}
+        defaults = {**self.defaults, **global_values}
+        project = self._layer(self.project_path)
+        overrides = self._layer(self.agent_path)
+        effective = {}
+        for scope in self.defaults:
+            if overrides[scope] is not None:
+                effective[scope] = overrides[scope]
+            elif project[scope] is not None:
+                effective[scope] = project[scope]
+            else:
+                effective[scope] = defaults[scope]
+        return {
+            "defaults": defaults,
+            "project_id": self.project_id,
+            "project_overrides": project,
+            "overrides": overrides,
+            "effective": effective,
+        }
 
     def update(self, values, *, global_default=False, project_default=False):
         """Persist one policy layer under its write lock.
@@ -113,8 +116,11 @@ class NoteIndexPolicy:
             path = self.agent_path
             if path is None:
                 raise NoteError("select a concrete Agent")
-        with self.lock:
+        # The merge and its durable rewrite share one per-path leaf writer
+        # lock; the projection is read after the lock is released so the
+        # response reflects the committed generation.
+        with document_write_lock(path):
             merged = {**self._read(path), **values}
             path.parent.mkdir(parents=True, exist_ok=True)
             _write_json_atomically(path, {"schema_version": 1, "values": merged})
-            return self.view()
+        return self.view()
