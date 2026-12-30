@@ -794,6 +794,7 @@ class TaskService:
         clean_id = _normalize_task_id(task_id)
         if not clean_id:
             return {"ok": False, "error": "task_id is required"}
+        process: subprocess.Popen[bytes] | None = None
         with self._lock:
             row = self._store.get(clean_id)
             if row is None:
@@ -820,22 +821,29 @@ class TaskService:
             if row["status"] == "running":
                 self._store.request_cancel(clean_id)
                 process = self._active.get(clean_id)
-                if process is not None:
-                    self._signal_terminate(process)
+            else:
                 updated = self._store.get(clean_id)
                 return {
                     "ok": True,
-                    "cancelled": True,
+                    "cancelled": False,
                     "task": self._summary(updated),
-                    "message": "cancellation requested; query task status for completion",
+                    "message": f"task is already {updated['status']}",
                 }
+        # The OS termination request (on Windows taskkill waits up to 2s) is
+        # issued outside self._lock so concurrent status/cancel callers are not
+        # blocked; the process reference was snapshotted under the lock and the
+        # cancellation is already persisted, so repeating this call stays
+        # idempotent.
+        if process is not None:
+            self._signal_terminate(process)
+        with self._lock:
             updated = self._store.get(clean_id)
-            return {
-                "ok": True,
-                "cancelled": False,
-                "task": self._summary(updated),
-                "message": f"task is already {updated['status']}",
-            }
+        return {
+            "ok": True,
+            "cancelled": True,
+            "task": self._summary(updated),
+            "message": "cancellation requested; query task status for completion",
+        }
 
     def write_input(
         self,
@@ -942,6 +950,8 @@ class TaskService:
         clean_id = _normalize_task_id(task_id)
         if not clean_id:
             return {"ok": False, "error": "task_id is required"}
+        fd: int | None = None
+        process: subprocess.Popen[bytes] | None = None
         with self._lock:
             row = self._store.get(clean_id)
             if row is None:
@@ -967,39 +977,36 @@ class TaskService:
                         "error": "task input is not available",
                         "task": self._summary(row),
                     }
-                written = self._write_fd(fd, b"\x03")
-                if written is None or written <= 0:
+            else:
+                if os.name != "posix":
                     return {
                         "ok": False,
-                        "error": "task did not accept interrupt in time",
+                        "error": "pipe interrupt is only available on POSIX platforms",
                         "task": self._summary(row),
                     }
-                return {
-                    "ok": True,
-                    "task_id": clean_id,
-                    "input_mode": mode,
-                    "interrupted": True,
-                    "task": self._summary(row),
-                }
-            if os.name != "posix":
-                return {
-                    "ok": False,
-                    "error": "pipe interrupt is only available on POSIX platforms",
-                    "task": self._summary(row),
-                }
-            process = self._active.get(clean_id)
-            if process is None or process.poll() is not None:
+                process = self._active.get(clean_id)
+                if process is None or process.poll() is not None:
+                    return {
+                        "ok": False,
+                        "error": "task input is not available",
+                        "task": self._summary(row),
+                    }
+        # The blocking OS work -- select + write for a PTY descriptor, killpg
+        # for a pipe task -- runs outside self._lock so a descriptor that is
+        # not writable for INPUT_WRITE_TIMEOUT_SECONDS cannot stall status or
+        # cancel calls. The descriptor and process were snapshotted above.
+        if mode == "pty":
+            if fd is None:  # pragma: no cover - the locked block returns above
                 return {
                     "ok": False,
                     "error": "task input is not available",
                     "task": self._summary(row),
                 }
-            try:
-                os.killpg(process.pid, signal.SIGINT)
-            except (OSError, ProcessLookupError) as exc:
+            written = self._write_fd(fd, b"\x03")
+            if written is None or written <= 0:
                 return {
                     "ok": False,
-                    "error": f"cannot interrupt task: {exc}",
+                    "error": "task did not accept interrupt in time",
                     "task": self._summary(row),
                 }
             return {
@@ -1009,6 +1016,27 @@ class TaskService:
                 "interrupted": True,
                 "task": self._summary(row),
             }
+        if process is None:  # pragma: no cover - the locked block returns above
+            return {
+                "ok": False,
+                "error": "task input is not available",
+                "task": self._summary(row),
+            }
+        try:
+            os.killpg(process.pid, signal.SIGINT)
+        except (OSError, ProcessLookupError) as exc:
+            return {
+                "ok": False,
+                "error": f"cannot interrupt task: {exc}",
+                "task": self._summary(row),
+            }
+        return {
+            "ok": True,
+            "task_id": clean_id,
+            "input_mode": mode,
+            "interrupted": True,
+            "task": self._summary(row),
+        }
 
     @staticmethod
     def _write_fd(fd: int, data: bytes) -> int | None:
