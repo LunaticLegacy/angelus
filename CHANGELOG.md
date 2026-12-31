@@ -3,6 +3,53 @@
 本文件记录 Angelus 的面向用户发行说明，采用
 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 的结构。
 
+## [0.7.2-rc.1] - 2026-12-31
+
+这是 `0.7.2` 的发布候选版。Angelus 与 llmfetcher 独立版本化；本版本要求
+`llmfetcher >=0.7.2,<0.8.0`。
+
+### Added
+
+- **界面本地化（模板与脚本）**：会话窗格、状态栏、侧栏、设置、Inspector 各面板、对话框、插件与 MCP 页、Chat/Composer 与启动失败页统一改为取 `i18n.js` 的键；`/slash` 命令目录改为携带 `slash.*` 键，译文交给 slash 面板与 `/help` 表；`scripts/check_i18n_coverage.py` 的审计覆盖全部模板（此前漏掉 `external_agents.html`）并在 `title` / `aria-label` 上强制 `data-i18n`；清掉 17 个无引用的旧键（zh-CN / en 各 1320 条，键集合一致）。
+- **任务计划面板重做**：计划区改为「页头 + 嵌套任务卡」的单一投影（原先是一条挂在负偏移上的时间轴，被面板滚动框裁掉）；计划读取跟随当前窗格的 Agent，不再是面板自带的全局 Agent；Agent 侧的计划工具现在能读到任务的 `priority` 与 `estimated_minutes`。
+- **上下文块顺序延迟应用**：箭头点击只改本地排列，由「应用」一次写入 profile；保存保留编辑器看不见的来源（插件 skills、notes）并按原相对顺序排在可见行之后；顺序行改由控制台缓存投影提供，只回传来源、大小与标志，不再带整份请求体。
+- **插件状态单调修订号**：`PluginManager.revision` 只增不减（load / unload / replace_settings / invoke_panel 递增），供组合上下文的缓存投影判断插件贡献是否变化。
+- **工作台改版**：会话外壳换成中性石墨表面、发丝边框与单一钢蓝强调色，颜色只留给运行状态；去掉渐变、发光阴影、脉冲动画、大写眉标、药丸圆角与营销式空状态。
+
+### Changed
+
+- **锁与临界区重构**：新增 `angelus/lock_pool.py`（有界锁池 `LockPool`、引用计数 `PooledLock`、`SharedObjectPool`，未 pin 的条目按 LRU 驱逐，可用 `ANGELUS_LOCK_POOL_LIMIT` 限制）；把 JSON 写入、SQLite 与网络 I/O 移出状态锁；执行尝试新增按 attempt 的生命周期锁并固定 `lifecycle -> attempt -> manifest` 顺序；插件管理器与工具注册表用叶锁串行（`pluginManager -> registry`）；控制台投影与存档导入导出改为锁内取快照、锁外做持久化。新增根 `LOCK_RELATION.md` 与各子系统同名文档。
+- **分屏的 Agent 选择**：把目标 Agent 并入会话切换本身——窗格在首帧前就播种 Agent，目标不在本 Session 时回退到聚合视图并重载该视图的对话。
+- **检查器页头统一**：plan / agents / trace / usage 与 Notes 面板共用同一套 `inspector-heading` + `inspector-action` 行。
+- **前端窗格模块化（第 1–2 步）**：新增 `frontend/static/panes/pane-context.js`（窗格 DOM 作用域、`SHARED_FIELDS`、状态与面包屑写入、`ifActive()` 守卫入口）与 `panes/pane-view-model.js`（6 个纯函数 + `node:test` 单测）；`session-pane-controller.js` 删掉 16 个本地定义并改为解构同名局部变量，调用点未变。
+- **llmfetcher**：子模块跟进有界锁池与 P1 正确性修复，并导出图片边界类型、让 provider 工具名走无状态编解码。
+
+### Fixed
+
+- **插件记录合并**：`PluginStore.update()` 改为写锁内读改写——卸载不再用旧记录覆盖期间保存的设置，`replace_settings` 不再在卸载后把 `enabled` 复活。
+- **MCP 运行时失效**：按精确的运行时代号解除挂接，不再连带关闭期间新建的同 session 桥。
+- **async-task 的 PTY 输入**：输入与中断改为持有 `os.dup` 的 fd 租约，避免 worker 已关闭并回收的描述符号被写到别的任务终端。
+- **控制台延迟写**：`transaction()` 把待写落盘放回调用方的回滚作用域，fsync 失败不再绕过内存蓝图回滚与空闲编辑守卫。
+- **任务历史捕获**：序号与实时状态读取放进同一个按文件的闸门，先开始后读取的捕获不再被误判为过期。
+- **Trace 缓冲**：生产者受硬性 pending 字节上限约束，不再因某个写入者卡在 SQLite 上而按并发生产者数超发。
+- **存档导入**：暂存目录建立失败时释放会话导入预留，会话不再在本进程里既导不出也重新导不进。
+- **锁池哨兵**：两处锁池改用私有哨兵，合法键 `None` 不再被当成「无可驱逐」而永久停止清理。
+- **窗格模块语法**：修复 `renderAgentTopology` 多余大括号导致的整模块 `Illegal return statement`；`check:frontend` 的语法检查改为以 `.mjs` 解析每个浏览器模块（此前按 CommonJS 解析，顶层 `return` 合法，提前闭合的工厂查不出来）。
+- **流式渲染**：流式 markdown 改为按节流重解析，SSE 帧按动画帧成批派发（原先每帧重解析整段累积回复，长回复是 O(n²)）；Agent 列表行与检查器拓扑不再每帧 `innerHTML` 重建，Trace 面板节点加封顶，`result` 事件不再重读整份转录。
+- **图轮询**：从上次投影的序列号续读，不再每 0.25s 把 checkpoint 文件整个读一遍并从头重放。
+
+### Known issues
+
+- 打开分屏后，**非活动窗格**的 Agent 名册不随实时事件刷新（`scheduleGraphPlanReload` 首行 `if (!isActivePane()) return;`），切到右侧时列表可能与左侧不一致，直到下一个图事件或重新切换。
+- 新窗格的 SSE 从 `graph_cursor=0&event_cursor=0` 起，会把当前 attempt 的整本 journal 重放一遍（本机实测最大 20,952 条事件），开分屏后内存显著上升（129MB → 328MB）并重复渲染部分消息；`renderedRoundEvents` 的去重键未由历史加载回填。
+
+### Upgrade notes
+
+- **版本号**：本候选版运行时版本为 `0.7.2rc1`（SemVer `0.7.2-rc.1`，WiX `0.7.2.0`）。
+- **前端模块**：新增 `frontend/static/panes/` 目录并加入架构白名单；`session-pane-controller.js` 的 import 版本推进到 `pane-module-1`。
+- **持久化格式**：本版本未提升 Trace、上下文、工作区或 Agent schema 版本。
+- **锁文档**：新增根 `LOCK_RELATION.md` 与各子系统同名文档，记录锁家族、获取顺序、不变量与已知风险。
+
 ## [0.7.1] - 2026-12-26
 
 ### Added
