@@ -1,18 +1,24 @@
 /** UI-only four-layer note index preferences; no model or persistence ownership. */
 import {request} from "../runtime/backend-bridge.js";
-const SCOPES=[["agent","Agent"],["session","Session"],["project","项目组"],["global","Global"]];
+import { t } from "../i18n.js";
+const SCOPES=[
+  ["agent","notes.indexScopeAgent"],
+  ["session","notes.indexScopeSession"],
+  ["project","notes.indexScopeProject"],
+  ["global","notes.indexScopeGlobal"],
+];
 
 export function initNoteIndexSettings(readSession,readAgent=()=>""){
  const root=document.createElement("section");root.className="note-index-settings";
  document.querySelector('[data-settings-panel="agent"]').append(root);
  let ticket=0;let target="";
- async function json(url,options){const response=await request(url,options);const value=await response.json();if(!response.ok)throw new Error(value.detail||"读取失败");return value;}
+ async function json(url,options){const response=await request(url,options);const value=await response.json();if(!response.ok)throw new Error(value.detail||t("dialogs.readFailed"));return value;}
  function policyUrl(id){
  if(target&&target!=="__project__")return `/api/sessions/${encodeURIComponent(id)}/note-index?agent=${encodeURIComponent(target)}`;
  return `/api/sessions/${encodeURIComponent(id)}/note-index`;
  }
  async function refresh(next){
- const id=readSession();if(!id){root.textContent="选择会话后配置笔记上下文。";return;}
+ const id=readSession();if(!id){root.textContent=t("notes.indexNoSession");return;}
  if(next!==undefined)target=next;
  const stamp=++ticket;
  try{
@@ -22,23 +28,23 @@ export function initNoteIndexSettings(readSession,readAgent=()=>""){
  json("/api/projects"),
  ]);
  if(stamp!==ticket)return;
- root.replaceChildren();const title=document.createElement("h3");title.textContent="笔记上下文";root.append(title);
- const select=document.createElement("select");select.setAttribute("aria-label","笔记索引设置对象");root.append(select);
- const targets=[{id:"",name:"全局默认"}];
- if(policy.project_id)targets.push({id:"__project__",name:"项目组"});
+ root.replaceChildren();const title=document.createElement("h3");title.textContent=t("notes.contextTitle");root.append(title);
+ const select=document.createElement("select");select.setAttribute("aria-label",t("notes.indexTargetLabel"));root.append(select);
+ const targets=[{id:"",name:t("settings.agentProfileGlobal")}];
+ if(policy.project_id)targets.push({id:"__project__",name:t("dialog.projectGroup")});
  for(const row of (agents.agents||[]).filter(row=>row.id&&row.id!=="all"))targets.push({id:row.id,name:row.name||row.id});
  for(const row of targets){const option=document.createElement("option");option.value=row.id;option.textContent=row.name;select.append(option);}
  target=targets.some(row=>row.id===target)?target:"";
  select.value=target;select.onchange=()=>refresh(select.value);
  const projectLayer=target==="__project__";const agentLayer=!!target&&!projectLayer;
- for(const [scope,name] of SCOPES){
- const label=document.createElement("label");label.dataset.noteScope=scope;label.textContent=`${name} 笔记索引 `;
+ for(const [scope,nameKey] of SCOPES){
+ const label=document.createElement("label");label.dataset.noteScope=scope;label.textContent=`${t("notes.indexScopeLabel",{name:t(nameKey)})} `;
  const control=document.createElement("select");label.append(control);root.append(label);
  const inherited=policy.project_overrides?.[scope]??policy.defaults[scope];
  let options;let current;
- if(projectLayer){options=[["inherit",`跟随全局默认：${policy.defaults[scope]?"开启":"关闭"}`],["true","开启"],["false","关闭"]];current=policy.project_overrides[scope]===null?"inherit":String(policy.project_overrides[scope]);}
- else if(agentLayer){options=[["inherit",`跟随默认：${inherited?"开启":"关闭"}`],["true","开启"],["false","关闭"]];current=policy.overrides[scope]===null?"inherit":String(policy.overrides[scope]);}
- else{options=[["true","开启"],["false","关闭"]];current=String(policy.defaults[scope]);}
+ if(projectLayer){options=[["inherit",t("notes.inheritGlobalDefault",{state:policy.defaults[scope]?t("settings.thinkingOn"):t("settings.thinkingOff")})],["true",t("settings.thinkingOn")],["false",t("settings.thinkingOff")]];current=policy.project_overrides[scope]===null?"inherit":String(policy.project_overrides[scope]);}
+ else if(agentLayer){options=[["inherit",t("notes.inheritDefault",{state:inherited?t("settings.thinkingOn"):t("settings.thinkingOff")})],["true",t("settings.thinkingOn")],["false",t("settings.thinkingOff")]];current=policy.overrides[scope]===null?"inherit":String(policy.overrides[scope]);}
+ else{options=[["true",t("settings.thinkingOn")],["false",t("settings.thinkingOff")]];current=String(policy.defaults[scope]);}
  for(const [value,text] of options){const option=document.createElement("option");option.value=value;option.textContent=text;control.append(option);}
  control.value=current;
  control.onchange=async()=>{
@@ -54,8 +60,8 @@ export function initNoteIndexSettings(readSession,readAgent=()=>""){
  const project=(projects.projects||[]).find(item=>item.id===policy.project_id);
  if(project){
  const group=document.createElement("div");group.className="note-index-access";
- const heading=document.createElement("p");heading.textContent="Agents 使用 Global 笔记的授权（当前项目组）";group.append(heading);
- for(const [key,name] of [["global_notes_read","读取 Global 笔记"],["global_notes_write","写入 Global 笔记"]]){
+ const heading=document.createElement("p");heading.textContent=t("notes.globalAccessHeading");group.append(heading);
+ for(const [key,name] of [["global_notes_read",t("notes.globalRead")],["global_notes_write",t("notes.globalWrite")]]){
  const label=document.createElement("label");label.textContent=`${name} `;
  const input=document.createElement("input");input.type="checkbox";input.checked=!!project[key];label.append(input);group.append(label);
  input.onchange=async()=>{
@@ -69,7 +75,7 @@ export function initNoteIndexSettings(readSession,readAgent=()=>""){
  }
  root.append(group);
  }
- const status=document.createElement("p");status.textContent="下一次模型请求生效。索引仅含标题、标签和标识；正文仅主动读取或固定后注入。固定正文独立于索引开关，Global 访问需项目组授权。";root.append(status);
+ const status=document.createElement("p");status.textContent=t("notes.contextStatus");root.append(status);
  }catch(error){if(stamp===ticket)root.textContent=error.message;}
  }
  new MutationObserver(()=>{if(document.getElementById("settings-dialog").open)refresh(readAgent()==="all"?"":readAgent());}).observe(document.getElementById("settings-dialog"),{attributes:true,attributeFilter:["open"]});

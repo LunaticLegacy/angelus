@@ -8,18 +8,28 @@ import json
 import os
 from pathlib import Path
 import tempfile
-import threading
 from typing import Any, Iterable
 
+from ...lock_pool import LockPool, PooledLock
 
-_FILE_LOCKS: dict[Path, threading.RLock] = {}
-_FILE_LOCKS_GUARD = threading.Lock()
+# Bounded pool of per-target write locks.  An idle target is evicted once the
+# pool exceeds its limit, a target whose lock is held or awaited never is, so
+# one workspace file is never written under two different locks.
+_FILE_LOCKS = LockPool("file_service.target_locks")
 
 
-def _lock_for(path: Path) -> threading.RLock:
-    """Return the process-local lock protecting one workspace target."""
-    with _FILE_LOCKS_GUARD:
-        return _FILE_LOCKS.setdefault(path, threading.RLock())
+def _lock_for(path: Path) -> PooledLock:
+    """Return the handle for the process-local lock of one workspace target.
+
+    Args:
+        path: Resolved workspace file a write is about to replace.
+
+    Returns:
+        A handle that resolves the target's shared reentrant lock on every
+        ``with`` and pins its pool entry only while a thread holds or awaits
+        it.
+    """
+    return _FILE_LOCKS.borrow(path)
 
 
 class FileService:

@@ -6,9 +6,9 @@
  * pane is cloned from <template id="session-pane-template"> with scoped
  * data-pane-field attributes and no duplicate IDs.
  */
-import { createSessionPane } from "./session-pane-controller.js?v=split-routing-3";
+import { createSessionPane } from "./session-pane-controller.js?v=pane-module-1";
 import { hydrateIcons } from "../ui/icons.js?v=icon-9";
-import { t } from "../i18n.js";
+import { applyTranslations, t } from "../i18n.js";
 
 const SPLIT_KEY = "angelus.dualPane";
 const RATIO_KEY = "angelus.paneSplitRatio";
@@ -117,8 +117,8 @@ export function createPaneManager({
  button.classList.toggle("is-split", splitOpen);
  button.disabled = narrow;
  const label = narrow
- ? "窄屏下仅支持单窗格"
- : splitOpen ? "关闭右侧分屏" : "在右侧打开分屏";
+ ? t("pane.narrowSinglePane")
+ : splitOpen ? t("pane.closeSplit") : t("pane.openRightTitle");
  button.title = label;
  button.setAttribute("aria-label", label);
  });
@@ -148,7 +148,7 @@ export function createPaneManager({
  if (changed && notify) onActiveChange(entry.controller, entry);
  }
 
- function createEntry(id, element, { initialSessionId } = {}) {
+ function createEntry(id, element, { initialSessionId, initialAgentId } = {}) {
  const entry = { id, element, controller: null, destroyed: false, ready: null, pendingSwitch: null };
  element.dataset.pane = id;
  element.dataset.active = entryById(activeId) ? "false" : "true";
@@ -162,6 +162,7 @@ export function createPaneManager({
  notesView: dependencies.notesView,
  navigationPanel: dependencies.navigationPanel,
  initialSessionId,
+ initialAgentId,
  shell: {
  ...shell,
  root: element,
@@ -220,14 +221,14 @@ export function createPaneManager({
  const controller = entry.controller;
  let loaded = false;
  try {
- if (target) loaded = await controller.switchSession(target) !== false;
+ if (target) loaded = await controller.switchSession(target, { agentId }) !== false;
  else {
  await controller.loadWorkspaces(null);
  loaded = true;
  }
  if (!entry.destroyed && loaded && controller.getSessionId?.() === target) await controller.selectAgent(agentId);
  } catch (error) {
- shell.trace?.("右侧窗格加载失败", error.message);
+ shell.trace?.(t("pane.rightPaneLoadFailed"), error.message);
  }
  if (entry.destroyed) return;
  // A brand-new secondary pane that could not load a Session must not stay
@@ -254,6 +255,8 @@ export function createPaneManager({
  const targetAgent = agentId ?? (target === readSecondarySession() ? store.get(SECONDARY_AGENT_KEY) || "all" : "all");
  const entry = createEntry("secondary", element, { initialSessionId: null });
  stageEl.append(element);
+ // The <template> keeps the source language, so localize the clone explicitly.
+ applyTranslations();
  stageEl.dataset.paneCount = "2";
  if (resizerEl) resizerEl.hidden = false;
  applyRatio();
@@ -315,7 +318,7 @@ export function createPaneManager({
  if (stageEl?.dataset.narrowFallback === "true" || isNarrow()) {
  if (agentId !== "all") return null;
  const active = activeEntry();
- active?.controller?.switchSession?.(sessionId).catch((error) => shell.trace?.("切换会话失败", error.message));
+ active?.controller?.switchSession?.(sessionId).catch((error) => shell.trace?.(t("pane.switchSessionFailedLog"), error.message));
  return active;
  }
  let entry = entryById("secondary");
@@ -329,13 +332,13 @@ export function createPaneManager({
  if (entry.destroyed) return;
  try {
  if (entry.controller.getSessionId?.() !== target) {
- const switched = await entry.controller.switchSession(target);
+ const switched = await entry.controller.switchSession(target, { agentId });
  if (switched === false) return;
  }
  if (entry.destroyed || entry.controller.getSessionId?.() !== target) return;
  await entry.controller.selectAgent(agentId);
  }
- catch (error) { shell.trace?.("切换右侧窗格失败", error.message); }
+ catch (error) { shell.trace?.(t("pane.switchRightPaneFailed"), error.message); }
  finally {
  if (!entry.destroyed && isActiveEntry(entry)) onActiveChange(entry.controller, entry);
  }
@@ -449,7 +452,7 @@ export function createPaneManager({
  }
  primaryEl.dataset.pane = "primary";
  const storedPrimary = readPrimarySession();
- const primaryEntry = createEntry("primary", primaryEl, storedPrimary ? { initialSessionId: storedPrimary } : {});
+ const primaryEntry = createEntry("primary", primaryEl, { ...(storedPrimary ? { initialSessionId: storedPrimary } : {}), initialAgentId: store.get(PRIMARY_AGENT_KEY) || "all" });
  activeId = primaryEntry.id;
  applyActiveVisuals();
  applyViewportFallback();

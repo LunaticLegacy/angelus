@@ -10,6 +10,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+from ...lock_pool import LockPool, PooledLock
 from .journal import ExecutionJournal
 
 
@@ -50,6 +51,32 @@ def _write_json_atomically(path: Path, payload: dict[str, Any], *, compact: bool
         except FileNotFoundError:
             pass
         raise
+
+
+# Bounded pool of per-manifest leaf locks.  An idle manifest path is evicted
+# once the pool exceeds its limit; a path whose lock is held or awaited never
+# is, so one manifest can never be merged under two different locks.
+_MANIFEST_LOCKS = LockPool("checkpoint_store.manifest_locks")
+
+
+def manifest_lock(path: Path) -> PooledLock:
+    """Return the handle for the leaf lock of one manifest's writers.
+
+    ``execution-manifest.json`` is projected both by :meth:`CheckpointStore.commit`
+    and by ``ExecutionAttempt._write_manifest``.  Each publisher reads the
+    document, merges its own fields and atomically replaces it, so both must
+    share one lock or the later writer drops the other's field.  The lock is a
+    leaf: no other lock is acquired while it is held.
+
+    Args:
+        path: Manifest location; symlinks and relative segments are resolved,
+            so every publisher of the same document shares one lock.
+
+    Returns:
+        A handle that proxies the underlying ``threading.RLock`` and pins its
+        pool entry only while a thread holds or awaits it.
+    """
+    return _MANIFEST_LOCKS.borrow(os.path.normcase(str(Path(path).resolve())))
 
 
 def _prune_run_graphs(attempt_root: Path, *, keep: set[Path | None]) -> None:
@@ -119,48 +146,49 @@ class CheckpointStore:
         Returns:
             Updated manifest containing the journal-committed checkpoint ref.
         """
-        try:
-            existing = json.loads(self.manifest_path.read_text(encoding="utf-8"))
-            previous_manifest = dict(existing) if isinstance(existing, dict) else {}
-        except (OSError, json.JSONDecodeError):
-            previous_manifest = {}
-        previous_graph: Path | None = None
-        previous_checkpoint = previous_manifest.get("checkpoint")
-        previous_ref = previous_checkpoint.get("run_graph") if isinstance(previous_checkpoint, dict) else None
-        previous_relative = previous_ref.get("path") if isinstance(previous_ref, dict) else None
-        if isinstance(previous_relative, str) and previous_relative:
-            candidate = (self.attempt_root / previous_relative).resolve()
-            graph_root = (self.attempt_root / "run-graph").resolve()
-            if candidate.parent == graph_root and candidate.is_file() and not candidate.is_symlink():
-                previous_graph = candidate
-        run_graph_ref: dict[str, str] | None = None
-        graph_path: Path | None = None
-        if run_graph is not None:
-            graph_path = self.attempt_root / "run-graph" / f"{generation}.json"
-            snapshot = dict(run_graph)
-            # Snapshots are self-contained; the manifest is the sole pointer.
-            snapshot["checkpoint"] = None
-            run_graph_ref = {
-                "path": str(graph_path.relative_to(self.attempt_root)),
-                "sha256": _write_json_atomically(graph_path, snapshot, compact=True),
+        with manifest_lock(self.manifest_path):
+            try:
+                existing = json.loads(self.manifest_path.read_text(encoding="utf-8"))
+                previous_manifest = dict(existing) if isinstance(existing, dict) else {}
+            except (OSError, json.JSONDecodeError):
+                previous_manifest = {}
+            previous_graph: Path | None = None
+            previous_checkpoint = previous_manifest.get("checkpoint")
+            previous_ref = previous_checkpoint.get("run_graph") if isinstance(previous_checkpoint, dict) else None
+            previous_relative = previous_ref.get("path") if isinstance(previous_ref, dict) else None
+            if isinstance(previous_relative, str) and previous_relative:
+                candidate = (self.attempt_root / previous_relative).resolve()
+                graph_root = (self.attempt_root / "run-graph").resolve()
+                if candidate.parent == graph_root and candidate.is_file() and not candidate.is_symlink():
+                    previous_graph = candidate
+            run_graph_ref: dict[str, str] | None = None
+            graph_path: Path | None = None
+            if run_graph is not None:
+                graph_path = self.attempt_root / "run-graph" / f"{generation}.json"
+                snapshot = dict(run_graph)
+                # Snapshots are self-contained; the manifest is the sole pointer.
+                snapshot["checkpoint"] = None
+                run_graph_ref = {
+                    "path": str(graph_path.relative_to(self.attempt_root)),
+                    "sha256": _write_json_atomically(graph_path, snapshot, compact=True),
+                }
+            checkpoint = {
+                "generation": generation,
+                "reason": reason,
+                "committed_at": time.time(),
             }
-        checkpoint = {
-            "generation": generation,
-            "reason": reason,
-            "committed_at": time.time(),
-        }
-        if run_graph_ref is not None:
-            checkpoint["run_graph"] = run_graph_ref
-        if recovery is not None:
-            checkpoint["recovery"] = recovery
-        committed = self.journal.append("checkpoint_committed", checkpoint)
-        manifest = dict(previous_manifest)
-        manifest.update({
-            "schema_version": 1,
-            "execution_id": self.journal.execution_id,
-            "checkpoint": {**checkpoint, "committed_event_id": committed["event_id"], "event_offset": committed["offset"]},
-        })
-        _write_json_atomically(self.manifest_path, manifest)
+            if run_graph_ref is not None:
+                checkpoint["run_graph"] = run_graph_ref
+            if recovery is not None:
+                checkpoint["recovery"] = recovery
+            committed = self.journal.append("checkpoint_committed", checkpoint)
+            manifest = dict(previous_manifest)
+            manifest.update({
+                "schema_version": 1,
+                "execution_id": self.journal.execution_id,
+                "checkpoint": {**checkpoint, "committed_event_id": committed["event_id"], "event_offset": committed["offset"]},
+            })
+            _write_json_atomically(self.manifest_path, manifest)
         if graph_path is not None:
             _prune_run_graphs(self.attempt_root, keep={graph_path, previous_graph})
         return manifest

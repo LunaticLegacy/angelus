@@ -10,11 +10,21 @@ Four documents, each with exactly one dataclass schema:
 Writes and reads share the dataclass through ``encode_record``/``decode_record``.
 Legacy documents are migrated field-by-field *before* the strict decode; an
 unrecognised shape raises instead of loading as an empty catalog.
+
+Serialization: every read-modify-write cycle of one document runs inside that
+document's process-local leaf write lock from
+:func:`angelus.modules.settings_module.json_store.document_write_lock`, so a
+writer that derived its content from an older generation can no longer publish
+it afterwards.  Readers stay lock-free because publishing is a rename.  These
+are leaf locks: while one is held no console, admission or service state lock is
+acquired, and the only nesting is the catalog document's lock around the secret
+document's lock, always in that order.
 """
 
 from __future__ import annotations
 
 import os
+import threading
 import time
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
@@ -24,7 +34,12 @@ from uuid import uuid4
 from llmfetcher.llm_types import JsonObject, JsonValue
 
 from ..settings_module.json_schema import decode_record, encode_record
-from ..settings_module.json_store import JsonSchemaError, read_json, write_json
+from ..settings_module.json_store import (
+    JsonSchemaError,
+    document_write_lock,
+    read_json,
+    write_json,
+)
 from ..session_module import validate_session_id
 from .bridge import MCPServer, MCPToolError
 from .records import (
@@ -55,6 +70,11 @@ class MCPStore:
         self._secrets = state_root / "secrets" / "mcp"
         self._sessions = state_root / "sessions"
         self._pending = state_root / "secrets" / "mcp-oauth-pending.json"
+        # Leaf write locks shared with every other writer of the same document.
+        # Each one covers a whole read-modify-write cycle of that document, so
+        # no store state lock ever spans the fsync inside ``write_json``.
+        self._catalog_lock = document_write_lock(self._catalog)
+        self._pending_lock = document_write_lock(self._pending)
 
     # ------------------------------------------------------------------
     # Catalog
@@ -77,11 +97,12 @@ class MCPStore:
             MCPToolError: If the name exists or a field is malformed.
         """
         record, secrets = self._normalize(payload)
-        records = list(self._records())
-        if any(item.name == record.name for item in records):
-            raise MCPToolError("MCP server name already exists")
-        records.append(record)
-        self._write(records)
+        with self._catalog_lock:
+            records = list(self._records())
+            if any(item.name == record.name for item in records):
+                raise MCPToolError("MCP server name already exists")
+            records.append(record)
+            self._write(records)
         self._write_secret(record.id, secrets)
         return self.public(MCPServerWithSecrets(record, secrets))
 
@@ -89,58 +110,69 @@ class MCPStore:
         self, server_id: str, payload: Mapping[str, JsonValue]
     ) -> MCPPublicServer:
         """Replace one server, retaining omitted credentials and header values."""
-        records = list(self._records())
-        index = self._index(records, server_id)
-        existing = self._with_secrets(records[index])
-        merged = dict(payload)
-        current, current_secrets = existing.record, existing.secrets
-        for name, retained in (
-            ("bearer_token", current_secrets.bearer_token),
-            ("oauth_client_secret", current_secrets.oauth_client_secret),
-            ("oauth_token", current_secrets.oauth_token),
-            ("oauth_refresh_token", current_secrets.oauth_refresh_token),
-        ):
-            if not merged.get(name):
-                merged[name] = retained
-        submitted_headers = merged.get("headers")
-        if not submitted_headers:
-            merged["headers"] = dict(current_secrets.headers)
-        elif isinstance(submitted_headers, dict):
-            merged["headers"] = {
-                key: current_secrets.headers.get(key, "") if value == "" else value
-                for key, value in submitted_headers.items()
-            }
-        submitted_env = merged.get("env")
-        if not submitted_env:
-            merged["env"] = dict(current_secrets.env)
-        elif isinstance(submitted_env, dict):
-            merged["env"] = {
-                key: current_secrets.env.get(key, "") if value == "" else value
-                for key, value in submitted_env.items()
-            }
-        record, secrets = self._normalize(merged, server_id)
-        records[index] = record
-        self._write(records)
-        self._write_secret(server_id, secrets)
+        # The catalog entry and the credential document are one read-modify-write
+        # pair.  The catalog lock is always taken first and the secret lock is
+        # nested inside it; no other method takes them in the reverse order.
+        with self._catalog_lock:
+            records = list(self._records())
+            index = self._index(records, server_id)
+            with self._secret_lock(server_id):
+                existing = self._with_secrets(records[index])
+                merged = dict(payload)
+                current, current_secrets = existing.record, existing.secrets
+                for name, retained in (
+                    ("bearer_token", current_secrets.bearer_token),
+                    ("oauth_client_secret", current_secrets.oauth_client_secret),
+                    ("oauth_token", current_secrets.oauth_token),
+                    ("oauth_refresh_token", current_secrets.oauth_refresh_token),
+                ):
+                    if not merged.get(name):
+                        merged[name] = retained
+                submitted_headers = merged.get("headers")
+                if not submitted_headers:
+                    merged["headers"] = dict(current_secrets.headers)
+                elif isinstance(submitted_headers, dict):
+                    merged["headers"] = {
+                        key: current_secrets.headers.get(key, "") if value == "" else value
+                        for key, value in submitted_headers.items()
+                    }
+                submitted_env = merged.get("env")
+                if not submitted_env:
+                    merged["env"] = dict(current_secrets.env)
+                elif isinstance(submitted_env, dict):
+                    merged["env"] = {
+                        key: current_secrets.env.get(key, "") if value == "" else value
+                        for key, value in submitted_env.items()
+                    }
+                record, secrets = self._normalize(merged, server_id)
+                records[index] = record
+                self._write(records)
+                self._write_secret(server_id, secrets)
         return self.public(MCPServerWithSecrets(record, secrets))
 
     def remove(self, server_id: str) -> None:
         """Delete one server, its secrets, and every Session binding to it."""
-        records = list(self._records())
-        records.pop(self._index(records, server_id))
-        self._write(records)
+        with self._catalog_lock:
+            records = list(self._records())
+            records.pop(self._index(records, server_id))
+            self._write(records)
         secret_path = self._secrets / f"{server_id}.json"
-        if secret_path.exists():
-            secret_path.unlink()
+        with self._secret_lock(server_id):
+            if secret_path.exists():
+                secret_path.unlink()
         for root in self._sessions.iterdir() if self._sessions.is_dir() else ():
             if not root.is_dir():
                 continue
-            bindings = [
-                item
-                for item in self.read_bindings(root.name)
-                if item.server_id != server_id
-            ]
-            self.write_bindings(root.name, bindings)
+            # Reading, filtering and republishing one Session's bindings is a
+            # read-modify-write cycle of that document: hold its leaf write lock
+            # across both halves.  ``write_bindings`` re-enters the same lock.
+            with document_write_lock(self._binding_path(root.name)):
+                bindings = [
+                    item
+                    for item in self.read_bindings(root.name)
+                    if item.server_id != server_id
+                ]
+                self.write_bindings(root.name, bindings)
 
     def set_probe(
         self,
@@ -149,16 +181,17 @@ class MCPStore:
         capabilities: MCPCapabilities,
     ) -> MCPPublicServer:
         """Persist the latest connection probe and discovery snapshot."""
-        records = list(self._records())
-        index = self._index(records, server_id)
-        updated = replace(
-            records[index],
-            probe=probe,
-            capabilities=capabilities,
-            updated_at=time.time(),
-        )
-        records[index] = updated
-        self._write(records)
+        with self._catalog_lock:
+            records = list(self._records())
+            index = self._index(records, server_id)
+            updated = replace(
+                records[index],
+                probe=probe,
+                capabilities=capabilities,
+                updated_at=time.time(),
+            )
+            records[index] = updated
+            self._write(records)
         return self.public(self._with_secrets(updated))
 
     def get_internal(self, server_id: str) -> MCPServerWithSecrets:
@@ -177,43 +210,45 @@ class MCPStore:
         oauth_expires_at: float | None = None,
     ) -> MCPPublicServer:
         """Replace selected private credential fields without exposing them."""
-        records = list(self._records())
-        index = self._index(records, server_id)
-        current = self._with_secrets(records[index])
-        secrets = MCPSecrets(
-            bearer_token=(
-                current.secrets.bearer_token
-                if bearer_token is None
-                else bearer_token
-            ),
-            oauth_client_secret=(
-                current.secrets.oauth_client_secret
-                if oauth_client_secret is None
-                else oauth_client_secret
-            ),
-            oauth_token=(
-                current.secrets.oauth_token if oauth_token is None else oauth_token
-            ),
-            oauth_refresh_token=(
-                current.secrets.oauth_refresh_token
-                if oauth_refresh_token is None
-                else oauth_refresh_token
-            ),
-            headers=dict(current.secrets.headers),
-            env=dict(current.secrets.env),
-        )
-        record = replace(
-            records[index],
-            oauth_expires_at=(
-                current.record.oauth_expires_at
-                if oauth_expires_at is None
-                else float(oauth_expires_at)
-            ),
-            updated_at=time.time(),
-        )
-        records[index] = record
-        self._write(records)
-        self._write_secret(server_id, secrets)
+        with self._catalog_lock:
+            records = list(self._records())
+            index = self._index(records, server_id)
+            with self._secret_lock(server_id):
+                current = self._with_secrets(records[index])
+                secrets = MCPSecrets(
+                    bearer_token=(
+                        current.secrets.bearer_token
+                        if bearer_token is None
+                        else bearer_token
+                    ),
+                    oauth_client_secret=(
+                        current.secrets.oauth_client_secret
+                        if oauth_client_secret is None
+                        else oauth_client_secret
+                    ),
+                    oauth_token=(
+                        current.secrets.oauth_token if oauth_token is None else oauth_token
+                    ),
+                    oauth_refresh_token=(
+                        current.secrets.oauth_refresh_token
+                        if oauth_refresh_token is None
+                        else oauth_refresh_token
+                    ),
+                    headers=dict(current.secrets.headers),
+                    env=dict(current.secrets.env),
+                )
+                record = replace(
+                    records[index],
+                    oauth_expires_at=(
+                        current.record.oauth_expires_at
+                        if oauth_expires_at is None
+                        else float(oauth_expires_at)
+                    ),
+                    updated_at=time.time(),
+                )
+                records[index] = record
+                self._write(records)
+                self._write_secret(server_id, secrets)
         return self.public(MCPServerWithSecrets(record, secrets))
 
     def public(self, item: MCPServerWithSecrets) -> MCPPublicServer:
@@ -277,31 +312,37 @@ class MCPStore:
         self, session_id: str, bindings: Sequence[MCPBinding]
     ) -> tuple[MCPBinding, ...]:
         """Validate and persist one Session's complete binding set."""
-        server_ids = {item.id for item in self._records()}
-        normalized: list[MCPBinding] = []
-        seen: set[str] = set()
-        for item in bindings:
-            roles = tuple(sorted(set(item.roles)))
-            agent_ids = tuple(sorted(set(item.agent_ids)))
-            if set(roles) - MCP_BINDING_ROLES:
-                raise MCPToolError("Invalid MCP Agent type")
-            if item.server_id not in server_ids or not (roles or agent_ids):
-                raise MCPToolError(
-                    "Each MCP binding needs an existing server and at least one Agent target"
+        path = self._binding_path(session_id)
+        # Validation reads the catalog (a lock-free read of one published
+        # generation); the publish below happens inside this document's leaf
+        # write lock, so a caller that already holds its own guard nests it as
+        # state lock -> writer lock and never the reverse.
+        with document_write_lock(path):
+            server_ids = {item.id for item in self._records()}
+            normalized: list[MCPBinding] = []
+            seen: set[str] = set()
+            for item in bindings:
+                roles = tuple(sorted(set(item.roles)))
+                agent_ids = tuple(sorted(set(item.agent_ids)))
+                if set(roles) - MCP_BINDING_ROLES:
+                    raise MCPToolError("Invalid MCP Agent type")
+                if item.server_id not in server_ids or not (roles or agent_ids):
+                    raise MCPToolError(
+                        "Each MCP binding needs an existing server and at least one Agent target"
+                    )
+                if item.server_id in seen:
+                    raise MCPToolError("Duplicate MCP server binding")
+                seen.add(item.server_id)
+                normalized.append(
+                    MCPBinding(
+                        server_id=item.server_id,
+                        roles=roles,
+                        tools=tuple(sorted({tool for tool in item.tools if tool})),
+                        agent_ids=agent_ids,
+                    )
                 )
-            if item.server_id in seen:
-                raise MCPToolError("Duplicate MCP server binding")
-            seen.add(item.server_id)
-            normalized.append(
-                MCPBinding(
-                    server_id=item.server_id,
-                    roles=roles,
-                    tools=tuple(sorted({tool for tool in item.tools if tool})),
-                    agent_ids=agent_ids,
-                )
-            )
-        document = MCPBindingsDocument(bindings=tuple(normalized))
-        write_json(self._binding_path(session_id), encode_record(document))
+            document = MCPBindingsDocument(bindings=tuple(normalized))
+            write_json(path, encode_record(document))
         return tuple(normalized)
 
     def resolve(
@@ -345,13 +386,14 @@ class MCPStore:
     def write_pending(self, document: MCPOAuthPendingDocument) -> None:
         """Persist the complete in-flight OAuth transaction map."""
         path = self._pending
-        write_json(path, encode_record(document))
-        try:
-            path.chmod(0o600)
-        except OSError as exc:
-            raise MCPToolError(
-                f"cannot restrict MCP OAuth pending permissions: {path}"
-            ) from exc
+        with self._pending_lock:
+            write_json(path, encode_record(document))
+            try:
+                path.chmod(0o600)
+            except OSError as exc:
+                raise MCPToolError(
+                    f"cannot restrict MCP OAuth pending permissions: {path}"
+                ) from exc
 
     # ------------------------------------------------------------------
     # Decoding and encoding
@@ -385,10 +427,16 @@ class MCPStore:
         return decoded.servers
 
     def _write(self, records: Sequence[MCPServerRecord]) -> None:
-        """Publish the complete catalog generation."""
-        write_json(
-            self._catalog, encode_record(MCPCatalog(servers=tuple(records)))
-        )
+        """Publish the complete catalog generation.
+
+        The catalog write lock is reentrant, so a caller that already holds it
+        for its read-modify-write cycle re-enters it here instead of publishing
+        outside the cycle that produced ``records``.
+        """
+        with self._catalog_lock:
+            write_json(
+                self._catalog, encode_record(MCPCatalog(servers=tuple(records)))
+            )
 
     def _secret(self, server_id: str) -> MCPSecrets:
         """Decode one server's secrets, defaulting a never-written document."""
@@ -405,15 +453,21 @@ class MCPStore:
             raise MCPToolError("invalid MCP secret document") from exc
 
     def _write_secret(self, server_id: str, value: MCPSecrets) -> None:
-        """Persist one server's private credential document."""
+        """Persist one server's private credential document.
+
+        The content and its ``0600`` mode are published as one step: no reader
+        can observe a credential document that is not yet restricted, and a
+        caller holding the catalog lock nests this leaf lock inside it.
+        """
         path = self._secrets / f"{server_id}.json"
-        write_json(path, encode_record(value))
-        try:
-            path.chmod(0o600)
-        except OSError as exc:
-            raise MCPToolError(
-                f"cannot restrict MCP secret permissions: {path}"
-            ) from exc
+        with self._secret_lock(server_id):
+            write_json(path, encode_record(value))
+            try:
+                path.chmod(0o600)
+            except OSError as exc:
+                raise MCPToolError(
+                    f"cannot restrict MCP secret permissions: {path}"
+                ) from exc
 
     def _with_secrets(self, record: MCPServerRecord) -> MCPServerWithSecrets:
         """Merge one catalog entry with its private document."""
@@ -422,6 +476,10 @@ class MCPStore:
     def _binding_path(self, session_id: str) -> Path:
         """Return the binding document path for an already validated Session."""
         return self._sessions / validate_session_id(session_id) / "mcp-bindings.json"
+
+    def _secret_lock(self, server_id: str) -> threading.RLock:
+        """Return the leaf write lock of one server's credential document."""
+        return document_write_lock(self._secrets / f"{server_id}.json")
 
     @staticmethod
     def _index(records: Sequence[MCPServerRecord], server_id: str) -> int:

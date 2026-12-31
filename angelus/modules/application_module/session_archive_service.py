@@ -129,6 +129,20 @@ class ExportedSessionArchive:
 
 
 @dataclass(frozen=True)
+class _ArchiveJob:
+    """One in-flight archive job that owns a resource key.
+
+    Attributes:
+        state: Lifecycle state held while the heavy work runs
+            (``archiving``, ``previewing`` or ``importing``).
+        token: Opaque per-attempt token so only the owner can release the key.
+    """
+
+    state: str
+    token: str
+
+
+@dataclass(frozen=True)
 class _InspectedArchive:
     """Validated archive facts shared by preview and commit."""
 
@@ -606,11 +620,18 @@ def _session_id_from_manifest(manifest: dict[str, Any]) -> str:
 
 
 class SessionArchiveService:
-    """Export and import Angelus-native Session archives."""
+    """Export and import Angelus-native Session archives.
+
+    Every entry point is a two-phase job: the lock only claims and releases a
+    resource key (``archiving``/``previewing``/``importing``) and touches
+    durable Session state, while ZIP inspection, SQLite backup, hashing and
+    file copies run outside it.
+    """
 
     def __init__(self, core: "AngelusCore") -> None:
         self._core = core
         self._lock = threading.RLock()
+        self._jobs: dict[tuple[str, str], _ArchiveJob] = {}
 
     @property
     def staging_root(self) -> Path:
@@ -637,6 +658,55 @@ class SessionArchiveService:
             raise KeyError(import_id)
         return import_id
 
+    @staticmethod
+    def _session_key(session_id: str) -> tuple[str, str]:
+        """Build the job key guarding one durable Session state directory."""
+        return ("session", session_id)
+
+    @staticmethod
+    def _import_key(import_id: str) -> tuple[str, str]:
+        """Build the job key guarding one staged archive upload."""
+        return ("import", import_id)
+
+    def _begin_job(self, key: tuple[str, str], state: str, error: Exception) -> str:
+        """Claim one resource key before leaving the lock for heavy work.
+
+        Args:
+            key: Resource identity that must not be touched concurrently.
+            state: Lifecycle state recorded while the job runs.
+            error: Exception instance raised when another job owns the key.
+
+        Returns:
+            Opaque attempt token required to release the key.
+
+        Raises:
+            Exception: The supplied ``error`` when the key is already claimed.
+        """
+        with self._lock:
+            if key in self._jobs:
+                raise error
+            token = uuid.uuid4().hex
+            self._jobs[key] = _ArchiveJob(state, token)
+            return token
+
+    def _end_job(self, key: tuple[str, str], token: str) -> bool:
+        """Release one resource key after commit or rollback.
+
+        Args:
+            key: Resource identity claimed by ``_begin_job``.
+            token: Attempt token returned by that call.
+
+        Returns:
+            ``True`` when this call released the key, ``False`` when a foreign
+            attempt already owns or removed it.
+        """
+        with self._lock:
+            job = self._jobs.get(key)
+            if job is None or job.token != token:
+                return False
+            del self._jobs[key]
+            return True
+
     def _active(self, session_id: str) -> bool:
         if self._core.session_service.is_deleting(session_id):
             return True
@@ -662,8 +732,16 @@ class SessionArchiveService:
             raise SessionArchiveError("Session state path is invalid")
         if not self._core.sessions.exists(session_id):
             raise KeyError(session_id)
-        with self._lock:
+        # Two-phase export: the lock only claims the Session archive slot, the
+        # ZIP/SQLite backup work in ``_build_export`` runs while it is free.
+        key = self._session_key(session_id)
+        token = self._begin_job(
+            key, "archiving", SessionArchiveConflict("Session export is already in progress")
+        )
+        try:
             return self._build_export(session_id, workspace, state_path)
+        finally:
+            self._end_job(key, token)
 
     def _build_export(self, session_id: str, workspace: Workspace, state_path: Path) -> ExportedSessionArchive:
         now = time.time()
@@ -911,16 +989,31 @@ class SessionArchiveService:
         staged = self._staged_path(import_id)
         if not staged.is_file() or staged.is_symlink():
             raise KeyError(import_id)
-        with self._lock:
+        # Two-phase preview: claim the staged upload, validate the archive
+        # outside the lock, then compute the payload against the locked view.
+        key = self._import_key(import_id)
+        token = self._begin_job(
+            key, "previewing", SessionArchiveError("Session import is already in progress")
+        )
+        try:
             inspected = self._inspect_archive(staged)
-            return self._preview_payload(import_id, inspected)
+            with self._lock:
+                return self._preview_payload(import_id, inspected)
+        finally:
+            self._end_job(key, token)
 
     def discard_staged(self, import_id: str) -> None:
         """Remove one uncommitted staged archive."""
         staged = self._staged_path(import_id)
         if not staged.is_file() or staged.is_symlink():
             raise KeyError(import_id)
-        staged.unlink()
+        key = self._import_key(import_id)
+        with self._lock:
+            if key in self._jobs:
+                # An in-flight preview or commit owns this staging file and
+                # consumes it itself, so the preview is no longer discardable.
+                raise KeyError(import_id)
+            staged.unlink()
 
     def _preview_payload(self, import_id: str, inspected: _InspectedArchive) -> dict[str, Any]:
         metadata = inspected.metadata
@@ -989,18 +1082,24 @@ class SessionArchiveService:
         }
 
     def _session_exists(self, session_id: str) -> bool:
-        state_path = (self._core.state_root / "sessions" / session_id).resolve()
-        sessions_root = (self._core.state_root / "sessions").resolve()
-        if state_path.parent != sessions_root:
-            return True
-        if state_path.exists() or state_path.is_symlink():
-            return True
-        try:
-            self._core.workspaces.get(session_id)
-            return True
-        except KeyError:
-            pass
-        return self._core.sessions.exists(session_id)
+        with self._lock:
+            # A Session identity already reserved by an in-flight import job is
+            # not yet visible on disk or in the catalogs; treat it as taken so
+            # candidate IDs never collide with it.
+            if self._session_key(session_id) in self._jobs:
+                return True
+            state_path = (self._core.state_root / "sessions" / session_id).resolve()
+            sessions_root = (self._core.state_root / "sessions").resolve()
+            if state_path.parent != sessions_root:
+                return True
+            if state_path.exists() or state_path.is_symlink():
+                return True
+            try:
+                self._core.workspaces.get(session_id)
+                return True
+            except KeyError:
+                pass
+            return self._core.sessions.exists(session_id)
 
     def _candidate_session_id(self, source_id: str) -> str:
         candidate = source_id
@@ -1016,21 +1115,24 @@ class SessionArchiveService:
         staged = self._staged_path(import_id)
         if not staged.is_file() or staged.is_symlink():
             raise KeyError(import_id)
+        key = self._import_key(import_id)
+        token = self._begin_job(
+            key, "importing", SessionArchiveConflict("Session import is already in progress")
+        )
         try:
-            with self._lock:
-                inspected = self._inspect_archive(staged)
-                return self._commit_import(inspected, name=name, import_id=import_id)
+            # Validation of the staged archive is read-only and runs unlocked.
+            inspected = self._inspect_archive(staged)
+            return self._commit_import(inspected, name=name, import_id=import_id)
         finally:
             try:
                 staged.unlink()
             except FileNotFoundError:
                 pass
+            self._end_job(key, token)
 
     def _commit_import(self, inspected: _InspectedArchive, *, name: str | None = None, import_id: str = "") -> dict[str, Any]:
         metadata = inspected.metadata
         source_id = str(metadata["session_id"])
-        target_id = self._candidate_session_id(source_id)
-        reuse_source_id = target_id == source_id
         display_name = metadata["name"]
         if name is not None:
             candidate_name = str(name).strip()
@@ -1038,108 +1140,135 @@ class SessionArchiveService:
                 raise SessionArchiveError("Session name must contain 1 to 200 characters")
             display_name = candidate_name
 
+        # Phase 1 (locked): reserve the durable target Session identity so a
+        # concurrent import or export cannot claim the same ID while the heavy
+        # extraction below runs unlocked.
+        with self._lock:
+            target_id = self._candidate_session_id(source_id)
+            session_key = self._session_key(target_id)
+            token = self._begin_job(
+                session_key,
+                "importing",
+                SessionArchiveConflict("Session import is already in progress"),
+            )
+        reuse_source_id = target_id == source_id
         sessions_root = (self._core.state_root / "sessions").resolve()
-        sessions_root.mkdir(parents=True, exist_ok=True)
-        extraction_root = Path(tempfile.mkdtemp(prefix=".import-", dir=str(self.staging_root)))
-        extracted_session = extraction_root / "session"
         target_state_path = sessions_root / target_id
+        extraction_root: Path | None = None
         session_registered = False
         workspace_registered = False
         moved = False
         preferences_applied = False
         previous_preference: str | None = None
         try:
+            # Directory creation belongs to the guarded phase as well, so a
+            # failure here still releases the reserved Session key below.
+            sessions_root.mkdir(parents=True, exist_ok=True)
+            extraction_root = Path(tempfile.mkdtemp(prefix=".import-", dir=str(self.staging_root)))
+            extracted_session = extraction_root / "session"
+            # Heavy phase outside the lock: extraction, ID rewriting and
+            # validation only touch the private staging directory.
             self._extract_validated_session(inspected, extracted_session)
             if not reuse_source_id:
                 _rewrite_session_references(extracted_session, source_id, target_id)
             self._validate_extracted_session(extracted_session, target_id)
-            if target_state_path.exists() or target_state_path.is_symlink():
-                raise SessionArchiveError(f"Target session path already exists: {target_id}")
-            try:
-                os.replace(extracted_session, target_state_path)
-            except OSError as exc:
-                raise SessionArchiveError(f"Unable to publish imported session directory: {exc}") from exc
-            moved = True
-            imported_workspace = target_state_path / "workspace"
-            if not imported_workspace.exists():
-                imported_workspace.mkdir(parents=True, exist_ok=True)
 
-            now = time.time()
-            created_at = _safe_timestamp(metadata.get("created_at"), now)
-            workspace = Workspace(
-                session_id=target_id,
-                name=display_name,
-                project_path=(target_state_path / "workspace").resolve(),
-                state_path=target_state_path.resolve(),
-                created_at=created_at,
-                updated_at=now,
-                last_activity_at=now,
-                project_id=None,
-            )
-            self._core.sessions.create(target_id, execution_root=target_state_path.resolve())
-            session_registered = True
-            self._core.workspaces.add_session(workspace)
-            workspace_registered = True
-
-            preference_value = None
-            if inspected.preferences is not None:
-                raw_preference = inspected.preferences.get("default_connector_id")
-                if isinstance(raw_preference, str) and raw_preference:
-                    preference_value = raw_preference
-            if preference_value:
+            # Phase 2 (locked): publish the directory and register the Session.
+            # Everything durable happens here so a failure rolls back as one
+            # unit under the same lock.
+            with self._lock:
+                if target_state_path.exists() or target_state_path.is_symlink():
+                    raise SessionArchiveError(f"Target session path already exists: {target_id}")
                 try:
-                    self._core.connectors.api_key(preference_value)
-                except (KeyError, ValueError):
-                    pass
-                else:
-                    previous_preference = self._core.session_preferences.get(target_id).default_connector_id
-                    self._core.session_preferences.set_default_connector(target_id, preference_value)
-                    preferences_applied = True
+                    os.replace(extracted_session, target_state_path)
+                except OSError as exc:
+                    raise SessionArchiveError(f"Unable to publish imported session directory: {exc}") from exc
+                moved = True
+                imported_workspace = target_state_path / "workspace"
+                if not imported_workspace.exists():
+                    imported_workspace.mkdir(parents=True, exist_ok=True)
 
-            return {
-                "import_id": import_id,
-                "source_session_id": source_id,
-                "reused_source_id": reuse_source_id,
-                "id": target_id,
-                "name": display_name,
-                "project_id": None,
-                "project_path": str(workspace.project_path),
-                "session": {
+                now = time.time()
+                created_at = _safe_timestamp(metadata.get("created_at"), now)
+                workspace = Workspace(
+                    session_id=target_id,
+                    name=display_name,
+                    project_path=(target_state_path / "workspace").resolve(),
+                    state_path=target_state_path.resolve(),
+                    created_at=created_at,
+                    updated_at=now,
+                    last_activity_at=now,
+                    project_id=None,
+                )
+                self._core.sessions.create(target_id, execution_root=target_state_path.resolve())
+                session_registered = True
+                self._core.workspaces.add_session(workspace)
+                workspace_registered = True
+
+                preference_value = None
+                if inspected.preferences is not None:
+                    raw_preference = inspected.preferences.get("default_connector_id")
+                    if isinstance(raw_preference, str) and raw_preference:
+                        preference_value = raw_preference
+                if preference_value:
+                    try:
+                        self._core.connectors.api_key(preference_value)
+                    except (KeyError, ValueError):
+                        pass
+                    else:
+                        previous_preference = self._core.session_preferences.get(target_id).default_connector_id
+                        self._core.session_preferences.set_default_connector(target_id, preference_value)
+                        preferences_applied = True
+
+                return {
+                    "import_id": import_id,
+                    "source_session_id": source_id,
+                    "reused_source_id": reuse_source_id,
                     "id": target_id,
                     "name": display_name,
                     "project_id": None,
                     "project_path": str(workspace.project_path),
-                    "created_at": workspace.created_at,
-                    "updated_at": workspace.updated_at,
-                    "last_activity_at": workspace.last_activity_at,
-                    "status": "idle",
-                },
-            }
+                    "session": {
+                        "id": target_id,
+                        "name": display_name,
+                        "project_id": None,
+                        "project_path": str(workspace.project_path),
+                        "created_at": workspace.created_at,
+                        "updated_at": workspace.updated_at,
+                        "last_activity_at": workspace.last_activity_at,
+                        "status": "idle",
+                    },
+                }
         except BaseException as exc:
-            if preferences_applied:
-                try:
-                    self._core.session_preferences.set_default_connector(target_id, previous_preference)
-                except Exception:
-                    pass
-            if workspace_registered:
-                try:
-                    self._core.workspaces.remove(target_id)
-                except Exception:
-                    pass
-            if session_registered:
-                try:
-                    self._core.sessions.remove(target_id)
-                except Exception:
-                    pass
-            if moved and target_state_path.exists():
-                shutil.rmtree(target_state_path, ignore_errors=True)
+            # Rollback stays inside the lock: observers must never see a
+            # half-registered Session, after either phase.
+            with self._lock:
+                if preferences_applied:
+                    try:
+                        self._core.session_preferences.set_default_connector(target_id, previous_preference)
+                    except Exception:
+                        pass
+                if workspace_registered:
+                    try:
+                        self._core.workspaces.remove(target_id)
+                    except Exception:
+                        pass
+                if session_registered:
+                    try:
+                        self._core.sessions.remove(target_id)
+                    except Exception:
+                        pass
+                if moved and target_state_path.exists():
+                    shutil.rmtree(target_state_path, ignore_errors=True)
             if isinstance(exc, (SessionArchiveError, KeyboardInterrupt, SystemExit)):
                 raise
             if isinstance(exc, Exception):
                 raise SessionArchiveError(f"Unable to import session: {exc}") from exc
             raise
         finally:
-            shutil.rmtree(extraction_root, ignore_errors=True)
+            if extraction_root is not None:
+                shutil.rmtree(extraction_root, ignore_errors=True)
+            self._end_job(session_key, token)
 
     def _inspect_archive(self, path: Path) -> _InspectedArchive:
         if path.is_symlink() or not path.is_file():

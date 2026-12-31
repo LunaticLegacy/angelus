@@ -32,6 +32,7 @@
 import { apiJson, apiPost } from "./api.js";
 import { pluginAssetAvailable } from "./runtime/plugin-api.js";
 import { hydrateIcons } from "./ui/icons.js?v=icon-9";
+import { t } from "./i18n.js";
 
 /* ================================================================
  * Constants
@@ -127,7 +128,7 @@ function _applyPanelIcon(button, pluginName, icon) {
 /** Only plugins that are actually loaded (enabled) may register UI. */
 function _assertLoaded(plugin) {
   if (_loadedPlugins.has(plugin)) return true;
-  _warn(plugin, "拒绝注册：插件未启用或未加载（不在 /api/plugins 返回的可用集合中）");
+  _warn(plugin, t("pluginHost.rejectNotEnabled"));
   return false;
 }
 
@@ -171,7 +172,7 @@ async function _loadPluginAssets(plugin) {
     if (!(await pluginAssetAvailable(plugin.name, asset))) continue;
     const ok = await _injectScript(_pluginAssetUrl(plugin.name, asset), plugin.name);
     if (!ok) {
-      _warn(plugin.name, `前端入口 ${asset} 不在白名单或加载失败，已跳过`);
+      _warn(plugin.name, t("pluginHost.entryNotAllowed", { asset }));
     }
   }
   for (const asset of ENTRY_STYLES) {
@@ -253,12 +254,9 @@ function _renderPanel(registration) {
     const heading = document.createElement("div");
     heading.className = "section-title";
     const inner = document.createElement("div");
-    const eyebrow = document.createElement("p");
-    eyebrow.className = "eyebrow";
-    eyebrow.textContent = "PLUGIN";
     const title = document.createElement("h3");
     title.textContent = registration.title;
-    inner.append(eyebrow, title);
+    inner.append(title);
     heading.appendChild(inner);
     section.appendChild(heading);
 
@@ -275,7 +273,7 @@ function _renderPanel(registration) {
     try {
       _fillPanel(body, registration.render);
     } catch (error) {
-      _warn(registration.plugin, `面板 ${registration.id} 渲染失败：${error.message}`);
+      _warn(registration.plugin, t("pluginHost.panelRenderFailed", { id: registration.id, message: error.message }));
     }
     registration._rendered = true;
   }
@@ -303,7 +301,7 @@ function _panelFieldControl(field) {
     for (const optionValue of field.enum) {
       const option = document.createElement("option");
       option.value = String(optionValue);
-      option.textContent = String(optionValue) || "全部";
+      option.textContent = String(optionValue) || t("callReader.all");
       option.selected = String(optionValue) === String(field.default ?? "");
       control.appendChild(option);
     }
@@ -424,7 +422,7 @@ function _registerDeclarativePanel(plugin, panel) {
           if ((field.type === "integer" || field.type === "number") && !Number.isFinite(value)) {
             result.hidden = false;
             result.dataset.tone = "error";
-            result.textContent = `${field.title || field.key} 必须是数字。`;
+            result.textContent = t("pluginHost.numberRequired", { field: field.title || field.key });
             return;
           }
           values[field.key] = value;
@@ -432,14 +430,14 @@ function _registerDeclarativePanel(plugin, panel) {
         submit.disabled = true;
         result.hidden = false;
         result.dataset.tone = "info";
-        result.textContent = "正在执行插件功能…";
+        result.textContent = t("pluginHost.actionRunning");
         try {
           const payload = await apiPost(`/api/plugins/${encodeURIComponent(plugin.id)}/panels/${encodeURIComponent(panel.id)}/invoke`, values);
           result.dataset.tone = payload.tone || "info";
           result.textContent = [payload.title, payload.content].filter(Boolean).join("\n\n");
         } catch (error) {
           result.dataset.tone = "error";
-          result.textContent = error.message || "插件功能执行失败。";
+          result.textContent = error.message || t("pluginHost.actionFailed");
         } finally {
           submit.disabled = false;
         }
@@ -465,13 +463,13 @@ function _createBridge() {
     registerPanel(plugin, spec) {
       if (!_validName(plugin) || !_assertLoaded(plugin)) return { ok: false };
       if (!spec || typeof spec !== "object") {
-        _warn(plugin, "registerPanel: spec 必须为对象");
+        _warn(plugin, t("pluginHost.panelSpecInvalid"));
         return { ok: false, error: "spec must be an object" };
       }
       const id = _safeId(spec.id);
       const title = typeof spec.title === "string" ? spec.title.trim() : "";
       if (!id || !title) {
-        _warn(plugin, "registerPanel: 需要非空 spec.id 与 spec.title");
+        _warn(plugin, t("pluginHost.panelSpecIdRequired"));
         return { ok: false, error: "spec.id and spec.title are required" };
       }
       const render = spec.render;
@@ -480,7 +478,7 @@ function _createBridge() {
         typeof render === "string" ||
         (typeof Element !== "undefined" && render instanceof Element);
       if (!renderOk) {
-        _warn(plugin, "registerPanel: spec.render 必须是函数、HTML 字符串或 Element");
+        _warn(plugin, t("pluginHost.panelSpecRenderInvalid"));
         return { ok: false, error: "spec.render must be a function, string or Element" };
       }
       const key = `${plugin}:${id}`;
@@ -500,16 +498,16 @@ function _createBridge() {
     registerCommand(plugin, spec) {
       if (!_validName(plugin) || !_assertLoaded(plugin)) return { ok: false };
       if (!spec || typeof spec !== "object") {
-        _warn(plugin, "registerCommand: spec 必须为对象");
+        _warn(plugin, t("pluginHost.commandSpecInvalid"));
         return { ok: false, error: "spec must be an object" };
       }
       const id = _safeId(spec.id);
       if (!id) {
-        _warn(plugin, "registerCommand: 需要非空 spec.id");
+        _warn(plugin, t("pluginHost.commandSpecIdRequired"));
         return { ok: false, error: "spec.id is required" };
       }
       if (typeof spec.handler !== "function") {
-        _warn(plugin, "registerCommand: spec.handler 必须是函数");
+        _warn(plugin, t("pluginHost.commandSpecHandlerInvalid"));
         return { ok: false, error: "spec.handler must be a function" };
       }
       const key = `${plugin}:${id}`;
@@ -532,7 +530,7 @@ function _createBridge() {
     registerSettings(plugin, spec) {
       if (!_validName(plugin) || !_assertLoaded(plugin)) return { ok: false };
       if (!spec || typeof spec !== "object") {
-        _warn(plugin, "registerSettings: spec 必须为对象");
+        _warn(plugin, t("pluginHost.settingsSpecInvalid"));
         return { ok: false, error: "spec must be an object" };
       }
       _settings.set(plugin, { plugin, ...spec });
@@ -558,7 +556,7 @@ function _createBridge() {
       try {
         return { ok: true, result: command.handler(args, flags) };
       } catch (error) {
-        _warn(command.plugin, `命令 ${key} 执行失败：${error.message}`);
+        _warn(command.plugin, t("pluginHost.commandFailed", { command: key, message: error.message }));
         return { ok: false, error: error.message };
       }
     },
@@ -580,7 +578,7 @@ export async function loadPlugins() {
     const payload = await apiJson("/api/plugins");
     plugins = Array.isArray(payload?.plugins) ? payload.plugins : [];
   } catch (error) {
-    _warn("bridge", `GET /api/plugins 失败：${error.message}`);
+    _warn("bridge", t("pluginHost.listFetchFailed", { message: error.message }));
     return [];
   }
 
@@ -605,7 +603,7 @@ export async function loadPlugins() {
       }
       await _loadPluginAssets(plugin);
     } catch (error) {
-      _warn(plugin.name, `前端激活失败：${error.message}`);
+      _warn(plugin.name, t("pluginHost.activateFailed", { message: error.message }));
     }
   }
   return enabled;
@@ -618,6 +616,6 @@ export async function initPlugins() {
   try {
     await loadPlugins();
   } catch (error) {
-    _warn("bridge", `插件初始化失败：${error.message}`);
+    _warn("bridge", t("pluginHost.initFailed", { message: error.message }));
   }
 }

@@ -76,7 +76,7 @@ class TraceStore:
     def connection(self, *, write: bool = False) -> Iterator[sqlite3.Connection]:
         """Open a short read snapshot or serialized write transaction; always close it."""
         mode = 'rw' if write else 'ro'
-        db = sqlite3.connect(f'{self.path.as_uri()}?mode={mode}', uri=True, timeout=10)
+        db = sqlite3.connect(f'{self.path.as_uri()}?mode={mode}', uri=True, timeout=5)
         db.row_factory = sqlite3.Row
         try:
             db.execute('PRAGMA foreign_keys=ON')

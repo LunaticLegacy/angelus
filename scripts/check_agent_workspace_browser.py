@@ -113,7 +113,7 @@ with tempfile.TemporaryDirectory(prefix='agent-workspace-browser-') as temporary
         assert js("return document.querySelector('[data-context-agent=researcher]').textContent.includes('工作流 Agent')")
         assert js("return document.querySelector('[data-context-agent=researcher]').style.getPropertyValue('--agent-depth')==='0'")
         # Saving an idle workflow refreshes the shared sidebar, Inspector,
-        # plan picker, entry summary, and navigation panel on next open.
+        # plan target, entry summary, and navigation panel on next open.
         click('close');wait("return !document.getElementById('agent-workspace-dialog').open")
         js("document.getElementById('toggle-sidebar').click()")
         wait("return document.body.classList.contains('sidebar-collapsed')")
@@ -131,7 +131,7 @@ with tempfile.TemporaryDirectory(prefix='agent-workspace-browser-') as temporary
         click('save');wait("return document.querySelector('[data-aw=feedback]').dataset.state==='success'")
         wait("return !!document.querySelector('#agent-row [data-agent=auditor]')")
         assert js("return !!document.querySelector('#inspector-agents-list [data-context-agent=auditor]')")
-        assert js("return !!document.querySelector('#plan-agent option[value=auditor]')")
+        assert js("return document.getElementById('plan-target-agent').textContent.length>0")
         assert js("return document.getElementById('agent-workspace-entry-summary').textContent.includes('3')")
         click('close');wait("return !document.getElementById('agent-workspace-dialog').open")
         js("document.getElementById('toggle-sidebar').click()")

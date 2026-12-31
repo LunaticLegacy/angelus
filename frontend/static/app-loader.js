@@ -13,15 +13,22 @@ function delay(milliseconds) {
   return new Promise((resolve) => setTimeout(resolve, milliseconds));
 }
 
-function showBootFailure(error) {
+async function showBootFailure(error) {
   const message = error instanceof Error ? error.message : String(error);
   console.error("Angelus frontend failed to load", error);
   const status = document.getElementById("status");
-  if (status) {
-    status.dataset.runtimeText = `前端加载失败：${message}`;
-    status.textContent = `前端加载失败：${message}`;
-    status.className = "status error";
-  }
+  if (!status) return;
+  // Pull the locale service in only on the failure path: a static import would
+  // let a broken module graph take the boot screen down with it.
+  let label = `Frontend failed to load: ${message}`;
+  try {
+    const { initI18n, t } = await import("./i18n.js");
+    await initI18n();
+    label = t("runtime.frontendLoadFailed", { message });
+  } catch { /* the neutral fallback above stays on screen */ }
+  status.dataset.runtimeText = label;
+  status.textContent = label;
+  status.className = "status error";
 }
 
 function isModuleLoadFailure(error) {

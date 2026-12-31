@@ -1,14 +1,14 @@
 {
   "name": "angelus-desktop",
   "private": true,
-  "version": "0.7.1",
+  "version": "0.7.2-rc.1",
   "description": "Tauri desktop shell for the Angelus local Agent workbench",
   "scripts": {
     "tauri": "tauri",
     "dev": "tauri dev",
     "build": "tauri build",
     "build:backend": "node scripts/build-backend.mjs",
-    "check:frontend": "node scripts/check-frontend-architecture.mjs"
+    "check:frontend": "node scripts/check-frontend-architecture.mjs && node scripts/check-frontend-syntax.mjs"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.8.4"

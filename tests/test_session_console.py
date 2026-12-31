@@ -11,7 +11,7 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import PropertyMock, patch
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -185,6 +185,19 @@ class SessionConsoleTests(unittest.TestCase):
             policy = ToolPermissionPolicy.from_profile({"categories": {"planning": True, "swarm": False}, "tools": {"plan_upsert": True, "plan_read": False, "swarm_connect": True}})
             names = [tool.name for tool in SessionConsoleTools(session, policy).build()]
             self.assertEqual(names, ["plan_upsert"])
+
+    def test_set_task_plan_schema_names_the_task_fields(self) -> None:
+        """The Agent learns which task fields it may author from the schema."""
+        with TemporaryDirectory() as directory:
+            root = Path(directory); (root / "project").mkdir()
+            core = AngelusCore(state_root=root / "state")
+            core.session_service.create("demo", "Demo", root / "project")
+            session = core.sessions.get("demo")
+            policy = ToolPermissionPolicy(frozenset({"planning"}), frozenset({"set_task_plan"}))
+            tools = {tool.name: tool for tool in SessionConsoleTools(session, policy).build()}
+            description = tools["set_task_plan"].schemas.to_dict()["properties"]["tasks"]["description"]
+            for field in ("priority", "estimated_minutes", "subtasks", "critical"):
+                self.assertIn(field, description)
 
     def test_restart_projects_persisted_agent_context_into_chat_messages(self) -> None:
         """The chat endpoint source survives restart without legacy transcripts.
@@ -497,6 +510,136 @@ class SessionConsoleTests(unittest.TestCase):
             self.assertFalse(current["unlisted"])
             self.assertEqual(70, current["priority"])
             self.assertEqual(0, current["messages"])
+
+    def test_context_blocks_preview_skips_the_request_and_reuses_its_rows(self) -> None:
+        """The order editor reads block rows only, and a repeat read is cached.
+
+        Returns:
+            ``None`` after asserting the lean payload and the cache hit.
+        """
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            project = root / "project"
+            project.mkdir()
+            core = AngelusCore(state_root=root / "state")
+            core.session_service.create("demo", "Demo", project)
+            connector = core.settings_service.create_connector({
+                "name": "Test", "provider": "openai", "model": "preview-model",
+                "api_url": "", "api_key": "preview-secret",
+            })
+            profile = core.settings_service.session_profile("demo")["effective"]
+            profile["connector_id"] = connector.id
+            core.settings_service.replace_session_profile("demo", profile)
+            with patch(
+                "llmfetcher.llm_fetcher.LLMBackendHandler.create_for_backend",
+                return_value=_PreviewHandler(),
+            ):
+                seeded = core.session_service.preview_agent("demo", "coordinator")
+                seeded.context_handler.add_user_message("persisted evidence")
+                self.assertTrue(seeded.context_handler.save(seeded.context_path))
+                seeded.close()
+                with patch.object(
+                    core.session_service, "preview_agent",
+                    wraps=core.session_service.preview_agent,
+                ) as composed:
+                    first = core.console_service.context_blocks("demo", "coordinator")
+                    second = core.console_service.context_blocks("demo", "coordinator")
+                    # A plugin panel action can add or drop contributed rows, so
+                    # the plugin revision belongs to the cache key.
+                    with patch.object(
+                        type(core.plugin_manager), "revision",
+                        new_callable=PropertyMock, return_value=7,
+                    ):
+                        third = core.console_service.context_blocks("demo", "coordinator")
+                        # The refresh button asks to recompose instead of taking
+                        # the cached rows, and the fresh rows are cached in turn.
+                        refreshed = core.console_service.context_blocks(
+                            "demo", "coordinator", fresh=True,
+                        )
+                        reread = core.console_service.context_blocks("demo", "coordinator")
+
+            self.assertNotIn("request", first)
+            self.assertEqual("coordinator", first["agent"])
+            self.assertEqual(
+                [block["source"] for block in first["blocks"]],
+                [block["source"] for block in second["blocks"]],
+            )
+            self.assertTrue(any(block["characters"] for block in first["blocks"]))
+            self.assertNotIn("request", refreshed)
+            self.assertEqual(
+                [block["source"] for block in first["blocks"]],
+                [block["source"] for block in refreshed["blocks"]],
+            )
+            self.assertEqual(
+                [block["source"] for block in refreshed["blocks"]],
+                [block["source"] for block in reread["blocks"]],
+            )
+            # first, third (new revision) and the fresh read composed; the plain
+            # reads around them came from the cache.
+            self.assertEqual(3, composed.call_count)
+            self.assertEqual(
+                [block["source"] for block in first["blocks"]],
+                [block["source"] for block in third["blocks"]],
+            )
+            first["blocks"][0]["characters"] = -1
+            self.assertNotEqual(-1, second["blocks"][0]["characters"])
+            self.assertNotEqual(first["blocks"][0], second["blocks"][0])
+
+    def test_context_blocks_route_returns_rows_without_the_request_body(self) -> None:
+        """The order editor's route answers with block rows and no request body.
+
+        Returns:
+            ``None`` after asserting the route wiring and lean response size.
+        """
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            project = root / "project"
+            project.mkdir()
+            core = AngelusCore(state_root=root / "state")
+            core.session_service.create("demo", "Demo", project)
+            connector = core.settings_service.create_connector({
+                "name": "Test", "provider": "openai", "model": "preview-model",
+                "api_url": "", "api_key": "preview-secret",
+            })
+            profile = core.settings_service.session_profile("demo")["effective"]
+            profile["connector_id"] = connector.id
+            core.settings_service.replace_session_profile("demo", profile)
+            with patch(
+                "llmfetcher.llm_fetcher.LLMBackendHandler.create_for_backend",
+                return_value=_PreviewHandler(),
+            ):
+                seeded = core.session_service.preview_agent("demo", "coordinator")
+                seeded.context_handler.add_user_message("persisted evidence")
+                self.assertTrue(seeded.context_handler.save(seeded.context_path))
+                seeded.close()
+                app = FastAPI()
+                include_api_routes(app, core)
+                with TestClient(app) as client:
+                    lean = client.get("/api/sessions/demo/agents/coordinator/context/blocks")
+                    refreshed = client.get(
+                        "/api/sessions/demo/agents/coordinator/context/blocks?fresh=1",
+                    )
+                    full = client.post(
+                        "/api/sessions/demo/agents/coordinator/context/request-preview",
+                        json={"message": ""},
+                    )
+
+            self.assertEqual(200, lean.status_code)
+            self.assertEqual(200, refreshed.status_code)
+            self.assertEqual(200, full.status_code)
+            payload = lean.json()
+            self.assertEqual(
+                [block["source"] for block in payload["blocks"]],
+                [block["source"] for block in refreshed.json()["blocks"]],
+            )
+            self.assertEqual("coordinator", payload["agent"])
+            self.assertNotIn("request", payload)
+            self.assertNotIn("preview-secret", json.dumps(payload))
+            self.assertEqual(
+                [block["source"] for block in payload["blocks"]],
+                [block["source"] for block in full.json()["blocks"]],
+            )
+            self.assertLess(len(lean.content), len(full.content))
 
     def test_usage_series_projects_per_round_points_and_compactions(self) -> None:
         """Per-round journal facts become chart points without a runtime Agent."""

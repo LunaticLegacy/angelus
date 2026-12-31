@@ -2,11 +2,10 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
-import threading
 
-from ..settings_module.json_store import read_json, write_json
+from ..settings_module.json_store import document_write_lock, read_json, write_json
 from .models import PluginPermission, PluginRecord, PluginSettingScalar, PluginSettingValue
 
 
@@ -33,7 +32,9 @@ class PluginStore:
         self.package_root = (self.plugin_root / "package").resolve()
         self.data_root = self.plugin_root / "data"
         self._path = self.plugin_root / "registry.json"
-        self._lock = threading.RLock()
+        # Leaf write lock shared by every owner of this registry document; it
+        # covers the read-modify-write cycle only, never a state critical section.
+        self._write_lock = document_write_lock(self._path)
 
     def records(self) -> tuple[PluginRecord, ...]:
         """Return every persisted record in stable document order.
@@ -41,8 +42,8 @@ class PluginStore:
         Returns:
             Immutable plugin-record snapshot.
         """
-        with self._lock:
-            return self._read()
+        # Lock-free: the registry is published by an atomic rename.
+        return self._read()
 
     def get(self, plugin_id: str) -> PluginRecord | None:
         """Find one registered plugin by stable ID.
@@ -64,11 +65,40 @@ class PluginStore:
         Returns:
             Stored record.
         """
-        with self._lock:
+        with self._write_lock:
             records = [item for item in self._read() if item.id != record.id]
             records.append(record)
             self._write(tuple(records))
         return record
+
+    def update(self, plugin_id: str, change: Callable[[PluginRecord], PluginRecord]) -> PluginRecord:
+        """Atomically re-read and merge one plugin record.
+
+        The read, the caller's projection and the rewrite all happen inside the
+        document write lock, so a field another writer committed to this
+        registry can never be replaced by a stale snapshot.  That lock is a
+        leaf: ``change`` runs while it is held, so the projection must stay a
+        pure field rewrite and never acquire another Angelus lock.
+
+        Args:
+            plugin_id: Persisted plugin identity to modify.
+            change: Pure projection applied to the record read inside the lock.
+
+        Returns:
+            Persisted replacement record, at its previous document position.
+
+        Raises:
+            KeyError: If the registry no longer holds the plugin.
+        """
+        with self._write_lock:
+            records = list(self._read())
+            index = next((position for position, item in enumerate(records) if item.id == plugin_id), None)
+            if index is None:
+                raise KeyError(plugin_id)
+            replacement = change(records[index])
+            records[index] = replacement
+            self._write(tuple(records))
+        return replacement
 
     def _read(self) -> tuple[PluginRecord, ...]:
         """Decode the registered plugin document without executing packages.

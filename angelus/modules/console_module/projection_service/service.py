@@ -7,6 +7,7 @@ import hashlib
 import json
 import sqlite3
 import threading
+import time
 from collections import OrderedDict
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -72,6 +73,28 @@ class _CallJournalSource:
     journal: ExecutionJournal
 
 
+def _copy_block_payload(payload: dict[str, object]) -> dict[str, object]:
+    """Return a cache hit that a caller cannot mutate back into the cache.
+
+    Args:
+        payload: Cached block-rows projection owned by the service.
+
+    Returns:
+        Shallow-copied payload whose nested rows, sources and stats are fresh.
+    """
+    copy: dict[str, object] = dict(payload)
+    blocks = payload.get("blocks")
+    if isinstance(blocks, list):
+        copy["blocks"] = [dict(item) for item in blocks]
+    sources = payload.get("sources")
+    if isinstance(sources, list):
+        copy["sources"] = list(sources)
+    stats = payload.get("stats")
+    if isinstance(stats, dict):
+        copy["stats"] = dict(stats)
+    return copy
+
+
 class ConsoleProjectionService:
     def __init__(self, core: "AngelusCore") -> None:
         """Bind projections to the application's sole Session owner.
@@ -91,6 +114,18 @@ class ConsoleProjectionService:
         self._calls_lock = threading.RLock()
         self._CALLS_CACHE_LIMIT = 8
         self._CALLS_WINDOW_LIMIT = 500
+        # Block-order rows are read-only projections; the context checkpoint,
+        # run profile and plugin revision below invalidate them, so a reopened
+        # editor does not rebuild a whole Agent.  Composed rows also read
+        # slower-moving state (workspace listing, notes, peer prompts) that has
+        # no cheap fingerprint, so an entry expires after a few seconds instead
+        # of being trusted for the whole Session lifetime.
+        self._blocks_cache: OrderedDict[
+            tuple[str, str, str, str], tuple[float, dict[str, object]]
+        ] = OrderedDict()
+        self._blocks_lock = threading.RLock()
+        self._BLOCKS_CACHE_LIMIT = 16
+        self._BLOCKS_CACHE_TTL_SECONDS = 15.0
 
     def _session(self, session_id: str):
         """Resolve a Session or translate its absence into a domain lookup."""
@@ -1457,6 +1492,11 @@ class ConsoleProjectionService:
         any out-of-process writer) transparently invalidates it.  A prefix state
         is reused only while the path and execution identity are unchanged, so a
         rotated or recreated file can never mix into a stale cursor.
+
+        ``_steering_lock`` guards cache bookkeeping only: the durable journal
+        read (SQLite pages plus blob hydration) runs outside it.  The lock is
+        taken again to validate the prefix version the read was computed
+        against, and a prefix that moved meanwhile is never grafted onto.
         """
         signature = self._journal_signature(attempt)
         if signature is None:
@@ -1465,32 +1505,47 @@ class ConsoleProjectionService:
                 self._reduce_steering_event(records, event)
             return self._steering_records(records)
         path, size, execution = signature
-        with self._steering_lock:
-            cached = self._steering_cache.get(signature)
-            if cached is not None:
-                self._steering_cache.move_to_end(signature)
-                return cached
-            previous = self._steering_state
-            if previous is not None and previous[0] == path and previous[1] == execution:
-                state = previous[2]
-            else:
-                state = {"records": {}, "cursor": 0}
-            if size < state["cursor"]:
-                # The append-only file shrank (for example a rotation or an
-                # out-of-band rewrite), so the cached prefix no longer matches
-                # the durable bytes; discard it and re-read from the start.
-                state = {"records": {}, "cursor": 0}
-            if size > state["cursor"]:
-                for event in attempt.journal.events(after=state['cursor']):
-                    self._reduce_steering_event(state['records'], event)
+        recompute = False
+        while True:
+            with self._steering_lock:
+                cached = self._steering_cache.get(signature)
+                if cached is not None:
+                    self._steering_cache.move_to_end(signature)
+                    return cached
+                version = self._steering_state
+                reuse = (not recompute and version is not None and version[0] == path
+                         and version[1] == execution and size >= version[2]["cursor"])
+                if reuse:
+                    state, cursor = version[2], version[2]["cursor"]
+                else:
+                    # No reusable prefix: the path or execution identity changed,
+                    # or the append-only file shrank (a rotation or an
+                    # out-of-band rewrite), so the cached prefix no longer
+                    # matches the durable bytes; re-read from the start.
+                    state, cursor = {"records": {}, "cursor": 0}, 0
+            # Durable I/O: never under the projection lock.
+            events = list(attempt.journal.events(after=cursor)) if size > cursor else []
+            with self._steering_lock:
+                cached = self._steering_cache.get(signature)
+                if cached is not None:
+                    self._steering_cache.move_to_end(signature)
+                    return cached
+                if reuse and self._steering_state is not version:
+                    # Another caller advanced or reset the prefix while these
+                    # bytes were being read; recompute a self-contained state
+                    # instead of grafting the delta onto a different prefix.
+                    recompute = True
+                    continue
+                for event in events:
+                    self._reduce_steering_event(state["records"], event)
                 state["cursor"] = size
-            records = self._steering_records(state["records"])
-            self._steering_state = (path, execution, state)
-            self._steering_cache[signature] = records
-            self._steering_cache.move_to_end(signature)
-            while len(self._steering_cache) > self._STEERING_CACHE_LIMIT:
-                self._steering_cache.popitem(last=False)
-            return records
+                records = self._steering_records(state["records"])
+                self._steering_state = (path, execution, state)
+                self._steering_cache[signature] = records
+                self._steering_cache.move_to_end(signature)
+                while len(self._steering_cache) > self._STEERING_CACHE_LIMIT:
+                    self._steering_cache.popitem(last=False)
+                return records
 
     @staticmethod
     def _steering_image_references(value: object) -> list[dict[str, object]]:
@@ -1654,6 +1709,11 @@ class ConsoleProjectionService:
         writing swarm transparently invalidates it.  A prefix state is reused
         only while the path and execution identity are unchanged, so a rotated
         or recreated file can never mix into a stale cursor.
+
+        ``_calls_lock`` guards cache bookkeeping only: the durable journal read
+        (SQLite pages plus blob hydration) runs outside it.  The lock is taken
+        again to validate the prefix version the read was computed against, and
+        a prefix that moved meanwhile is never grafted onto.
         """
         signature = self._journal_signature(attempt)
         if signature is None:
@@ -1662,30 +1722,46 @@ class ConsoleProjectionService:
                 self._reduce_calls_event(state, event)
             return state
         path, size, execution = signature
-        with self._calls_lock:
-            cached = self._calls_cache.get(signature)
-            if cached is not None:
-                self._calls_cache.move_to_end(signature)
-                return cached
-            previous = self._calls_state
-            if previous is not None and previous[0] == path and previous[1] == execution:
-                state = previous[2]
-            else:
-                state = CallsState()
-            if size < state.cursor:
-                # The append-only file shrank (rotation or out-of-band rewrite),
-                # so the cached prefix no longer matches the durable bytes.
-                state = CallsState()
-            if size > state.cursor:
-                for event in attempt.journal.events(after=state.cursor):
+        recompute = False
+        while True:
+            with self._calls_lock:
+                cached = self._calls_cache.get(signature)
+                if cached is not None:
+                    self._calls_cache.move_to_end(signature)
+                    return cached
+                version = self._calls_state
+                reuse = (not recompute and version is not None and version[0] == path
+                         and version[1] == execution and size >= version[2].cursor)
+                if reuse:
+                    state, cursor = version[2], version[2].cursor
+                else:
+                    # No reusable prefix: the path or execution identity changed,
+                    # or the append-only file shrank (rotation or an out-of-band
+                    # rewrite), so the cached prefix no longer matches the
+                    # durable bytes; re-read from the start.
+                    state, cursor = CallsState(), 0
+            # Durable I/O: never under the projection lock.
+            events = list(attempt.journal.events(after=cursor)) if size > cursor else []
+            with self._calls_lock:
+                cached = self._calls_cache.get(signature)
+                if cached is not None:
+                    self._calls_cache.move_to_end(signature)
+                    return cached
+                if reuse and self._calls_state is not version:
+                    # Another caller advanced or reset the prefix while these
+                    # bytes were being read; recompute a self-contained state
+                    # instead of grafting the delta onto a different prefix.
+                    recompute = True
+                    continue
+                for event in events:
                     self._reduce_calls_event(state, event)
                 state.cursor = size
-            self._calls_state = (path, execution, state)
-            self._calls_cache[signature] = state
-            self._calls_cache.move_to_end(signature)
-            while len(self._calls_cache) > self._CALLS_CACHE_LIMIT:
-                self._calls_cache.popitem(last=False)
-            return state
+                self._calls_state = (path, execution, state)
+                self._calls_cache[signature] = state
+                self._calls_cache.move_to_end(signature)
+                while len(self._calls_cache) > self._CALLS_CACHE_LIMIT:
+                    self._calls_cache.popitem(last=False)
+                return state
 
     @staticmethod
     def _primary_call(agent: str, round_idx: int, sequence: int,
@@ -2196,6 +2272,109 @@ class ConsoleProjectionService:
         Raises:
             ConsoleDomainError: If the persisted checkpoint cannot be loaded.
         """
+        return self._compose_preview(
+            session_id, name, message, context_handler, include_request=True,
+        )
+
+    def context_blocks(
+        self,
+        session_id: str,
+        name: str,
+        context_handler: str | None = None,
+        fresh: bool = False,
+    ) -> dict[str, object]:
+        """Return only the block-order rows of one Agent's next request.
+
+        The order editor needs sources, sizes and flags, never the
+        composed request body: dropping it keeps a several-hundred-thousand
+        character history out of the response.  Rows are cached against
+        the inputs that can change them, and never while a run is active,
+        because a live attempt contributes a pending user turn.
+
+        Args:
+            session_id: Stable identity of the owning Session.
+            name: Agent role identity whose next request is composed.
+            context_handler: Optional unsaved handler id for a strategy
+                switch the editor is showing.
+            fresh: Whether to recompose instead of answering from the cache.
+                The operator's refresh button asks for this, because rows
+                can also change through inputs the key cannot see (an
+                external edit to the persisted transcript, for example).
+                A fresh read still overwrites the cached entry.
+
+        Returns:
+            Block rows, their sources and a signature, without ``request``.
+
+        Raises:
+            ConsoleDomainError: If the persisted checkpoint cannot be loaded.
+        """
+        if context_handler is not None and context_handler not in available_context_handlers():
+            raise ConsoleDomainError(f"unknown context handler: {context_handler}")
+        if self._run_active(session_id):
+            return self._compose_preview(session_id, name, "", context_handler, include_request=False)
+        key = self._blocks_cache_key(session_id, name, context_handler)
+        if not fresh:
+            with self._blocks_lock:
+                cached = self._blocks_cache.get(key)
+                if cached is not None:
+                    stamp, payload = cached
+                    if time.monotonic() - stamp <= self._BLOCKS_CACHE_TTL_SECONDS:
+                        self._blocks_cache.move_to_end(key)
+                        return _copy_block_payload(payload)
+                    del self._blocks_cache[key]
+        payload = self._compose_preview(session_id, name, "", context_handler, include_request=False)
+        with self._blocks_lock:
+            self._blocks_cache[key] = (time.monotonic(), payload)
+            self._blocks_cache.move_to_end(key)
+            while len(self._blocks_cache) > self._BLOCKS_CACHE_LIMIT:
+                self._blocks_cache.popitem(last=False)
+        return _copy_block_payload(payload)
+
+    def _run_active(self, session_id: str) -> bool:
+        """Return whether one execution attempt is live for this Session."""
+        session = self._session(session_id)
+        snapshot = session.execution.snapshot() if session.execution else None
+        return bool(snapshot and is_active_state(snapshot.state))
+
+    def _blocks_cache_key(
+        self, session_id: str, name: str, context_handler: str | None,
+    ) -> tuple[str, str, str, str]:
+        """Fingerprint every input that can change one Agent's block rows."""
+        try:
+            stat = self._context_path(session_id, name).stat()
+            stamp = f"{stat.st_size}:{stat.st_mtime_ns}"
+        except OSError:
+            stamp = "missing"
+        profile = json.dumps(
+            self._core.run_profiles.effective(session_id), sort_keys=True, default=str,
+        )
+        digest = hashlib.sha1(profile.encode("utf-8")).hexdigest()
+        return (
+            session_id, name, context_handler or "",
+            f"{stamp}:{digest}:{self._plugin_revision()}",
+        )
+
+    def _plugin_revision(self) -> str:
+        """Fingerprint plugin state that can add or drop composed block rows.
+
+        Returns:
+            Plugin manager revision, or ``"none"`` for a host without plugins.
+        """
+        manager = getattr(self._core, "plugin_manager", None)
+        if manager is None:
+            return "none"
+        return str(getattr(manager, "revision", "unknown"))
+
+    def _compose_preview(
+        self,
+        session_id: str,
+        name: str,
+        message: str,
+        context_handler: str | None,
+        *,
+        include_request: bool,
+    ) -> dict[str, object]:
+        """Compose one detached request preview, optionally without its body."""
         if context_handler is not None and context_handler not in available_context_handlers():
             raise ConsoleDomainError(f"unknown context handler: {context_handler}")
         agent = self._detached_preview_agent(
@@ -2233,9 +2412,15 @@ class ConsoleProjectionService:
                 tools=agent.tool_handler.get_all_tools(),
                 stream=agent.default_stream,
             )
-            request = snapshot.to_dict()
-            messages = request["messages"]
-            characters = len(json.dumps(messages, ensure_ascii=False))
+            # The order editor stops at the rows; only the inspector path pays
+            # for serialising the composed request.
+            request: dict[str, Any] | None = None
+            messages: list[Any] = []
+            characters = 0
+            if include_request:
+                request = snapshot.to_dict()
+                messages = request["messages"]
+                characters = len(json.dumps(messages, ensure_ascii=False))
             block_rows = agent.context_composer.describe(
                 snapshot=ContextSnapshot(
                     handler=agent.context_handler,
@@ -2304,20 +2489,24 @@ class ConsoleProjectionService:
                 "|".join(sorted(sources)).encode("utf-8")
             ).hexdigest()
             resolved_handler = context_handler or self._saved_context_handler(session_id)
-            return {
+            payload: dict[str, object] = {
                 "agent": name,
                 "context_handler": resolved_handler,
                 "sources": sources,
                 "source_signature": source_signature,
-                "request": request,
                 "blocks": blocks,
                 "stats": {
-                    "messages": len(messages),
-                    "characters": characters,
+                    "messages": len(messages) if include_request else len(block_rows),
+                    "characters": characters if include_request
+                    else sum(int(item["characters"]) for item in blocks),
                     "tool_schemas": len(snapshot.tools),
-                    "tool_schema_characters": len(json.dumps(snapshot.tools, ensure_ascii=False)),
+                    "tool_schema_characters": len(json.dumps(snapshot.tools, ensure_ascii=False))
+                    if include_request else 0,
                 },
             }
+            if include_request:
+                payload["request"] = request
+            return payload
         finally:
             agent.close()
 

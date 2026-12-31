@@ -529,6 +529,48 @@ class SessionArchiveTestCase(unittest.TestCase):
         self.assertNotEqual(self.session_id, result["id"])
         self.assertIsNone(result["project_id"])
 
+    def test_import_staging_failure_releases_reserved_session_key(self) -> None:
+        """A-07: a staging failure must not leak the reserved Session key."""
+        archived = self._archive()
+        service = self.core.session_archive
+        import_id, preview = self._stage(archived)
+        # The source Session still exists, so the import reserves a fresh ID.
+        target_id = preview["target"]["session_id"]
+        self.assertNotEqual(self.session_id, target_id)
+        # A foreign reservation must survive the failing import untouched.
+        foreign_key = service._import_key("f" * 32)
+        foreign_token = service._begin_job(
+            foreign_key,
+            "previewing",
+            SessionArchiveError("Session import is already in progress"),
+        )
+        self.addCleanup(service._end_job, foreign_key, foreign_token)
+        real_mkdtemp = tempfile.mkdtemp
+
+        def fail_import_staging(*args, **kwargs):
+            # Only the reservation-phase staging directory fails; archive
+            # validation keeps using its own temporary directory.
+            prefix = kwargs.get("prefix", args[1] if len(args) > 1 else None)
+            if prefix == ".import-":
+                raise OSError("staging unavailable")
+            return real_mkdtemp(*args, **kwargs)
+
+        with patch.object(tempfile, "mkdtemp", side_effect=fail_import_staging):
+            with self.assertRaises(SessionArchiveError):
+                service.import_staged(import_id)
+        # A leaked ("session", target_id) reservation would keep the key alive
+        # after the failure, so _session_exists() would report that ID forever.
+        self.assertEqual({foreign_key}, set(service._jobs))
+        self.assertFalse(service._session_exists(target_id))
+        self.assertTrue(service._end_job(foreign_key, foreign_token))
+
+        # The Session stays importable and the result exportable afterwards.
+        retry_id, _ = self._stage(archived)
+        result = service.import_staged(retry_id)
+        self.assertNotEqual(self.session_id, result["id"])
+        exported = service.export_session(result["id"])
+        self.assertEqual(result["id"], exported.manifest["session_id"])
+
     # ------------------------------------------------------------------
     # Validation and conflict/error mapping
     # ------------------------------------------------------------------

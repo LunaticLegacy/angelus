@@ -22,7 +22,7 @@ const KIMI_CODE_PROVIDER = "kimi-code";
 const KIMI_CODE_BASE_URL = "https://api.kimi.com/coding/v1";
 const KIMI_CODE_DEFAULT_MODEL = "kimi-for-coding";
 const KIMI_CODE_TEMPERATURE =1;
-const TOOL_ICONS = { knowledge: "⌘", planning: "✓", file_discovery: "⌕", shell: "›_", swarm: "✦", turn_control: "■" };
+const TOOL_ICONS = { knowledge: "⌘", planning: "✓", file_discovery: "⌕", shell: "›_", swarm: "⋈", turn_control: "■" };
 const agentSettingsIds = ["system-prompt", "temperature", "max-tokens", "thinking-mode", "reasoning-effort", "max-rounds", "max-retries", "request-timeout-seconds", "max-context-threshold", "compaction-output-max-tokens", "context-keep-recent", "context-handler", "max-swarm-agents", "session-memory-sessions"];
 /** Fields that describe the selected connector, not the run profile. */
 const connectorFieldIds = ["provider", "model", "api-url"];
@@ -56,6 +56,7 @@ export function createSettingsShell({ getActivePane, shell = {} } = {}) {
  const paneConnectorLoading = new Set();
  let profileWorkspaceId = "";
  let toolRegistryGroups = [];
+ let toolRegistryCatalog = [];
  let contextHandlerSpecs = [];
  let connectorWorkspace = null;
  let modelPicker = null;
@@ -97,7 +98,7 @@ export function createSettingsShell({ getActivePane, shell = {} } = {}) {
  const preferences = await settingsController.loadPreferences(target);
  if (!expectedSession || getSessionId(targetPane) === expectedSession) setConnectorId(preferences.default_connector_id || "", targetPane);
  } catch (error) {
- trace("加载会话连接器偏好失败", error.message);
+ trace(t("settings.connectorPrefsLoadFailed"), error.message);
  }
  }
  return target;
@@ -219,10 +220,10 @@ export function createSettingsShell({ getActivePane, shell = {} } = {}) {
  const target = (explicitPane ? getSessionId(targetPane) : profileWorkspaceId) || getSessionId(targetPane);
  const targetName = workspaceController?.getSessions?.().find((item) => item.id === target)?.name || target;
  if (status) status.innerHTML = scope?.value === "global"
- ? "<b>全局默认</b> · 新 Agent 会继承这些值。"
+ ? `<b>${t("settings.agentProfileGlobal")}</b> · ${t("settings.profileGlobalScopeHint")}`
  : profile.inherits_default
- ? `<b>${escapeHtml(targetName)} · 继承全局默认</b> · 有效值由默认档案提供。`
- : `<b>${escapeHtml(targetName)} · Coordinator 覆盖</b> · 正在编辑该会话的完整 Agent 档案。`;
+ ? `<b>${escapeHtml(targetName)} · ${t("settings.profileInheritGlobalLabel")}</b> · ${t("settings.profileInheritGlobalHint")}`
+ : `<b>${escapeHtml(targetName)} · ${t("settings.profileCoordinatorOverrideLabel")}</b> · ${t("settings.profileCoordinatorOverrideHint")}`;
  renderToolPermissions(settings.tool_permissions || {});
  renderMemorySessionPicker(targetPane);
  refreshComposer(targetPane);
@@ -250,27 +251,52 @@ export function createSettingsShell({ getActivePane, shell = {} } = {}) {
  /** Persist only completed field changes, leaving live typing responsive. */
  agentSettingsIds.forEach((id) => {
  lookup(id)?.addEventListener("change", () => {
- persistSettings().catch((error) => trace("保存运行档案失败", error.message));
+ persistSettings().catch((error) => trace(t("pane.runProfileSaveFailed"), error.message));
  });
  });
  // A completed edit of the connector's own fields is a pending connector
- // change rather than a profile change: it reaches disk through 保存 alone.
+ // change rather than a profile change: it reaches disk through Save alone.
  connectorFieldIds.forEach((id) => lookup(id)?.addEventListener("change", markConnectorDirty));
  }
 
  async function loadToolRegistry() {
  /** Load backend-registered capabilities instead of maintaining UI-only tools. */
  const catalog = await settingsController.loadTools();
- toolRegistryGroups = (catalog.categories || []).map((category) => ({
- id: category.id,
- icon: TOOL_ICONS[category.id] || "◇",
- title: category.title,
- note: category.description,
- tools: (category.tools || []).map((tool) => [tool.id, tool.title, tool.description]),
- }));
+ toolRegistryCatalog = catalog.categories || [];
+ rebuildToolRegistryGroups();
  const currentProfile = getCurrentProfile();
  if (currentProfile) renderToolPermissions(currentProfile.effective?.tool_permissions || {});
  refreshComposer();
+ }
+
+ /**
+  * Read one catalog label in the current locale.
+  *
+  * The backend owns which categories and Tools exist and exposes their stable
+  * ids, so the visible copy is looked up by that identity instead of by the
+  * backend wording: `tools.category.<id>.<field>` / `tools.tool.<id>.<field>`.
+  * An id without a host entry (plugin and MCP Tools) keeps the backend text,
+  * which is the author's own wording and must not be dropped.
+  */
+ function catalogLabel(kind, id, field, fallback) {
+ const key = `tools.${kind}.${id}.${field}`;
+ const value = t(key);
+ return value === key ? fallback : value;
+ }
+
+ /** Derive the rendered catalog from the backend records and the locale. */
+ function rebuildToolRegistryGroups() {
+ toolRegistryGroups = toolRegistryCatalog.map((category) => ({
+ id: category.id,
+ icon: TOOL_ICONS[category.id] || "◇",
+ title: catalogLabel("category", category.id, "title", category.title),
+ note: catalogLabel("category", category.id, "description", category.description),
+ tools: (category.tools || []).map((tool) => [
+ tool.id,
+ catalogLabel("tool", tool.id, "title", tool.title),
+ catalogLabel("tool", tool.id, "description", tool.description),
+ ]),
+ }));
  }
 
  function renderToolPermissions(policy) {
@@ -281,15 +307,15 @@ export function createSettingsShell({ getActivePane, shell = {} } = {}) {
  const tools = policy.tools || {};
  target.className = "permission-cards";
  const availableGroups = toolRegistryGroups;
- target.innerHTML = `<aside class="permission-summary"><span>权限规则</span><p>类别和单工具必须同时开启。此列表只显示当前后端已注册的工具。</p></aside>${availableGroups.map((group) => {
+ target.innerHTML = `<aside class="permission-summary"><span>${t("settings.permissionSummaryTitle")}</span><p>${t("settings.permissionSummaryHint")}</p></aside>${availableGroups.map((group) => {
  const enabled = categories[group.id] === true;
- return `<section class="permission-card ${enabled ? "is-enabled" : "is-disabled"}"><header><span class="permission-icon">${group.icon}</span><div><h4>${group.title}</h4><p>${group.note}</p></div><label class="permission-master"><input type="checkbox" data-permission-category="${group.id}" ${enabled ? "checked" : ""}/><span>启用类别</span></label></header><div class="permission-tool-list">${group.tools.map(([id, title, note]) => `<label class="permission-tool"><span><strong>${title}</strong><small>${note}</small></span><input type="checkbox" data-permission-tool="${id}" ${tools[id] === true ? "checked" : ""} aria-label="${title}"/></label>`).join("")}</div></section>`;
+ return `<section class="permission-card ${enabled ? "is-enabled" : "is-disabled"}"><header><span class="permission-icon">${group.icon}</span><div><h4>${group.title}</h4><p>${group.note}</p></div><label class="permission-master"><input type="checkbox" data-permission-category="${group.id}" ${enabled ? "checked" : ""}/><span>${t("settings.permissionEnableCategory")}</span></label></header><div class="permission-tool-list">${group.tools.map(([id, title, note]) => `<label class="permission-tool"><span><strong>${title}</strong><small>${note}</small></span><input type="checkbox" data-permission-tool="${id}" ${tools[id] === true ? "checked" : ""} aria-label="${title}"/></label>`).join("")}</div></section>`;
  }).join("")}`;
  target.querySelectorAll("input").forEach((input) => input.addEventListener("change", () => {
  const patch = input.dataset.permissionCategory
  ? { category: input.dataset.permissionCategory, enabled: input.checked }
  : { tool: input.dataset.permissionTool, enabled: input.checked };
- applyToolPermission(patch).catch((error) => trace("保存工具权限失败", error.message));
+ applyToolPermission(patch).catch((error) => trace(t("pane.toolPermissionSaveFailed"), error.message));
  }));
  }
 
@@ -327,7 +353,7 @@ export function createSettingsShell({ getActivePane, shell = {} } = {}) {
  const isKimi = provider.value === KIMI_CODE_PROVIDER;
  hint.hidden = !isKimi;
  hint.textContent = isKimi
- ? "已使用 Kimi Code 的 OpenAI 兼容接口。请填写 Kimi Code Console 创建的 API Key；它不能与 Kimi 开放平台 Key 混用。该模型只接受温度 1，已自动锁定。"
+ ? t("settings.kimiCodeHint")
  : "";
  }
 
@@ -376,10 +402,10 @@ export function createSettingsShell({ getActivePane, shell = {} } = {}) {
  const item = sessions.find((candidate) => candidate.id === id);
  return `<button type="button" class="memory-session-chip" data-memory-session="${escapeHtml(id)}">${escapeHtml(item?.name || id)} ×</button>`;
  }).join("")
- : '<span class="memory-session-empty">未授权其他会话</span>';
+ : '<span class="memory-session-empty">${t("settings.memoryNoOtherSessions")}</span>';
  options.innerHTML = candidates.length
  ? candidates.map((item) => `<button type="button" class="memory-session-option ${chosen.includes(item.id) ? "selected" : ""}" data-memory-session="${escapeHtml(item.id)}"><strong>${escapeHtml(item.name)}</strong><small>${escapeHtml(item.id)}</small></button>`).join("")
- : '<p class="memory-session-empty">没有匹配的会话</p>';
+ : '<p class="memory-session-empty">${t("settings.memoryNoMatches")}</p>';
  document.querySelectorAll("[data-memory-session]").forEach((button) => button.addEventListener("click", () => {
  const id = button.dataset.memorySession;
  const next = chosen.includes(id) ? chosen.filter((item) => item !== id) : [...chosen, id];
@@ -390,7 +416,7 @@ export function createSettingsShell({ getActivePane, shell = {} } = {}) {
  }));
  }
 
- /** Mark the connector editor as carrying changes 保存 has not written yet. */
+ /** Mark the connector editor as carrying changes Save has not written yet. */
  function markConnectorDirty() { connectorWorkspace?.markDirty(); }
 
  /** Binding a saved connector never replaces the independent editor draft. */
@@ -437,7 +463,7 @@ export function createSettingsShell({ getActivePane, shell = {} } = {}) {
  const pane = resolvePane();
  showSettingsSection(section);
  if (dialog && !dialog.open) dialog.showModal();
- restoreSettings(pane).then(() => loadConnectors(getConnectorId(pane), pane)).catch((error) => trace("加载设置失败", error.message));
+ restoreSettings(pane).then(() => loadConnectors(getConnectorId(pane), pane)).catch((error) => trace(t("settings.loadFailed"), error.message));
  }
 
  function openConnectorDialog() { openSettings("connection"); connectorWorkspace?.newDraft(); }
@@ -531,7 +557,7 @@ export function createSettingsShell({ getActivePane, shell = {} } = {}) {
  /** Load the selectable context handlers once; the labels follow the locale. */
  async function loadContextHandlers() {
  try { await settingsController.loadContextCatalog(); }
- catch (error) { trace("上下文管理器列表加载失败", error.message); }
+ catch (error) { trace(t("settings.contextHandlersLoadFailed"), error.message); }
  }
 
  function confirmConnectorLeave() {
@@ -625,7 +651,7 @@ export function createSettingsShell({ getActivePane, shell = {} } = {}) {
  // binding in that mixed-version window.
  lookup("profile-scope")?.addEventListener("change", () => {
  const pane = resolvePane();
- restoreSettings(pane).then(() => loadConnectors(getConnectorId(pane), pane)).catch((error) => trace("加载运行档案失败", error.message));
+ restoreSettings(pane).then(() => loadConnectors(getConnectorId(pane), pane)).catch((error) => trace(t("pane.profileLoadFailed"), error.message));
  });
  lookup("restore-profile-inheritance")?.addEventListener("click", async () => {
  if (lookup("profile-scope")?.value === "global") return;
@@ -636,7 +662,7 @@ export function createSettingsShell({ getActivePane, shell = {} } = {}) {
  if (getSessionId(pane) === target) applyProfile(profile, pane, target);
  await loadConnectors(getConnectorId(pane), pane);
  } catch (error) {
- trace("恢复默认档案失败", error.message);
+ trace(t("settings.profileResetFailed"), error.message);
  }
  });
  lookup("new-connector")?.addEventListener("click", openConnectorDialog);
@@ -647,7 +673,7 @@ export function createSettingsShell({ getActivePane, shell = {} } = {}) {
  lookup("session-memory-search")?.addEventListener("input", renderMemorySessionPicker);
  lookup("cancel-new-connector")?.addEventListener("click", () => lookup("new-connector-dialog")?.close());
  lookup("context-handler")?.addEventListener("change", () => renderContextHandlerOptions());
- lookup("context-handler-settings")?.addEventListener("change", () => persistSettings().catch((error) => trace("上下文设置保存失败", error.message)));
+ lookup("context-handler-settings")?.addEventListener("change", () => persistSettings().catch((error) => trace(t("settings.contextSettingsSaveFailed"), error.message)));
  lookup("model")?.addEventListener("input", updateModelSummary);
  lookup("provider")?.addEventListener("change", () => { applyProviderPreset(); updateModelSummary(); });
 
@@ -655,6 +681,9 @@ export function createSettingsShell({ getActivePane, shell = {} } = {}) {
  }
 
  function localeChanged() {
+ rebuildToolRegistryGroups();
+ const currentProfile = getCurrentProfile();
+ if (currentProfile) renderToolPermissions(currentProfile.effective?.tool_permissions || {});
  renderLanguageCoverage();
  renderContextHandlerOptions();
  modelPicker?.refresh();

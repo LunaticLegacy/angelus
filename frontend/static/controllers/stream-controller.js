@@ -1,4 +1,5 @@
-/** Identify one round within a pane's current run. */
+
+import { t } from "../i18n.js";/** Identify one round within a pane's current run. */
 export function streamRoundKey(agent, data) {
   const round = data?.round;
   if (round == null || round === "" || !Number.isSafeInteger(Number(round)) || Number(round) < 1) return null;
@@ -64,7 +65,7 @@ export function createStreamController({ chatView }) {
         ...previous,
         call_id: id,
         raw_arguments: (previous.raw_arguments || "") + delta,
-        status: previous.status || "参数生成中",
+        status: previous.status || t("pane.generatingArgs"),
       });
       // A late argument chunk should not redraw a card with complete arguments.
       if (previous.arguments === undefined) state.changedTools.add(id);
@@ -92,7 +93,7 @@ export function createStreamController({ chatView }) {
     if (!Array.isArray(data.tool_calls)) return;
     for (const tool of data.tool_calls) {
       if (!tool || typeof tool !== "object") continue;
-      const status = completed ? (tool.ok === false ? "失败" : "已完成") : "准备执行";
+      const status = completed ? (tool.ok === false ? t("runtime.stepFailed") : t("runtime.completed")) : t("pane.readyToRun");
       updateTool(agent, {
         ...tool,
         round: data.round,

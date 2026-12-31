@@ -7,7 +7,6 @@ import json
 import os
 import re
 import sqlite3
-import threading
 import time
 from collections.abc import Callable
 from contextlib import closing
@@ -15,6 +14,7 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+from ...lock_pool import LockPool, PooledLock
 from ..settings_module.json_store import read_json, write_json
 from ..session_module import validate_session_id
 
@@ -23,15 +23,24 @@ class SessionMemoryError(ValueError):
     """Safe rejection of an invalid or unauthorized memory operation."""
 
 
-_SESSION_LOCKS: dict[Path, threading.RLock] = {}
-_SESSION_LOCKS_GUARD = threading.Lock()
+# Bounded pool of per-session locks.  An idle session path is evicted once
+# the pool exceeds its limit; a path whose lock is held or awaited never is, so
+# one memory root can never be protected by two locks at once.
+_SESSION_LOCKS = LockPool("session_memory_module.session_locks")
 
 
-def _lock_for_path(path: Path) -> threading.RLock:
-    """Return the process-local lock shared by every store for one session path."""
-    key = path.resolve()
-    with _SESSION_LOCKS_GUARD:
-        return _SESSION_LOCKS.setdefault(key, threading.RLock())
+def _lock_for_path(path: Path) -> PooledLock:
+    """Return the handle for the process-local lock of one session memory path.
+
+    Args:
+        path: Session memory root that owns the manifests and handoffs.
+
+    Returns:
+        A handle that resolves the path's shared reentrant lock on every
+        ``with`` and pins its pool entry only while this thread holds or awaits
+        it.
+    """
+    return _SESSION_LOCKS.borrow(path.resolve())
 
 
 class SessionMemoryStore:
@@ -41,57 +50,80 @@ class SessionMemoryStore:
         self._root = state_root / "sessions"
         self._project_root = project_root
 
-    def _lock_for(self, session_id: str) -> threading.RLock:
+    def _lock_for(self, session_id: str) -> PooledLock:
         """Return the process-wide lock for one Session's memory files."""
         return _lock_for_path(self._session_root(session_id))
 
     def snapshot(self, session_id: str) -> dict[str, Any]:
+        """Collect current state and publish it as one immutable manifest.
+
+        Collection reads SQLite rows, decompresses tool-result artifacts and
+        hashes their bytes, so it runs entirely before the lock is taken.  The
+        critical section only allocates the next generation and publishes both
+        manifest documents; keeping those two steps indivisible is what gives
+        concurrent snapshots distinct, monotonically published generations.
+        """
+        root = self._session_root(session_id)
+        evidence = self._context_evidence(root)
+        artifacts = self._artifacts(root, session_id)
         with self._lock_for(session_id):
-            root = self._session_root(session_id)
             latest = read_json(root / "memory-manifest.json", {})
             generation = int(latest.get("generation", 0)) + 1 if isinstance(latest, dict) else 1
-            evidence = self._context_evidence(root)
-            artifacts = self._artifacts(root, session_id)
             manifest = {"schema_version": 1, "session_id": session_id, "generation": generation,
                         "created_at": time.time(), "evidence": evidence, "artifacts": artifacts}
             write_json(root / f"memory-manifest.{generation}.json", manifest)
             write_json(root / "memory-manifest.json", manifest)
-            return manifest
+        return manifest
 
     def manifest(self, session_id: str, generation: int | None = None) -> dict[str, Any]:
-        with self._lock_for(session_id):
-            root = self._session_root(session_id)
-            path = root / (f"memory-manifest.{generation}.json" if generation else "memory-manifest.json")
-            value = read_json(path, None)
-            if not isinstance(value, dict):
-                return self.snapshot(session_id) if generation is None else self._missing()
-            return value
+        """Read one published manifest without blocking snapshot publication.
+
+        Every manifest is published by an atomic replace and each generation
+        document is immutable once written, so a plain read already observes a
+        complete manifest; falling back to a new snapshot keeps its own short
+        critical section.
+        """
+        root = self._session_root(session_id)
+        path = root / (f"memory-manifest.{generation}.json" if generation else "memory-manifest.json")
+        value = read_json(path, None)
+        if not isinstance(value, dict):
+            return self.snapshot(session_id) if generation is None else self._missing()
+        return value
 
     def create_handoff(self, session_id: str, handoff: dict[str, Any]) -> dict[str, Any]:
+        if not isinstance(handoff, dict):
+            raise SessionMemoryError("handoff must be an object")
+        # The source manifest is collected and published by the snapshot path,
+        # which owns its own short critical section.
+        manifest = self.snapshot(session_id)
+        handoff_id = str(handoff.get("handoff_id") or uuid4().hex)
+        if not handoff_id.replace("-", "").replace("_", "").isalnum():
+            raise SessionMemoryError("invalid handoff id")
+        value = {**handoff, "schema_version": 1, "handoff_id": handoff_id,
+                 "source": {"session_id": session_id, "generation": manifest["generation"]},
+                 "created_at": time.time()}
+        path = self._session_root(session_id) / "handoffs" / f"{handoff_id}.json"
         with self._lock_for(session_id):
-            if not isinstance(handoff, dict):
-                raise SessionMemoryError("handoff must be an object")
-            manifest = self.snapshot(session_id)
-            handoff_id = str(handoff.get("handoff_id") or uuid4().hex)
-            if not handoff_id.replace("-", "").replace("_", "").isalnum():
-                raise SessionMemoryError("invalid handoff id")
-            value = {**handoff, "schema_version": 1, "handoff_id": handoff_id,
-                     "source": {"session_id": session_id, "generation": manifest["generation"]},
-                     "created_at": time.time()}
-            path = self._session_root(session_id) / "handoffs" / f"{handoff_id}.json"
+            # Handoffs are immutable, so the existence check and the publish
+            # stay one indivisible step: a concurrent creator using the same id
+            # is rejected instead of overwriting a stored handoff.
             if path.exists():
                 raise SessionMemoryError("handoff is immutable and already exists")
             write_json(path, value)
-            return value
+        return value
 
     def read_handoff(self, session_id: str, handoff_id: str) -> dict[str, Any]:
-        with self._lock_for(session_id):
-            if not handoff_id.replace("-", "").replace("_", "").isalnum():
-                raise SessionMemoryError("invalid handoff id")
-            value = read_json(self._session_root(session_id) / "handoffs" / f"{handoff_id}.json", None)
-            if not isinstance(value, dict):
-                raise SessionMemoryError("handoff not found")
-            return value
+        """Return one stored handoff without blocking handoff publication.
+
+        A handoff document is immutable and published by an atomic replace, so
+        a plain read observes either the complete handoff or no file at all.
+        """
+        if not handoff_id.replace("-", "").replace("_", "").isalnum():
+            raise SessionMemoryError("invalid handoff id")
+        value = read_json(self._session_root(session_id) / "handoffs" / f"{handoff_id}.json", None)
+        if not isinstance(value, dict):
+            raise SessionMemoryError("handoff not found")
+        return value
 
     def copy_artifact(self, source_session: str, artifact_id: str, target_session: str) -> dict[str, Any]:
         manifest = self.manifest(source_session)

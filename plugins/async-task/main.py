@@ -247,6 +247,114 @@ def _normalize_task_id(value: object) -> str:
     return value.strip()
 
 
+class _DescriptorLease:
+    """Stable reference to one descriptor taken while a lock is held.
+
+    ``os.dup`` binds the lease to the open file description instead of the
+    integer descriptor number, so a worker that closes the original descriptor
+    and a new task that reuses the freed number cannot redirect a pending
+    write. The lease also remembers the number it was taken from so callers can
+    re-check that their own registration is still the current one.
+    """
+
+    __slots__ = ("_fd", "_owned", "_source_fd", "_identity")
+
+    def __init__(self, fd: int, *, owned: bool, source_fd: int) -> None:
+        """Create one lease.
+
+        Args:
+            fd: Descriptor used for the blocking I/O.
+            owned: Whether ``fd`` is a private duplicate to close on release.
+            source_fd: Registered descriptor number the lease was taken from.
+        """
+        self._fd = fd
+        self._owned = owned
+        self._source_fd = source_fd
+        try:
+            stat = os.fstat(fd)
+        except (OSError, ValueError):
+            self._identity: tuple[int, int] | None = None
+        else:
+            self._identity = (stat.st_dev, stat.st_ino)
+
+    @property
+    def fd(self) -> int:
+        """Descriptor to pass to ``select`` and ``os.write``."""
+        return self._fd
+
+    @property
+    def source_fd(self) -> int:
+        """Registered descriptor number this lease was taken from."""
+        return self._source_fd
+
+    @property
+    def owned(self) -> bool:
+        """Whether the lease owns a private duplicate."""
+        return self._owned
+
+    def verify(self) -> bool:
+        """Report whether the leased descriptor still opens the same object.
+
+        Returns:
+            ``True`` while the descriptor is open and, on platforms that
+            report a stable identity, still refers to the leased object.
+        """
+        try:
+            stat = os.fstat(self._fd)
+        except (OSError, ValueError):
+            return False
+        if self._identity is None:
+            return True
+        return (stat.st_dev, stat.st_ino) == self._identity
+
+    def close(self) -> None:
+        """Release an owned duplicate; borrowed descriptors stay untouched."""
+        fd, self._fd = self._fd, -1
+        if not self._owned or fd < 0:
+            return
+        try:
+            os.close(fd)
+        except OSError:
+            pass
+
+
+def _lease_descriptor(fd: int) -> _DescriptorLease | None:
+    """Take a lease on a descriptor that another thread may close meanwhile.
+
+    The caller must hold the lock that guards ``fd`` so the descriptor is still
+    open here; everything after the lease may run outside that lock.
+
+    Args:
+        fd: Registered descriptor number.
+
+    Returns:
+        Descriptor lease, or ``None`` when the descriptor is already closed.
+
+    Note:
+        ``os.dup`` pins the open file description, so the lease survives a
+        concurrent ``os.close`` and can never follow a reused descriptor
+        number. POSIX PTY masters and pipe descriptors support it, and Windows
+        CRT descriptors taken from ``os.pipe`` or ``Popen.stdin`` support it as
+        well. Where duplication is unavailable or refused the lease falls back
+        to the borrowed descriptor (``owned`` is ``False``): the previous
+        behaviour, including the residual number-reuse hazard, is kept and only
+        :meth:`_DescriptorLease.verify` can detect it. A live lease also keeps
+        the underlying object open for at most ``INPUT_WRITE_TIMEOUT_SECONDS``,
+        which is the longest any caller holds one.
+    """
+    try:
+        duplicate = os.dup(fd)
+    except (OSError, ValueError):
+        pass
+    else:
+        return _DescriptorLease(duplicate, owned=True, source_fd=fd)
+    try:
+        os.fstat(fd)
+    except (OSError, ValueError):
+        return None
+    return _DescriptorLease(fd, owned=False, source_fd=fd)
+
+
 class _TaskStore:
     """SQLite metadata and output-file layout owned by one plugin instance."""
 
@@ -794,6 +902,7 @@ class TaskService:
         clean_id = _normalize_task_id(task_id)
         if not clean_id:
             return {"ok": False, "error": "task_id is required"}
+        process: subprocess.Popen[bytes] | None = None
         with self._lock:
             row = self._store.get(clean_id)
             if row is None:
@@ -820,22 +929,29 @@ class TaskService:
             if row["status"] == "running":
                 self._store.request_cancel(clean_id)
                 process = self._active.get(clean_id)
-                if process is not None:
-                    self._signal_terminate(process)
+            else:
                 updated = self._store.get(clean_id)
                 return {
                     "ok": True,
-                    "cancelled": True,
+                    "cancelled": False,
                     "task": self._summary(updated),
-                    "message": "cancellation requested; query task status for completion",
+                    "message": f"task is already {updated['status']}",
                 }
+        # The OS termination request (on Windows taskkill waits up to 2s) is
+        # issued outside self._lock so concurrent status/cancel callers are not
+        # blocked; the process reference was snapshotted under the lock and the
+        # cancellation is already persisted, so repeating this call stays
+        # idempotent.
+        if process is not None:
+            self._signal_terminate(process)
+        with self._lock:
             updated = self._store.get(clean_id)
-            return {
-                "ok": True,
-                "cancelled": False,
-                "task": self._summary(updated),
-                "message": f"task is already {updated['status']}",
-            }
+        return {
+            "ok": True,
+            "cancelled": True,
+            "task": self._summary(updated),
+            "message": "cancellation requested; query task status for completion",
+        }
 
     def write_input(
         self,
@@ -885,34 +1001,24 @@ class TaskService:
                 "task": self._summary(row),
             }
         data = payload_text.encode("utf-8")
-        if mode == "pty":
-            with self._lock:
-                fd = self._pty_fds.get(clean_id)
-            if fd is None:
-                return {
-                    "ok": False,
-                    "error": "task input is not available",
-                    "task": self._summary(row),
-                }
-            written = self._write_fd(fd, data)
-        else:
-            with self._lock:
-                process = self._active.get(clean_id)
-            stream = getattr(process, "stdin", None) if process is not None else None
-            if stream is None:
-                return {
-                    "ok": False,
-                    "error": "task input is not available",
-                    "task": self._summary(row),
-                }
-            try:
-                written = self._write_fd(stream.fileno(), data)
-            except (OSError, ValueError) as exc:
-                return {
-                    "ok": False,
-                    "error": f"cannot write input: {exc}",
-                    "task": self._summary(row),
-                }
+        # The descriptor is leased under self._lock and the blocking
+        # select/write runs outside it, so a worker that closes the descriptor
+        # and a new task that reuses the number cannot steal these bytes.
+        lease = self._lease_input_descriptor(clean_id, mode)
+        if lease is None:
+            return {
+                "ok": False,
+                "error": "task input is not available",
+                "task": self._summary(row),
+            }
+        try:
+            written = self._write_leased(clean_id, mode, lease, data)
+        except (OSError, ValueError) as exc:
+            return {
+                "ok": False,
+                "error": f"cannot write input: {exc}",
+                "task": self._summary(row),
+            }
         if written is None or written <= 0:
             return {
                 "ok": False,
@@ -942,6 +1048,7 @@ class TaskService:
         clean_id = _normalize_task_id(task_id)
         if not clean_id:
             return {"ok": False, "error": "task_id is required"}
+        process: subprocess.Popen[bytes] | None = None
         with self._lock:
             row = self._store.get(clean_id)
             if row is None:
@@ -960,46 +1067,45 @@ class TaskService:
                     "task": self._summary(row),
                 }
             if mode == "pty":
-                fd = self._pty_fds.get(clean_id)
-                if fd is None:
+                if self._pty_fds.get(clean_id) is None:
                     return {
                         "ok": False,
                         "error": "task input is not available",
                         "task": self._summary(row),
                     }
-                written = self._write_fd(fd, b"\x03")
-                if written is None or written <= 0:
+            else:
+                if os.name != "posix":
                     return {
                         "ok": False,
-                        "error": "task did not accept interrupt in time",
+                        "error": "pipe interrupt is only available on POSIX platforms",
                         "task": self._summary(row),
                     }
-                return {
-                    "ok": True,
-                    "task_id": clean_id,
-                    "input_mode": mode,
-                    "interrupted": True,
-                    "task": self._summary(row),
-                }
-            if os.name != "posix":
-                return {
-                    "ok": False,
-                    "error": "pipe interrupt is only available on POSIX platforms",
-                    "task": self._summary(row),
-                }
-            process = self._active.get(clean_id)
-            if process is None or process.poll() is not None:
+                process = self._active.get(clean_id)
+                if process is None or process.poll() is not None:
+                    return {
+                        "ok": False,
+                        "error": "task input is not available",
+                        "task": self._summary(row),
+                    }
+        # The blocking OS work -- select + write for a PTY descriptor, killpg
+        # for a pipe task -- runs outside self._lock so a descriptor that is
+        # not writable for INPUT_WRITE_TIMEOUT_SECONDS cannot stall status or
+        # cancel calls. The process was snapshotted above and the PTY
+        # descriptor is leased under the lock, so a worker that closes it and a
+        # new task that reuses the number cannot steal the Ctrl-C byte.
+        if mode == "pty":
+            lease = self._lease_input_descriptor(clean_id, mode)
+            if lease is None:
                 return {
                     "ok": False,
                     "error": "task input is not available",
                     "task": self._summary(row),
                 }
-            try:
-                os.killpg(process.pid, signal.SIGINT)
-            except (OSError, ProcessLookupError) as exc:
+            written = self._write_leased(clean_id, mode, lease, b"\x03")
+            if written is None or written <= 0:
                 return {
                     "ok": False,
-                    "error": f"cannot interrupt task: {exc}",
+                    "error": "task did not accept interrupt in time",
                     "task": self._summary(row),
                 }
             return {
@@ -1009,6 +1115,102 @@ class TaskService:
                 "interrupted": True,
                 "task": self._summary(row),
             }
+        if process is None:  # pragma: no cover - the locked block returns above
+            return {
+                "ok": False,
+                "error": "task input is not available",
+                "task": self._summary(row),
+            }
+        try:
+            os.killpg(process.pid, signal.SIGINT)
+        except (OSError, ProcessLookupError) as exc:
+            return {
+                "ok": False,
+                "error": f"cannot interrupt task: {exc}",
+                "task": self._summary(row),
+            }
+        return {
+            "ok": True,
+            "task_id": clean_id,
+            "input_mode": mode,
+            "interrupted": True,
+            "task": self._summary(row),
+        }
+
+    def _current_input_fd(self, task_id: str, mode: str) -> int | None:
+        """Return the registered stdin-side descriptor of one task.
+
+        Must be called with ``self._lock`` held.
+
+        Args:
+            task_id: Task identifier.
+            mode: Input mode of the task (``pty`` or ``pipe``).
+
+        Returns:
+            Registered descriptor number, or ``None`` when the task has none.
+        """
+        if mode == "pty":
+            return self._pty_fds.get(task_id)
+        process = self._active.get(task_id)
+        stream = getattr(process, "stdin", None) if process is not None else None
+        if stream is None:
+            return None
+        try:
+            return stream.fileno()
+        except (OSError, ValueError):
+            return None
+
+    def _lease_input_descriptor(self, task_id: str, mode: str) -> _DescriptorLease | None:
+        """Lease the stdin-side descriptor of one task while holding the lock.
+
+        The lookup and the duplication share one critical section, so the lease
+        is always taken from a descriptor the worker still owns. The blocking
+        select/write that follows runs outside ``self._lock``.
+
+        Args:
+            task_id: Task identifier.
+            mode: Input mode of the task (``pty`` or ``pipe``).
+
+        Returns:
+            Descriptor lease, or ``None`` when the task has no usable
+            descriptor.
+        """
+        with self._lock:
+            fd = self._current_input_fd(task_id, mode)
+            if fd is None:
+                return None
+            return _lease_descriptor(fd)
+
+    def _write_leased(
+        self,
+        task_id: str,
+        mode: str,
+        lease: _DescriptorLease,
+        data: bytes,
+    ) -> int | None:
+        """Write to a leased descriptor outside the lock, then release it.
+
+        Args:
+            task_id: Task identifier.
+            mode: Input mode of the task (``pty`` or ``pipe``).
+            lease: Lease taken by :meth:`_lease_input_descriptor`.
+            data: Encoded payload.
+
+        Returns:
+            Number of bytes written, or ``None`` when the registration was
+            reclaimed before the write or the descriptor accepted nothing
+            within ``INPUT_WRITE_TIMEOUT_SECONDS``.
+        """
+        try:
+            with self._lock:
+                current = self._current_input_fd(task_id, mode) == lease.source_fd
+            if not current or not lease.verify():
+                # The task finished between the snapshot and the write: report
+                # failure instead of sending bytes to a retired descriptor.
+                return None
+            return self._write_fd(lease.fd, data)
+        finally:
+            lease.close()
 
     @staticmethod
     def _write_fd(fd: int, data: bytes) -> int | None:

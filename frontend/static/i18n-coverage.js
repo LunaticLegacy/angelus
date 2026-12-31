@@ -3,371 +3,42 @@ export default {
   "schema": 1,
   "generatedBy": "scripts/check_i18n_coverage.py",
   "overall": {
-    "percent": 47.1,
-    "displayPercent": 47,
-    "covered": 695,
-    "uncovered": 782,
-    "total": 1477,
-    "uncoveredTemplate": 167,
-    "uncoveredScript": 615,
-    "templateCovered": 135,
-    "templateRuntimeCovered": 20
+    "percent": 100.0,
+    "displayPercent": 100,
+    "covered": 1445,
+    "uncovered": 0,
+    "total": 1445,
+    "uncoveredTemplate": 0,
+    "uncoveredScript": 0,
+    "templateCovered": 364,
+    "templateRuntimeCovered": 2
   },
   "keys": {
-    "total": 714,
-    "used": 695,
-    "unused": 19,
-    "literal": 383
+    "total": 1446,
+    "used": 1445,
+    "unused": 1,
+    "literal": 918
   },
   "locales": {
     "zh-CN": {
-      "translated": 714,
-      "total": 714,
+      "translated": 1446,
+      "total": 1446,
       "percent": 100.0
     },
     "en": {
-      "translated": 714,
-      "total": 714,
+      "translated": 1446,
+      "total": 1446,
       "percent": 100.0
     }
   },
-  "areas": [
-    {
-      "id": "shell",
-      "count": 307
-    },
-    {
-      "id": "template",
-      "count": 167
-    },
-    {
-      "id": "chat",
-      "count": 96
-    },
-    {
-      "id": "externalHub",
-      "count": 89
-    },
-    {
-      "id": "notes",
-      "count": 74
-    },
-    {
-      "id": "runtime",
-      "count": 48
-    },
-    {
-      "id": "other",
-      "count": 1
-    }
-  ],
-  "topFiles": [
-    {
-      "file": "controllers/session-pane-controller.js",
-      "count": 167
-    },
-    {
-      "file": "templates/index.html",
-      "count": 167
-    },
-    {
-      "file": "components/external-agent-hub-view.js",
-      "count": 56
-    },
-    {
-      "file": "controllers/app-shell-controller.js",
-      "count": 53
-    },
-    {
-      "file": "components/notes-view.js",
-      "count": 50
-    },
-    {
-      "file": "controllers/session-dialogs-controller.js",
-      "count": 45
-    },
-    {
-      "file": "slash.js",
-      "count": 39
-    },
-    {
-      "file": "external-agents.js",
-      "count": 33
-    },
-    {
-      "file": "components/chat-view.js",
-      "count": 31
-    },
-    {
-      "file": "components/note-index-settings.js",
-      "count": 24
-    },
-    {
-      "file": "controllers/agent-state-controller.js",
-      "count": 21
-    },
-    {
-      "file": "plugins.js",
-      "count": 18
-    },
-    {
-      "file": "controllers/settings-shell-controller.js",
-      "count": 16
-    },
-    {
-      "file": "components/image-composer.js",
-      "count": 9
-    },
-    {
-      "file": "components/task-plan-view.js",
-      "count": 7
-    },
-    {
-      "file": "components/trace-view.js",
-      "count": 7
-    }
-  ],
-  "files": [
-    {
-      "file": "controllers/session-pane-controller.js",
-      "count": 167
-    },
-    {
-      "file": "templates/index.html",
-      "count": 167
-    },
-    {
-      "file": "components/external-agent-hub-view.js",
-      "count": 56
-    },
-    {
-      "file": "controllers/app-shell-controller.js",
-      "count": 53
-    },
-    {
-      "file": "components/notes-view.js",
-      "count": 50
-    },
-    {
-      "file": "controllers/session-dialogs-controller.js",
-      "count": 45
-    },
-    {
-      "file": "slash.js",
-      "count": 39
-    },
-    {
-      "file": "external-agents.js",
-      "count": 33
-    },
-    {
-      "file": "components/chat-view.js",
-      "count": 31
-    },
-    {
-      "file": "components/note-index-settings.js",
-      "count": 24
-    },
-    {
-      "file": "controllers/agent-state-controller.js",
-      "count": 21
-    },
-    {
-      "file": "plugins.js",
-      "count": 18
-    },
-    {
-      "file": "controllers/settings-shell-controller.js",
-      "count": 16
-    },
-    {
-      "file": "components/image-composer.js",
-      "count": 9
-    },
-    {
-      "file": "components/task-plan-view.js",
-      "count": 7
-    },
-    {
-      "file": "components/trace-view.js",
-      "count": 7
-    },
-    {
-      "file": "app.js",
-      "count": 6
-    },
-    {
-      "file": "controllers/pane-manager-controller.js",
-      "count": 6
-    },
-    {
-      "file": "controllers/run-stream-controller.js",
-      "count": 5
-    },
-    {
-      "file": "controllers/stream-controller.js",
-      "count": 4
-    },
-    {
-      "file": "components/navigation-panel.js",
-      "count": 3
-    },
-    {
-      "file": "controllers/run-controller.js",
-      "count": 3
-    },
-    {
-      "file": "app-loader.js",
-      "count": 2
-    },
-    {
-      "file": "components/file-composer.js",
-      "count": 2
-    },
-    {
-      "file": "ui/shell.js",
-      "count": 2
-    },
-    {
-      "file": "components/language-settings.js",
-      "count": 1
-    },
-    {
-      "file": "components/slash-palette.js",
-      "count": 1
-    },
-    {
-      "file": "controllers/connector-controller.js",
-      "count": 1
-    },
-    {
-      "file": "runtime/inspector-api.js",
-      "count": 1
-    },
-    {
-      "file": "runtime/mcp-api.js",
-      "count": 1
-    },
-    {
-      "file": "runtime/session-api.js",
-      "count": 1
-    }
-  ],
+  "areas": [],
+  "topFiles": [],
+  "files": [],
   "unfinished": {
-    "total": 782,
-    "template": 167,
-    "script": 615,
-    "areas": [
-      {
-        "id": "shell",
-        "count": 307
-      },
-      {
-        "id": "template",
-        "count": 167
-      },
-      {
-        "id": "chat",
-        "count": 96
-      },
-      {
-        "id": "externalHub",
-        "count": 89
-      },
-      {
-        "id": "notes",
-        "count": 74
-      },
-      {
-        "id": "runtime",
-        "count": 48
-      },
-      {
-        "id": "other",
-        "count": 1
-      }
-    ]
+    "total": 0,
+    "template": 0,
+    "script": 0,
+    "areas": []
   },
-  "samples": [
-    {
-      "line": 17,
-      "kind": "text",
-      "text": "编辑笔记"
-    },
-    {
-      "line": 17,
-      "kind": "attr:aria-label",
-      "text": "关闭笔记编辑器"
-    },
-    {
-      "line": 18,
-      "kind": "attr:aria-label",
-      "text": "笔记编辑模式"
-    },
-    {
-      "line": 18,
-      "kind": "text",
-      "text": "编辑"
-    },
-    {
-      "line": 18,
-      "kind": "text",
-      "text": "预览"
-    },
-    {
-      "line": 19,
-      "kind": "attr:placeholder",
-      "text": "给这条笔记起个标题"
-    },
-    {
-      "line": 19,
-      "kind": "attr:aria-label",
-      "text": "笔记标题"
-    },
-    {
-      "line": 19,
-      "kind": "attr:placeholder",
-      "text": "记录想法、待办或运行线索…"
-    },
-    {
-      "file": "app-loader.js",
-      "line": 21,
-      "text": "前端加载失败："
-    },
-    {
-      "file": "app-loader.js",
-      "line": 22,
-      "text": "前端加载失败："
-    },
-    {
-      "file": "app.js",
-      "line": 25,
-      "text": "切换到深色主题"
-    },
-    {
-      "file": "app.js",
-      "line": 26,
-      "text": "切换到浅色主题"
-    },
-    {
-      "file": "app.js",
-      "line": 132,
-      "text": "服务未启动"
-    },
-    {
-      "file": "app.js",
-      "line": 132,
-      "text": "请通过 llmfetcher web 启动控制台，而不是直接打开 HTML 文件。"
-    },
-    {
-      "file": "app.js",
-      "line": 150,
-      "text": "工作空间/会话加载失败："
-    },
-    {
-      "file": "app.js",
-      "line": 151,
-      "text": "工作空间/会话加载失败"
-    }
-  ]
+  "samples": []
 };

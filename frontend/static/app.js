@@ -9,11 +9,11 @@ import { createTraceView } from "./components/trace-view.js";
 import { createWorkspaceController } from "./controllers/workspace-controller.js?v=projects-5";
 import { createSettingsShell } from "./controllers/settings-shell-controller.js?v=mcp-agent-targets-1";
 import { createSessionDialogs } from "./controllers/session-dialogs-controller.js?v=workflow-refresh-1";
-import { createAppShell } from "./controllers/app-shell-controller.js?v=split-routing-2";
-import { createPaneManager } from "./controllers/pane-manager-controller.js?v=split-routing-2";
+import { createAppShell } from "./controllers/app-shell-controller.js?v=task-plan-1";
+import { createPaneManager } from "./controllers/pane-manager-controller.js?v=split-agent-1";
 import { element as shellElement, initShellLayout, refreshShellLabels } from "./ui/shell.js?v=shell-panel-4";
 import { hydrateIcons, setIcon } from "./ui/icons.js?v=icon-9";
-import { initI18n, onLocaleChange, currentLocale } from "./i18n.js";
+import { initI18n, onLocaleChange, t } from "./i18n.js";
 
 const THEME_KEY = "llmfetcherTheme";
 function applyTheme(theme) {
@@ -22,8 +22,8 @@ function applyTheme(theme) {
  document.querySelectorAll("[data-theme-toggle]").forEach((btn) => {
  setIcon(btn, light ? "sun" : "moon");
  const label = light
- ? (currentLocale() === "zh-CN" ? "切换到深色主题" : "Switch to dark theme")
- : (currentLocale() === "zh-CN" ? "切换到浅色主题" : "Switch to light theme");
+ ? t("footer.theme.dark")
+ : t("footer.theme.light");
  btn.title = label;
  btn.setAttribute("aria-label", label);
  });
@@ -129,7 +129,7 @@ initNoteIndexSettings(
  () => getActivePane()?.getSelectedAgent?.() || "",
 );
 
-if (location.protocol === "file:") trace("服务未启动", "请通过 llmfetcher web 启动控制台，而不是直接打开 HTML 文件。");
+if (location.protocol === "file:") trace(t("app.serviceNotStarted"), t("app.serviceNotStartedDetail"));
 
 onLocaleChange(() => {
  refreshShellLabels();
@@ -142,11 +142,13 @@ async function initializeConsole() {
  applyTheme(document.documentElement.dataset.theme === "light" ? "light" : "dark");
  appShell.init();
  paneManager.init();
+ // Components built at module scope rendered before locale messages loaded.
+ appShell.localeChanged();
  await appShell.initializeConsole();
  await paneManager.restoreSplit();
 }
 initializeConsole().catch((error) => {
  console.error("Angelus workbench initialization failed", error);
- appShell.setStatus(`工作空间/会话加载失败：${error.message}`, "error");
- trace("工作空间/会话加载失败", error.message);
+ appShell.setStatus(t("app.workspaceLoadFailed", { message: error.message }), "error");
+ trace(t("app.workspaceLoadFailedLog"), error.message);
 });

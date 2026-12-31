@@ -11,10 +11,13 @@ from pathlib import Path
 import re
 import shutil
 import tempfile
-import threading
 import warnings
 
 from PIL import Image, UnidentifiedImageError
+
+from llmfetcher.multimodal import ImageReference
+
+from ..settings_module.json_store import document_write_lock
 
 MAX_IMAGES_PER_RUN = 8
 MAX_IMAGES_TOTAL_BYTES = 15 * 1024 * 1024
@@ -36,7 +39,6 @@ class ImageAttachmentStore:
     def __init__(self, root: str | Path):
         self.root = Path(root).absolute()
         self._reject_symlinks(self.root)
-        self._lock = threading.RLock()
 
     def _ensure_root(self) -> None:
         """Create the storage root only when this Session first stores an image.
@@ -44,10 +46,12 @@ class ImageAttachmentStore:
         The Session root is shared durable state owned elsewhere; creating it
         eagerly during Session construction would materialize directories that
         a caller may still expect to be absent (for example, on delete).
+
+        The caller holds the per-root leaf writer lock, so nothing else is
+        acquired here: a leaf writer lock is never combined with another lock.
         """
-        with self._lock:
-            self._reject_symlinks(self.root)
-            self.root.mkdir(parents=True, exist_ok=True)
+        self._reject_symlinks(self.root)
+        self.root.mkdir(parents=True, exist_ok=True)
 
     @staticmethod
     def _reject_symlinks(path: Path) -> None:
@@ -102,7 +106,10 @@ class ImageAttachmentStore:
         filename = "".join(c for c in filename if c.isprintable())[:200] or "image"
         metadata = dict(attachment_id=attachment_id, media_type=media_type,
                         filename=filename, width=width, height=height, size_bytes=len(data))
-        with self._lock:
+        # The per-root leaf writer lock serializes publishing and the
+        # attachment-limit accounting; it is the only lock held for the disk
+        # writes below, and it never nests with another Angelus lock.
+        with document_write_lock(self.root):
             self._ensure_root()
             destination = self.root / attachment_id
             if destination.exists() or destination.is_symlink():
@@ -140,7 +147,7 @@ class ImageAttachmentStore:
             raise KeyError(attachment_id)
         return path
 
-    def resolve(self, reference: dict) -> dict:
+    def resolve(self, reference: ImageReference) -> dict[str, str]:
         """Resolve a durable reference only when preparing a provider request."""
         attachment_id = reference["attachment_id"]
         metadata = self.get(attachment_id)

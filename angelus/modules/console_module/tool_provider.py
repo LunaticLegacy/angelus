@@ -68,7 +68,7 @@ def console_tool_registration(core: "AngelusCore") -> ToolProviderRegistration:
             ToolCategory("swarm", "Swarm 协作", "安全修改当前 Session 的动态拓扑。"),
         ),
         definitions=(
-            ToolDefinition("set_task_plan", "planning", "提交完整任务计划", "一次提交并原子替换完整嵌套计划。", "console", frozenset({"coordinator", "worker"})),
+            ToolDefinition("set_task_plan", "planning", "提交完整任务计划", "一次提交并原子替换完整嵌套计划；每一项可带 priority（low/medium/high/critical）与 estimated_minutes。", "console", frozenset({"coordinator", "worker"})),
             ToolDefinition("update_task_status", "planning", "更新任务状态", "更新叶子任务并派生父任务状态。", "console", frozenset({"coordinator", "worker"})),
             ToolDefinition("read_task_plan", "planning", "读取任务计划", "读取当前 Agent 的完整嵌套计划。", "console", frozenset({"coordinator", "worker"})),
             ToolDefinition("swarm_connect", "swarm", "添加连接", "新增动态依赖边。", "console", frozenset({"coordinator", "worker"})),

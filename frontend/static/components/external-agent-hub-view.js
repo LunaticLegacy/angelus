@@ -1,6 +1,7 @@
 /** External Agent Hub configuration and capability-gated context inspection workbench. */
 
 import { request as transportRequest } from "../runtime/backend-bridge.js";
+import { t } from "../i18n.js";
 
 const ADAPTERS = [
   ["codex_app_server", "Codex App Server"],
@@ -31,14 +32,14 @@ export function createExternalAgentHubView(dialog, root) {
 
   /** Reload the global Hub list and retain a valid selected item. */
   async function refresh() {
-    setBusy("正在读取 External Agent Hub…");
+    setBusy(t("externalHub.loading"));
     try {
       const payload = await request("/api/external-agents");
       agents = Array.isArray(payload.agents) ? payload.agents : [];
       if (!agents.some((agent) => agent.id === selectedId)) selectedId = agents[0]?.id || "";
       render();
     } catch (error) {
-      root.replaceChildren(message(`无法加载 Hub：${error.message}`, "error"));
+      root.replaceChildren(message(t("externalHub.loadFailed", { message: error.message }), "error"));
     }
   }
 
@@ -48,12 +49,12 @@ export function createExternalAgentHubView(dialog, root) {
     const rail = element("aside", "external-hub-list");
     const actions = element("div", "external-hub-list-actions");
     actions.append(
-      button("＋ 添加", () => { selectedId = ""; createDraft = null; render(); }, "primary"),
-      button("扫描本机", () => discoverLocalProcesses(), "secondary"),
-      button("↻", () => refresh(), "icon", "刷新"),
+      button(t("composer.add"), () => { selectedId = ""; createDraft = null; render(); }, "primary"),
+      button(t("externalHub.scanLocal"), () => discoverLocalProcesses(), "secondary"),
+      button("↻", () => refresh(), "icon", t("composer.refreshOrder")),
     );
     rail.append(actions);
-    if (!agents.length) rail.append(message("尚未配置外部 Agent。", "empty"));
+    if (!agents.length) rail.append(message(t("externalHub.empty"), "empty"));
     for (const agent of agents) rail.append(agentCard(agent));
     const detail = element("section", "external-hub-detail");
     detail.append(selectedId ? detailView(agents.find((agent) => agent.id === selectedId)) : createView());
@@ -67,7 +68,7 @@ export function createExternalAgentHubView(dialog, root) {
     const card = button("", () => { selectedId = agent.id; render(); }, `external-hub-agent-card${active ? " selected" : ""}`);
     const dot = element("i", `external-hub-dot ${agent.enabled ? "enabled" : "disabled"}`);
     const text = element("span");
-    text.append(element("strong", "", agent.title || agent.id), element("small", "", `${adapterLabel(agent.adapter_kind)} · ${agent.enabled ? "已启用" : "已停用"}`));
+    text.append(element("strong", "", agent.title || agent.id), element("small", "", `${adapterLabel(agent.adapter_kind)} · ${agent.enabled ? t("externalHub.status.enabled") : t("externalHub.status.disabled")}`));
     card.append(dot, text);
     return card;
   }
@@ -75,13 +76,13 @@ export function createExternalAgentHubView(dialog, root) {
   /** Render the full creation form with a generated stable ID. */
   function createView() {
     const view = element("div", "external-hub-create");
-    view.append(heading("添加 External Agent", "保存的是协议和连接引用；不会保存 API key，也不会启动远端任务。"));
+    view.append(heading(t("externalHub.create.title"), t("externalHub.create.note")));
     if (candidates.length) view.append(candidateSection());
-    const form = definitionForm(createDraft || defaultDefinition(), "创建");
+    const form = definitionForm(createDraft || defaultDefinition(), t("externalHub.create.submit"));
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
       const body = readDefinition(form);
-      await mutate("创建失败", async () => {
+      await mutate(t("externalHub.create.failed"), async () => {
         await request("/api/external-agents", { method: "POST", body });
         selectedId = body.id;
         createDraft = null;
@@ -93,17 +94,17 @@ export function createExternalAgentHubView(dialog, root) {
 
   /** Render process candidates that require a separate definition create action. */
   function candidateSection() {
-    const sectionNode = section("已发现的本机实例", "扫描只读取进程信息。它不会附着、停止或复用这些实例。", "", "external-hub-candidates");
+    const sectionNode = section(t("externalHub.candidates.title"), t("externalHub.candidates.note"), "", "external-hub-candidates");
     const body = sectionNode.querySelector(".external-hub-section-body");
     const rows = candidates.map((candidate) => {
       const row = element("article", "external-hub-candidate");
       const copy = element("div");
       copy.append(
-        element("strong", "", candidate.title || "未知外部 Agent"),
-        element("small", "", `PID ${candidate.process_id} · ${adapterLabel(candidate.adapter_kind)} · 不可附着`),
-        element("p", "", candidate.working_directory ? `工作目录：${candidate.working_directory}` : candidate.command || candidate.detail || "未提供额外进程信息。"),
+        element("strong", "", candidate.title || t("externalHub.candidates.unknown")),
+        element("small", "", t("externalHub.candidates.meta", { pid: candidate.process_id, adapter: adapterLabel(candidate.adapter_kind) })),
+        element("p", "", candidate.working_directory ? t("externalHub.candidates.workingDirectory", { path: candidate.working_directory }) : candidate.command || candidate.detail || t("externalHub.candidates.noProcessDetail")),
       );
-      row.append(copy, button("用于新定义", () => { createDraft = definitionFromCandidate(candidate); render(); }, "secondary"));
+      row.append(copy, button(t("externalHub.candidates.useForDefinition"), () => { createDraft = definitionFromCandidate(candidate); render(); }, "secondary"));
       return row;
     });
     body.replaceChildren(...rows);
@@ -119,31 +120,31 @@ export function createExternalAgentHubView(dialog, root) {
       createDraft = null;
       render();
     } catch (error) {
-      window.alert(`扫描本机失败：${error.message}`);
+      window.alert(t("externalHub.candidates.scanFailed", { message: error.message }));
     }
   }
 
   /** Render one definition editor plus inspection controls and data. */
   function detailView(agent) {
-    if (!agent) return message("所选 External Agent 已不存在。", "error");
+    if (!agent) return message(t("externalHub.detail.missing"), "error");
     const view = element("div", "external-hub-agent-detail");
-    view.append(heading(agent.title || agent.id, `${adapterLabel(agent.adapter_kind)} · ${agent.enabled ? "允许用于未来运行" : "已停用"}`));
-    const form = definitionForm(agent, "保存修改");
+    view.append(heading(agent.title || agent.id, `${adapterLabel(agent.adapter_kind)} · ${agent.enabled ? t("externalHub.detail.enabledNote") : t("externalHub.status.disabled")}`));
+    const form = definitionForm(agent, t("connectors.save"));
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
       const body = readDefinition(form);
-      await mutate("保存失败", async () => request(`/api/external-agents/${encodeURIComponent(agent.id)}`, { method: "PUT", body }));
+      await mutate(t("externalHub.detail.saveFailed"), async () => request(`/api/external-agents/${encodeURIComponent(agent.id)}`, { method: "PUT", body }));
     });
     const tools = element("div", "external-hub-actions");
-    tools.append(button("健康检查", () => loadHealth(agent.id, view), "secondary"), button("删除", async () => {
-      if (!window.confirm(`删除“${agent.title || agent.id}”的 Hub 定义？连接器凭据不会被删除。`)) return;
-      await mutate("删除失败", async () => { await request(`/api/external-agents/${encodeURIComponent(agent.id)}`, { method: "DELETE" }); selectedId = ""; });
+    tools.append(button(t("externalHub.detail.healthCheck"), () => loadHealth(agent.id, view), "secondary"), button(t("integrations.delete"), async () => {
+      if (!window.confirm(t("externalHub.deleteConfirm", { name: agent.title || agent.id }))) return;
+      await mutate(t("pane.deleteFailed"), async () => { await request(`/api/external-agents/${encodeURIComponent(agent.id)}`, { method: "DELETE" }); selectedId = ""; });
     }, "danger"));
-    const health = element("div", "external-hub-health", "尚未检查连接。");
+    const health = element("div", "external-hub-health", t("externalHub.health.idle"));
     health.dataset.hubHealth = agent.id;
-    const capabilities = section("Capabilities", "只读查看 adapter 已声明的能力。", "正在读取…", "external-hub-capabilities");
-    const sessions = section("External Sessions", "仅列出远端会话摘要；不会导入、恢复或运行它们。", "正在读取…", "external-hub-sessions");
-    const contexts = section("External Contexts", "仅显示 adapter 真实支持读取的上下文。读取失败会保留服务端的领域错误；不会伪造空数据。", "正在读取…", "external-hub-contexts");
+    const capabilities = section("Capabilities", t("externalHub.capabilities.note"), t("contextReader.loading"), "external-hub-capabilities");
+    const sessions = section("External Sessions", t("externalHub.sessions.note"), t("contextReader.loading"), "external-hub-sessions");
+    const contexts = section("External Contexts", t("externalHub.contexts.note"), t("contextReader.loading"), "external-hub-contexts");
     view.append(form, tools, health, capabilities, sessions, contexts);
     loadCapabilities(agent.id, capabilities).catch((error) => renderError(capabilities, error));
     loadSessions(agent.id, sessions).catch((error) => renderError(sessions, error));
@@ -154,14 +155,14 @@ export function createExternalAgentHubView(dialog, root) {
   /** Build a strict definition form shared by create and edit paths. */
   function definitionForm(agent, submitLabel) {
     const form = element("form", "external-hub-form");
-    const identifier = field("ID", "id", "text", agent.id, "例如 codex-local");
+    const identifier = field("ID", "id", "text", agent.id, t("externalHub.form.idPlaceholder"));
     identifier.input.pattern = "[a-z][a-z0-9_-]{1,63}";
     identifier.input.required = true;
     identifier.input.disabled = Boolean(agent.id);
-    const title = field("名称", "title", "text", agent.title, "例如 Local Codex");
+    const title = field(t("connectors.name"), "title", "text", agent.title, t("externalHub.form.titlePlaceholder"));
     title.input.required = true;
     const adapter = element("label", "external-hub-field");
-    adapter.append(element("span", "", "协议 adapter"));
+    adapter.append(element("span", "", t("externalHub.form.adapterLabel")));
     const select = element("select");
     select.name = "adapter_kind";
     for (const [value, label] of ADAPTERS) {
@@ -171,10 +172,10 @@ export function createExternalAgentHubView(dialog, root) {
       select.append(option);
     }
     adapter.append(select);
-    const endpoint = field("Endpoint", "endpoint", "text", agent.endpoint, "Codex 当前仅支持 stdio://");
-    const connector = field("Connector 引用", "connector_id", "text", agent.connector_id, "可选；仅保存连接器 ID，不显示密钥");
+    const endpoint = field("Endpoint", "endpoint", "text", agent.endpoint, t("externalHub.form.endpointPlaceholder"));
+    const connector = field(t("externalHub.form.connectorLabel"), "connector_id", "text", agent.connector_id, t("externalHub.form.connectorPlaceholder"));
     const description = element("label", "external-hub-field full");
-    description.append(element("span", "", "说明"));
+    description.append(element("span", "", t("pane.slashHelpColumnDescription")));
     const textarea = element("textarea");
     textarea.name = "description";
     textarea.rows = 3;
@@ -185,7 +186,7 @@ export function createExternalAgentHubView(dialog, root) {
     checkbox.type = "checkbox";
     checkbox.name = "enabled";
     checkbox.checked = agent.enabled !== false;
-    enabled.append(checkbox, element("span", "", "启用此定义用于未来外部运行"));
+    enabled.append(checkbox, element("span", "", t("externalHub.form.enabledLabel")));
     const grid = element("div", "external-hub-fields");
     grid.append(identifier.label, title.label, adapter, endpoint.label, connector.label, description, enabled);
     const submit = button(submitLabel, () => {}, "primary");
@@ -210,22 +211,22 @@ export function createExternalAgentHubView(dialog, root) {
       await operation();
       await refresh();
     } catch (error) {
-      window.alert(`${prefix}：${error.message}`);
+      window.alert(t("externalHub.format.pair", { label: prefix, value: error.message }));
     }
   }
 
   /** Render a health result after a deliberate non-executing probe. */
   async function loadHealth(agentId, view) {
     const target = view.querySelector(`[data-hub-health="${CSS.escape(agentId)}"]`);
-    target.textContent = "正在检查协议连接…";
+    target.textContent = t("externalHub.health.checking");
     try {
       const payload = await request(`/api/external-agents/${encodeURIComponent(agentId)}/health`, { method: "POST" });
       const health = payload.health || {};
       target.className = `external-hub-health ${health.status || "unknown"}`;
-      target.textContent = `${health.status || "unknown"} · ${health.message || "无诊断信息"}`;
+      target.textContent = `${health.status || "unknown"} · ${health.message || t("externalHub.health.noDetail")}`;
     } catch (error) {
       target.className = "external-hub-health unavailable";
-      target.textContent = `健康检查失败：${error.message}`;
+      target.textContent = t("externalHub.health.failed", { message: error.message });
     }
   }
 
@@ -236,7 +237,7 @@ export function createExternalAgentHubView(dialog, root) {
     const values = Array.isArray(payload.capabilities) ? payload.capabilities : [];
     const rows = values.length
       ? values.map((item) => element("p", "external-hub-row", `${item.title || item.id} · ${item.invocation_mode} — ${item.description || ""}`))
-      : [message("该 adapter 尚未声明可用能力。", "empty")];
+      : [message(t("externalHub.capabilities.empty"), "empty")];
     body.replaceChildren(...rows);
   }
 
@@ -247,7 +248,7 @@ export function createExternalAgentHubView(dialog, root) {
     const values = Array.isArray(payload.sessions) ? payload.sessions : [];
     const rows = values.length
       ? values.map((item) => element("p", "external-hub-row", `${item.title || item.external_id} · ${item.status || "—"} · ${item.external_id}`))
-      : [message("尚未发现可读取的外部会话。", "empty")];
+      : [message(t("externalHub.sessions.empty"), "empty")];
     body.replaceChildren(...rows);
   }
 
@@ -259,11 +260,11 @@ export function createExternalAgentHubView(dialog, root) {
     const rows = values.length ? values.map((item) => {
       const row = element("div", "external-hub-row external-hub-context-row");
       row.append(
-        element("span", "", `${item.title || item.external_id} · ${item.message_count ?? "?"} 条消息`),
-        button("预览包", () => previewContext(agentId, item.external_id, container), "secondary"),
+        element("span", "", `${item.title || item.external_id} · ${t("dialogs.messageCount", { count: item.message_count ?? "?" })}`),
+        button(t("externalHub.contexts.preview"), () => previewContext(agentId, item.external_id, container), "secondary"),
       );
       return row;
-    }) : [message("该 adapter 没有可读取的上下文，或尚未配置其读取协议。", "empty")];
+    }) : [message(t("externalHub.contexts.empty"), "empty")];
     body.replaceChildren(...rows);
   }
 
@@ -276,7 +277,7 @@ export function createExternalAgentHubView(dialog, root) {
       const body = container.querySelector(".external-hub-section-body");
       body.append(preview);
     } catch (error) {
-      window.alert(`读取上下文失败：${error.message}`);
+      window.alert(t("externalHub.contexts.readFailed", { message: error.message }));
     }
   }
 
@@ -300,8 +301,8 @@ function message(text, className) { return element("p", `external-hub-message ${
 function heading(title, note) { const node = element("header", "external-hub-detail-heading"); node.append(element("h3", "", title), element("p", "", note)); return node; }
 function section(title, note, loading, className) { const node = element("section", `external-hub-section ${className}`); node.append(heading(title, note), element("div", "external-hub-section-body", loading)); return node; }
 function field(label, name, type, current, placeholder) { const input = element("input"); input.name = name; input.type = type; input.value = current || ""; input.placeholder = placeholder; const labelNode = element("label", "external-hub-field"); labelNode.append(element("span", "", label), input); return { label: labelNode, input }; }
-function adapterLabel(kind) { return ADAPTERS.find(([id]) => id === kind)?.[1] || kind || "未知 adapter"; }
+function adapterLabel(kind) { return ADAPTERS.find(([id]) => id === kind)?.[1] || kind || t("externalHub.unknownAdapter"); }
 function defaultDefinition() { return { id: "", title: "", adapter_kind: "codex_app_server", endpoint: "stdio://", connector_id: "", enabled: true, description: "" }; }
 function definitionFromCandidate(candidate) { return { id: `${String(candidate.adapter_kind || "agent").replace(/[^a-z0-9_-]/g, "-")}-${candidate.process_id}`, title: candidate.title || "Detected external Agent", adapter_kind: candidate.adapter_kind || "custom", endpoint: candidate.endpoint || "", connector_id: "", enabled: true, description: `${candidate.detail || "Detected local process."}${candidate.working_directory ? ` Working directory: ${candidate.working_directory}` : ""}`.slice(0, 2000) }; }
 function setBusy(text) { const root = document.getElementById("external-agent-hub-root"); root.replaceChildren(message(text, "loading")); }
-function renderError(container, error) { const body = container.querySelector(".external-hub-section-body"); body.replaceChildren(message(`读取失败：${error.message}`, "error")); }
+function renderError(container, error) { const body = container.querySelector(".external-hub-section-body"); body.replaceChildren(message(t("externalHub.section.readFailed", { message: error.message }), "error")); }

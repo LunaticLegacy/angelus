@@ -110,9 +110,18 @@ function orderBadges(row) {
 function orderMarkup(order) {
   const rows = order?.rows || [];
   const busy = order?.busy === true;
+  // A move only edits the arrangement, so the commit stays behind the Apply
+  // button: one click of it writes the profile once for a whole rearrangement.
+  const dirty = order?.dirty === true;
   const failure = order?.error || "";
   const editable = !busy && !failure && rows.length > 1;
-  const head = `<div class="tool-panel-head order-head"><strong>${t("composer.contextOrder")}</strong><small>${t("composer.orderHint")}</small><button type="button" class="order-reset" data-order-action="reset"${editable ? "" : " disabled"}>${t("composer.reset")}</button></div>`;
+  const apply = dirty
+    ? `<small class="order-pending">${t("composer.orderPending")}</small><button type="button" class="order-apply" data-order-action="apply"${busy ? " disabled" : ""}>${t("composer.applyOrder")}</button>`
+    : "";
+  // Reading again throws the local arrangement away, so it stays unavailable
+  // while a rearrangement is still waiting to be applied.
+  const refresh = `<button type="button" class="order-refresh" data-order-action="refresh"${busy || dirty ? " disabled" : ""}>${t("composer.refreshOrder")}</button>`;
+  const head = `<div class="tool-panel-head order-head"><strong>${t("composer.contextOrder")}</strong><small>${t("composer.orderHint")}</small><span class="order-actions">${refresh}${apply}<button type="button" class="order-reset" data-order-action="reset"${editable ? "" : " disabled"}>${t("composer.reset")}</button></span></div>`;
   if (failure) return `${head}<p class="tool-panel-empty order-error">${escapeHtml(failure)}</p>`;
   if (!rows.length) {
     return `${head}<p class="tool-panel-empty">${busy ? t("composer.loadingOrder") : t("composer.emptyOrder")}</p>`;
@@ -145,14 +154,18 @@ function orderMarkup(order) {
  * @param {HTMLElement} options.panel Popover holding the prompt and both axes.
  * @param {() => object} options.readState Returns `{connectors, connectorId,
  *   policy, catalog, systemPrompt, order}` - everything a render needs, read
- *   fresh. `order` is `{rows, handler, error, busy}` and already sorted by the
- *   backend, so nothing here has to know what a block priority means.
+ *   fresh. `order` is `{rows, handler, error, busy, dirty}` and already sorted
+ *   by the backend, so nothing here has to know what a block priority means.
+ *   `dirty` means the arrangement has been edited but not committed yet.
  * @param {(id: string) => void} options.onConnector Chosen connector id.
  * @param {(patch: object) => void} options.onPermission `{category|tool, enabled}`.
  * @param {(text: string) => void} options.onSystemPrompt Committed prompt text.
  * @param {(from: number, to: number) => void} [options.onReorder] Move one
  *   context block from one index of the visible order to another.
+ * @param {() => void} [options.onApplyOrder] Commit the arranged order.
  * @param {() => void} [options.onResetOrder] Drop the saved order.
+ * @param {() => void} [options.onRefreshOrder] Read the blocks again,
+ *   bypassing whatever the backend cached.
  * @param {(target: string) => void} [options.onOpen] Called with the popover
  *   that is about to be shown, before it is painted.
  * @returns {{refresh: Function, close: Function}}
@@ -168,7 +181,9 @@ export function createComposerScope({
   onPermission,
   onSystemPrompt,
   onReorder,
+  onApplyOrder,
   onResetOrder,
+  onRefreshOrder,
   onOpen,
 }) {
   let openPopover = null;
@@ -240,14 +255,22 @@ export function createComposerScope({
     else if (input.dataset.composerCategory) onPermission({ category: input.dataset.composerCategory, enabled: input.checked });
     else if (input.dataset.composerTool) onPermission({ tool: input.dataset.composerTool, enabled: input.checked });
   });
-  // A move is reported, never applied here: the caller stores the order in
-  // the run profile and the next render reads it back from a fresh preview,
-  // so this component keeps no order of its own that could be written stale.
+  // A move is reported, never applied here: the caller keeps the arrangement
+  // and writes it to the run profile only when the user commits it, so this
+  // component keeps no order of its own that could be written stale.
   panel.addEventListener("click", (event) => {
     const control = event.target.closest("[data-order-action]");
     if (!control || control.disabled) return;
     if (control.dataset.orderAction === "reset") {
       onResetOrder?.();
+      return;
+    }
+    if (control.dataset.orderAction === "apply") {
+      onApplyOrder?.();
+      return;
+    }
+    if (control.dataset.orderAction === "refresh") {
+      onRefreshOrder?.();
       return;
     }
     const rows = readState()?.order?.rows || [];

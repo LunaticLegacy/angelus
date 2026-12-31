@@ -1,3 +1,4 @@
+import { t } from "../i18n.js";
 import {
   createConnector as createConnectorRequest,
   deleteConnector as deleteConnectorRequest,
@@ -56,7 +57,7 @@ export function createConnectorController({
   async function save(context = null) {
     const id = getSelectedId(context);
     if (!id) return null;
-    const name = getSelect()?.selectedOptions?.[0]?.text || "当前连接";
+    const name = getSelect()?.selectedOptions?.[0]?.text || t("connectors.current");
     await updateConnectorRequest(id, buildPayload(name));
     await load(id, context);
     await savePreference(id, context);

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import threading
+import time
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -73,6 +74,34 @@ class ExecutionAttemptTests(unittest.TestCase):
             self.assertFalse((attempt.root / "graph").exists())
             self.assertFalse((attempt.root / "contexts").exists())
             self.assertFalse((attempt.root / "run-graph").exists())
+
+    def test_manifest_projection_keeps_checkpoint_under_concurrent_writes(self) -> None:
+        """Lifecycle manifest projections cannot drop a committed checkpoint."""
+        with TemporaryDirectory() as directory:
+            executor = SessionExecutor("demo", Path(directory))
+            gate = threading.Event()
+            attempt = executor.start(lambda _controller: gate.wait(5))
+            stop = threading.Event()
+
+            def project() -> None:
+                while not stop.is_set():
+                    attempt._write_manifest()
+                    time.sleep(0.002)
+
+            writer = threading.Thread(target=project, daemon=True)
+            writer.start()
+            try:
+                for index in range(25):
+                    attempt.commit_checkpoint(f"ckpt_{index}", reason="context_boundary")
+            finally:
+                stop.set()
+                writer.join(5)
+                gate.set()
+                self.assertTrue(executor.wait(2))
+
+            persisted = json.loads(attempt.checkpoints.manifest_path.read_text(encoding="utf-8"))
+            self.assertEqual(persisted["checkpoint"]["generation"], "ckpt_24")
+            self.assertEqual(persisted["state"], ExecutionState.COMPLETED.value)
 
     def test_sigint_drain_force_stops_live_attempt_without_signal_handler_io(self) -> None:
         """The signal receiver only marks pending work; drain performs shutdown."""

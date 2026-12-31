@@ -662,6 +662,28 @@ def request_preview(session_id: str, agent: str, body: RequestPreviewInput, requ
         Credential-free model request snapshot and composition statistics.
     """
     return _call(lambda:_service(request).request_preview(session_id, agent, body.message, body.context_handler))
+@router.get("/agents/{agent}/context/blocks")
+def context_blocks(
+    session_id: str,
+    agent: str,
+    request: Request,
+    context_handler: str = "",
+    fresh: bool = False,
+):
+    """Return the context block order rows without composing a request body.
+
+    Args:
+        session_id: Stable Session identity owning the Agent context.
+        agent: Valid coordinator or Worker identity.
+        request: Incoming request carrying the application core.
+        context_handler: Optional unsaved handler id the editor is showing.
+        fresh: Whether to skip the cached rows, for the editor's refresh button.
+
+    Returns:
+        Block rows, sources and stats; never the composed request.
+    """
+    return _call(lambda: _service(request).context_blocks(session_id, agent, context_handler or None, fresh))
+
 @router.get("/agents/{agent}/context/compaction-input")
 def compaction_input(session_id: str, agent: str, request: Request): return _call(lambda:_service(request).compaction_input(session_id,agent))
 

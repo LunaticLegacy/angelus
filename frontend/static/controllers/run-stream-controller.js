@@ -5,6 +5,7 @@
  * provide `combinedUrl`, but the Session pane always uses the combined path so
  * two concurrently running panes consume two browser connections, not four.
  */
+import { t } from "../i18n.js";
 export function createRunStreamController({
  getSessionId,
  isRunActive,
@@ -45,6 +46,96 @@ export function createRunStreamController({
  let graphStatusCheckPending = false;
  let lifecycleStatusCheckPending = false;
 
+ // One SSE frame arrives per token. Dispatching every frame re-enters the whole
+ // event pipeline for text the browser cannot paint yet, so frames are queued
+ // and flushed once per animation frame. Transport cursors still advance per
+ // frame, so reconnect logic is unaffected by the batching. Adjacent deltas of
+ // one stream are concatenated before dispatch; the queue is FIFO, so a merged
+ // delta never crosses a lifecycle event that arrived between its frames.
+ const DISPATCH_FALLBACK_MS =16;
+ const DELTA_IDENTITY_FIELDS = ["stream_id", "round", "invocation_id", "tool_id", "call_id", "provider_call_id"];
+ let dispatchQueue = [];
+ let dispatchSource = null;
+ let dispatchFrame =0;
+ let dispatchTimer = null;
+
+ function clearDispatchTick() {
+ if (dispatchFrame && typeof cancelAnimationFrame === "function") cancelAnimationFrame(dispatchFrame);
+ dispatchFrame =0;
+ if (dispatchTimer !== null) { try { clearTimeout(dispatchTimer); } catch {} }
+ dispatchTimer = null;
+ }
+
+ function dropDispatchQueue() {
+ clearDispatchTick();
+ dispatchQueue = [];
+ dispatchSource = null;
+ }
+
+ function scheduleDispatchTick() {
+ if (dispatchFrame || dispatchTimer !== null) return;
+ if (typeof requestAnimationFrame === "function") {
+ dispatchFrame = requestAnimationFrame(() => { dispatchFrame =0; flushDispatch(); });
+ return;
+ }
+ dispatchTimer = setTimeout(() => { dispatchTimer = null; flushDispatch(); }, DISPATCH_FALLBACK_MS);
+ }
+
+ /** Whether two queued stream deltas may be concatenated without losing meaning. */
+ function mergeableDelta(previous, next) {
+ if (!previous || !next) return false;
+ if (previous.event !== "lifecycle" || next.event !== "lifecycle") return false;
+ if (previous.type !== "agent:stream_delta" || next.type !== "agent:stream_delta") return false;
+ if (Boolean(previous.ephemeral) !== Boolean(next.ephemeral)) return false;
+ if (String(previous.agent || "") !== String(next.agent || "")) return false;
+ const left = previous.data, right = next.data;
+ if (!left || !right || typeof left !== "object" || typeof right !== "object") return false;
+ if (String(left.channel || "") !== String(right.channel || "")) return false;
+ for (const field of DELTA_IDENTITY_FIELDS) {
+ if (String(left[field] ?? "") !== String(right[field] ?? "")) return false;
+ }
+ // The trace reader validates a delta against its UTF-8 byte range, so only
+ // ranges the sender left contiguous may be joined.
+ if (left.stream_id === undefined || left.stream_id === null) return false;
+ const leftEnd = Number(left.byte_end);
+ return Number.isFinite(leftEnd) && leftEnd === Number(right.byte_start);
+ }
+
+ /** Concatenate two mergeable deltas, keeping the first byte range. */
+ function mergeDelta(previous, next) {
+ const left = previous.data || {}, right = next.data || {};
+ const data = { ...right, delta: `${left.delta || ""}${right.delta || ""}` };
+ if ("byte_start" in left) data.byte_start = left.byte_start;
+ return { ...next, data };
+ }
+
+ function enqueueDispatch(channel, event) {
+ if (dispatchSource !== combinedSource) dropDispatchQueue();
+ dispatchSource = combinedSource;
+ const last = dispatchQueue[dispatchQueue.length -1];
+ if (channel === "lifecycle" && last && last.channel === "lifecycle" && mergeableDelta(last.event, event)) {
+ last.event = mergeDelta(last.event, event);
+ } else {
+ dispatchQueue.push({ channel, event });
+ }
+ scheduleDispatchTick();
+ }
+
+ function flushDispatch() {
+ clearDispatchTick();
+ const queue = dispatchQueue;
+ const source = dispatchSource;
+ dispatchQueue = [];
+ dispatchSource = null;
+ for (const item of queue) {
+ // A handler may close or replace the stream mid-flush; the frames behind it
+ // then belong to a closed connection and are dropped, as they were before.
+ if (destroyed || !source || source !== combinedSource || getSessionId() !== combinedSessionId) return;
+ if (item.channel === "graph") onGraphEvent(item.event);
+ else onLifecycleEvent(item.event);
+ }
+ }
+
  function activeRunStatus(state) {
  return Boolean(state?.active) || ACTIVE_STATES.has(String(state?.status || state?.state || ""));
  }
@@ -56,12 +147,14 @@ export function createRunStreamController({
 
  function closeCombined() {
  stopCombinedTimer();
+ dropDispatchQueue();
  combinedSource?.close?.();
  combinedSource = null;
  combinedSessionId = "";
  }
 
  function closeCombinedSource() {
+ dropDispatchQueue();
  combinedSource?.close?.();
  combinedSource = null;
  combinedSessionId = "";
@@ -75,7 +168,7 @@ export function createRunStreamController({
  function combinedResume(broken) {
  if (combinedSource !== broken) return;
  closeCombinedSource();
- onStatus("运行事件连接中断，正在重连…", "running");
+ onStatus(t("pane.runStreamInterrupted"), "running");
  stopCombinedTimer();
  combinedResumeTimer = setTimeout(() => {
  combinedResumeTimer = null;
@@ -118,13 +211,13 @@ export function createRunStreamController({
  if (combinedSource !== source || getSessionId() !== combinedSessionId) return;
  let frame;
  try { frame = JSON.parse(message.data); }
- catch (error) { onTrace("运行事件格式无效", error.message); return; }
+ catch (error) { onTrace(t("pane.invalidRunEvent"), error.message); return; }
  if (!frame || typeof frame !== "object") return;
  if (frame.channel === "graph") {
  const event = frame.event || {};
  const cursor = Number(frame.cursor ?? event.sequence);
  if (Number.isSafeInteger(cursor) && cursor >=0) graphCursor = cursor;
- onGraphEvent(event);
+ enqueueDispatch("graph", event);
  return;
  }
  if (frame.channel === "lifecycle") {
@@ -136,10 +229,12 @@ export function createRunStreamController({
  const cursor = Number(frame.cursor ?? event.seq);
  if (Number.isSafeInteger(cursor) && cursor >=0) lifecycleCursor = cursor;
  }
- onLifecycleEvent(event);
+ enqueueDispatch("lifecycle", event);
  return;
  }
  if (frame.channel === "control") {
+ // A close must not overtake the events received before it.
+ flushDispatch();
  const graph = Number(frame.graph_cursor);
  const lifecycle = Number(frame.event_cursor);
  const ephemeral = Number(frame.ephemeral_cursor);
@@ -202,7 +297,7 @@ export function createRunStreamController({
  if (graphSource !== broken) return;
  try { broken.close(); } catch {}
  graphSource = null;
- onStatus("执行图连接中断，正在重连…", "running");
+ onStatus(t("pane.graphStreamInterrupted"), "running");
  if (graphResumeTimer !== null) { try { clearTimeout(graphResumeTimer); } catch {} }
  graphResumeTimer = setTimeout(() => {
  graphResumeTimer = null;
@@ -236,7 +331,7 @@ export function createRunStreamController({
  source.close();
  if (lifecycleSource === source) lifecycleSource = null;
  }
- } catch (error) { onTrace("生命周期事件格式无效", error.message); }
+ } catch (error) { onTrace(t("pane.invalidLifecycleEvent"), error.message); }
  };
  source.onerror = () => {
  if (lifecycleSource !== source) return;
@@ -265,7 +360,7 @@ export function createRunStreamController({
  if (lifecycleSource !== broken) return;
  try { broken.close(); } catch {}
  lifecycleSource = null;
- onStatus("生命周期连接中断，正在重连…", "running");
+ onStatus(t("pane.lifecycleStreamInterrupted"), "running");
  if (lifecycleResumeTimer !== null) { try { clearTimeout(lifecycleResumeTimer); } catch {} }
  lifecycleResumeTimer = setTimeout(() => {
  lifecycleResumeTimer = null;

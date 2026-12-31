@@ -5,7 +5,6 @@ import binascii
 import hashlib
 import json
 import re
-import threading
 from pathlib import Path
 from urllib.parse import quote
 
@@ -13,6 +12,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
+from ..lock_pool import LockPool, PooledLock
 from .runs import _core
 
 router = APIRouter()
@@ -20,19 +20,28 @@ router = APIRouter()
 _MAX_FILE_BYTES = 20 * 1024 * 1024
 _SAFE_NAME = re.compile(r"[^A-Za-z0-9._ -]+")
 _IMAGE_MIME_TYPES = ("image/png", "image/jpeg", "image/webp", "image/gif")
-_MANIFEST_LOCKS: dict[Path, threading.RLock] = {}
-_MANIFEST_LOCKS_GUARD = threading.Lock()
 _WINDOWS_RESERVED = frozenset(
     {"con", "prn", "aux", "nul", *(f"com{index}" for index in range(1, 10)),
      *(f"lpt{index}" for index in range(1, 10))}
 )
+# Bounded pool of per-artifact-root manifest locks.  An idle root is evicted
+# once the pool exceeds its limit, a root whose lock is held or awaited never
+# is, so one manifest is never written under two different locks.
+_MANIFEST_LOCKS = LockPool("api.attachments.manifest_locks")
 
 
-def _manifest_lock(root: Path) -> threading.RLock:
-    """Return the per-artifact-root lock protecting manifest read-modify-write."""
-    key = root.resolve()
-    with _MANIFEST_LOCKS_GUARD:
-        return _MANIFEST_LOCKS.setdefault(key, threading.RLock())
+def _manifest_lock(root: Path) -> PooledLock:
+    """Return the handle for the per-artifact-root manifest lock.
+
+    Args:
+        root: Session artifact root that owns the ``manifest.json`` document.
+
+    Returns:
+        A handle protecting manifest read-modify-write; it resolves the root's
+        shared reentrant lock on every ``with`` and pins its pool entry only
+        while a thread holds or awaits it.
+    """
+    return _MANIFEST_LOCKS.borrow(root.resolve())
 
 
 class ArtifactUpload(BaseModel):

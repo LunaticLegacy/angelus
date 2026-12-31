@@ -34,8 +34,18 @@ class KnowledgeToolProvider:
         if session.execution is None:
             raise RuntimeError("Session knowledge storage is not configured")
         root = session.execution.root.resolve()
+        # ``self._lock`` guards only the in-memory pool: no store is built and
+        # no path is resolved while it is held, so the critical section stays
+        # free of filesystem work.  A racing first caller may build a second
+        # store for the same root; both then share the per-path document writer
+        # lock, so the durable registry is still written one generation at a time.
         with self._lock:
-            return self._stores.setdefault(root, KnowledgeStore(root))
+            existing = self._stores.get(root)
+        if existing is not None:
+            return existing
+        candidate = KnowledgeStore(root)
+        with self._lock:
+            return self._stores.setdefault(root, candidate)
 
     @staticmethod
     def _result(value: object) -> str:
