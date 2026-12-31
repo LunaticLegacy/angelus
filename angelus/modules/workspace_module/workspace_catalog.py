@@ -7,12 +7,11 @@ import os
 import tempfile
 from dataclasses import dataclass, replace
 from pathlib import Path
-import threading
 import time
 from uuid import uuid4
 
 from ..settings_module.json_schema import decode_record, encode_record
-from ..settings_module.json_store import JsonSchemaError
+from ..settings_module.json_store import JsonSchemaError, document_write_lock
 from .project import (
     NavigationPin,
     PIN_TARGET_TYPES,
@@ -44,23 +43,23 @@ class WorkspaceCatalog:
     def __init__(self, path: Path) -> None:
         """Create a catalog backed by one JSON file at ``path``."""
         self.path = path
-        self._lock = threading.RLock()
+        # Leaf write lock shared by every owner of the catalog file.  It covers
+        # read-modify-write cycles only, so no state lock ever spans an fsync.
+        self._write_lock = document_write_lock(self.path)
 
     def list(self) -> tuple[Workspace, ...]:
         """Return workspaces by most recent activity, then stable identity."""
-        with self._lock:
-            records, _, _ = self._index(self._read_document())
+        records, _, _ = self._index(self._read_document())
         return tuple(sorted(records.values(), key=lambda item: (-(item.last_activity_at or item.updated_at or item.created_at), item.name, item.session_id)))
 
     def get(self, session_id: str) -> Workspace:
         """Return one workspace or raise ``KeyError`` when it is unknown."""
-        with self._lock:
-            records, _, _ = self._index(self._read_document())
-            return records[session_id]
+        records, _, _ = self._index(self._read_document())
+        return records[session_id]
 
     def add(self, workspace: Workspace) -> None:
         """Record a new workspace, refusing to overwrite another session."""
-        with self._lock:
+        with self._write_lock:
             document = self._read_document()
             records, projects, pins = self._index(document)
             if workspace.session_id in records:
@@ -75,7 +74,7 @@ class WorkspaceCatalog:
         ``project_id=None`` leaves the Session in the virtual unassigned group;
         a non-null target must name an existing, non-archived Project.
         """
-        with self._lock:
+        with self._write_lock:
             document = self._read_document()
             records, projects, pins = self._index(document)
             if workspace.session_id in records:
@@ -98,7 +97,7 @@ class WorkspaceCatalog:
         Raises:
             KeyError: If no current workspace has the supplied Session ID.
         """
-        with self._lock:
+        with self._write_lock:
             document = self._read_document()
             records, projects, pins = self._index(document)
             if workspace.session_id not in records:
@@ -109,7 +108,7 @@ class WorkspaceCatalog:
 
     def remove(self, session_id: str) -> Workspace:
         """Remove one durable workspace identity and any session pin atomically."""
-        with self._lock:
+        with self._write_lock:
             document = self._read_document()
             records, projects, pins = self._index(document)
             workspace = records.pop(session_id)
@@ -140,7 +139,7 @@ class WorkspaceCatalog:
         normalized = name.strip()
         if not normalized or len(normalized) >200:
             raise ValueError("name must contain1 to200 characters")
-        with self._lock:
+        with self._write_lock:
             document = self._read_document()
             records, projects, pins = self._index(document)
             workspace = records[session_id]
@@ -157,7 +156,7 @@ class WorkspaceCatalog:
         state checks and project-note pin pruning belong to the application
         service; this method owns target validation and the atomic commit.
         """
-        with self._lock:
+        with self._write_lock:
             document = self._read_document()
             records, projects, pins = self._index(document)
             workspace = records[session_id]
@@ -170,14 +169,12 @@ class WorkspaceCatalog:
 
     def require_active_project(self, project_id: str) -> Project:
         """Return one existing, non-archived Project or raise ``ProjectError``."""
-        with self._lock:
-            _, projects, _ = self._index(self._read_document())
-            return self._require_active_project(projects, project_id)
+        _, projects, _ = self._index(self._read_document())
+        return self._require_active_project(projects, project_id)
 
     def list_projects(self, *, include_archived: bool = True) -> tuple[Project, ...]:
         """Return project records in deterministic order, active projects first."""
-        with self._lock:
-            _, projects, _ = self._index(self._read_document())
+        _, projects, _ = self._index(self._read_document())
         values = [
             project for project in projects.values()
             if include_archived or project.archived_at is None
@@ -186,14 +183,13 @@ class WorkspaceCatalog:
 
     def get_project(self, project_id: str) -> Project:
         """Return one project or raise ``KeyError`` when it is unknown."""
-        with self._lock:
-            _, projects, _ = self._index(self._read_document())
-            return projects[project_id]
+        _, projects, _ = self._index(self._read_document())
+        return projects[project_id]
 
     def create_project(self, name: str, project_id: str | None = None, *, now: float | None = None) -> Project:
         """Create one durable project with an optional caller-selected ID."""
         normalized = validate_project_name(name)
-        with self._lock:
+        with self._write_lock:
             document = self._read_document()
             records, projects, pins = self._index(document)
             if project_id is None:
@@ -213,7 +209,7 @@ class WorkspaceCatalog:
     def rename_project(self, project_id: str, name: str, *, now: float | None = None) -> Project:
         """Rename one existing project without changing its identity."""
         normalized = validate_project_name(name)
-        with self._lock:
+        with self._write_lock:
             document = self._read_document()
             records, projects, pins = self._index(document)
             project = projects[project_id]
@@ -225,7 +221,7 @@ class WorkspaceCatalog:
 
     def archive_project(self, project_id: str, *, now: float | None = None) -> Project:
         """Archive one project so it accepts no new Sessions."""
-        with self._lock:
+        with self._write_lock:
             document = self._read_document()
             records, projects, pins = self._index(document)
             project = projects[project_id]
@@ -239,7 +235,7 @@ class WorkspaceCatalog:
 
     def unarchive_project(self, project_id: str, *, now: float | None = None) -> Project:
         """Restore one archived project to active use."""
-        with self._lock:
+        with self._write_lock:
             document = self._read_document()
             records, projects, pins = self._index(document)
             project = projects[project_id]
@@ -253,7 +249,7 @@ class WorkspaceCatalog:
 
     def delete_project(self, project_id: str) -> Project:
         """Delete an empty project and its navigation pin atomically."""
-        with self._lock:
+        with self._write_lock:
             document = self._read_document()
             records, projects, pins = self._index(document)
             project = projects.get(project_id)
@@ -278,7 +274,7 @@ class WorkspaceCatalog:
             raise ProjectError("global_notes_read must be a boolean")
         if write is not None and type(write) is not bool:
             raise ProjectError("global_notes_write must be a boolean")
-        with self._lock:
+        with self._write_lock:
             document = self._read_document()
             records, projects, pins = self._index(document)
             project = projects[project_id]
@@ -295,8 +291,7 @@ class WorkspaceCatalog:
 
     def list_pins(self) -> tuple[NavigationPin, ...]:
         """Return persisted navigation pins in ascending order."""
-        with self._lock:
-            _, _, pins = self._index(self._read_document())
+        _, _, pins = self._index(self._read_document())
         return pins
 
     def set_pin(self, target_type: str, target_id: str, pinned: bool, *, now: float | None = None) -> tuple[NavigationPin, ...]:
@@ -305,7 +300,7 @@ class WorkspaceCatalog:
             raise ProjectError("invalid pin target type")
         if type(pinned) is not bool:
             raise ProjectError("pinned must be a boolean")
-        with self._lock:
+        with self._write_lock:
             document = self._read_document()
             records, projects, pins = self._index(document)
             if target_type == "project":
@@ -333,7 +328,7 @@ class WorkspaceCatalog:
 
     def reorder_pins(self, items: tuple[tuple[str, str], ...]) -> tuple[NavigationPin, ...]:
         """Atomically reorder the existing pin set; items must be a permutation."""
-        with self._lock:
+        with self._write_lock:
             document = self._read_document()
             records, projects, pins = self._index(document)
             current = {(pin.target_type, pin.target_id): pin for pin in pins}
@@ -367,7 +362,7 @@ class WorkspaceCatalog:
             raise ValueError(f"cannot read legacy workspace index: {path}") from exc
         if not isinstance(entries, list):
             raise ValueError(f"invalid legacy workspace index: {path}")
-        with self._lock:
+        with self._write_lock:
             document = self._read_document()
             if document.legacy_workspace_imported:
                 return ()
@@ -411,7 +406,10 @@ class WorkspaceCatalog:
         ]
         if len(retained) == len(entries):
             return
-        self._write_legacy_index(path, retained)
+        # The legacy index is a different document, so it has its own leaf
+        # writer lock and can never nest with the catalog writer lock.
+        with document_write_lock(path):
+            self._write_legacy_index(path, retained)
 
     def _read_document(self) -> WorkspaceCatalogDocument:
         """Read and strictly decode the catalog envelope; v1 is read-only compatible."""

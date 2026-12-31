@@ -32,7 +32,25 @@ class MCPToolError(RuntimeError):
     """Raised when MCP configuration, discovery, or invocation fails."""
 
 
+@dataclass(frozen=True)
+class MCPBridgeWarning:
+    """One non-fatal server startup failure retained by a live bridge."""
+
+    server: str
+    transport: str
+    code: str
+    message: str
+
+
 _NAME_PART = re.compile(r"[^A-Za-z0-9_-]+")
+
+
+def _connection_error(exc: BaseException) -> str:
+    """Flatten AnyIO/TaskGroup wrappers into one bounded warning detail."""
+    if isinstance(exc, BaseExceptionGroup):
+        return "; ".join(_connection_error(item) for item in exc.exceptions)
+    detail = str(exc).strip()
+    return f"{type(exc).__name__}: {detail}" if detail else type(exc).__name__
 
 
 def _safe_name_part(value: str) -> str:
@@ -165,7 +183,10 @@ class MCPToolBridge:
         self._owner_task: asyncio.Task[Any] | None = None
         self._ready = threading.Event()
         self._startup_error: BaseException | None = None
+        self._warnings: list[MCPBridgeWarning] = []
+        self._warnings_lock = threading.Lock()
         self._clients: dict[str, Any] = {}
+        self._server_stacks: dict[str, AsyncExitStack] = {}
         self._calls: dict[str, set[ConcurrentFuture[Any]]] = {}
         self._calls_lock = threading.Lock()
         self._project_root = next(
@@ -184,6 +205,12 @@ class MCPToolBridge:
     def set_sampling_handler(self, handler: Any | None) -> None:
         """Install or replace the approved stateless sampling callback."""
         self._sampling_handler = handler
+
+    @property
+    def warnings(self) -> tuple[MCPBridgeWarning, ...]:
+        """Return non-fatal server startup failures observed by this bridge."""
+        with self._warnings_lock:
+            return tuple(self._warnings)
 
     def _approval_agent(self, server: str) -> str:
         """Return the sole active caller for a server, or coordinator fallback."""
@@ -257,6 +284,8 @@ class MCPToolBridge:
                 self._thread.join(timeout=max(0.1, timeout))
                 if self._thread.is_alive():
                     _LOGGER.warning("MCP event-loop thread is still alive after %.1fs", timeout)
+                elif not self._loop.is_closed():
+                    self._loop.close()
 
     def cancel_agent(self, agent: str) -> int:
         """Cancel in-flight MCP calls attributed to one Agent.
@@ -352,56 +381,73 @@ class MCPToolBridge:
             "logging_callback": log_message,
             "message_handler": message_handler,
         }
-        if server.transport == "stdio":
-            parameters = StdioServerParameters(
-                command=server.command, args=list(server.args),
-                env=dict(server.env) or None, cwd=server.cwd or None,
-            )
-            # Stdio is the initialized stream protocol. Use the SDK session
-            # directly so no HTTP-style discovery probe can stall startup.
-            read_stream, write_stream = await self._stack.enter_async_context(
-                stdio_client(parameters)
-            )
-            client = await self._stack.enter_async_context(
-                ClientSession(read_stream, write_stream, **client_options)
-            )
-            await client.initialize()
-        elif server.transport == "streamable-http":
-            if server.headers:
-                import httpx2
-                from mcp.client.streamable_http import streamable_http_client
-                # mcp==2.2.0 accepts custom headers on the HTTP client, not
-                # on streamable_http_client itself. Passing ``headers=`` to
-                # the transport raises a TypeError which AnyIO surfaces as a
-                # generic ExceptionGroup during probe/startup.
-                http_client = await self._stack.enter_async_context(
-                    httpx2.AsyncClient(headers=dict(server.headers))
+        previous = self._server_stacks.pop(server.name, None)
+        if previous is not None:
+            try:
+                await previous.aclose()
+            except Exception:
+                pass
+        server_stack = AsyncExitStack()
+        await server_stack.__aenter__()
+        try:
+            if server.transport == "stdio":
+                parameters = StdioServerParameters(
+                    command=server.command, args=list(server.args),
+                    env=dict(server.env) or None, cwd=server.cwd or None,
                 )
-                transport = streamable_http_client(
-                    server.url, http_client=http_client
+                # Stdio is the initialized stream protocol. Use the SDK session
+                # directly so no HTTP-style discovery probe can stall startup.
+                read_stream, write_stream = await server_stack.enter_async_context(
+                    stdio_client(parameters)
                 )
-                client = await self._stack.enter_async_context(Client(transport, **client_options))
+                client = await server_stack.enter_async_context(
+                    ClientSession(read_stream, write_stream, **client_options)
+                )
+                await client.initialize()
+            elif server.transport == "streamable-http":
+                if server.headers:
+                    import httpx2
+                    from mcp.client.streamable_http import streamable_http_client
+                    # mcp==2.2.0 accepts custom headers on the HTTP client, not
+                    # on streamable_http_client itself. Passing ``headers=`` to
+                    # the transport raises a TypeError which AnyIO surfaces as a
+                    # generic ExceptionGroup during probe/startup.
+                    http_client = await server_stack.enter_async_context(
+                        httpx2.AsyncClient(headers=dict(server.headers))
+                    )
+                    transport = streamable_http_client(
+                        server.url, http_client=http_client
+                    )
+                    client = await server_stack.enter_async_context(Client(transport, **client_options))
+                else:
+                    client = await server_stack.enter_async_context(Client(server.url, **client_options))
             else:
-                client = await self._stack.enter_async_context(Client(server.url, **client_options))
-        else:
-            # Legacy HTTP+SSE servers (including FastMCP's ``/mcp/sse``)
-            # expose a long-lived event stream and a separately announced
-            # POST endpoint. The SDK's sse_client owns both channels and
-            # feeds them into the regular ClientSession API.
-            from mcp.client.sse import sse_client
+                # Legacy HTTP+SSE servers (including FastMCP's ``/mcp/sse``)
+                # expose a long-lived event stream and a separately announced
+                # POST endpoint. The SDK's sse_client owns both channels and
+                # feeds them into the regular ClientSession API.
+                from mcp.client.sse import sse_client
 
-            read_stream, write_stream = await self._stack.enter_async_context(
-                sse_client(
-                    server.url,
-                    headers=dict(server.headers) or None,
-                    timeout=30.0,
+                read_stream, write_stream = await server_stack.enter_async_context(
+                    sse_client(
+                        server.url,
+                        headers=dict(server.headers) or None,
+                        timeout=30.0,
+                    )
                 )
-            )
-            client = await self._stack.enter_async_context(
-                ClientSession(read_stream, write_stream, **client_options)
-            )
-            await client.initialize()
+                client = await server_stack.enter_async_context(
+                    ClientSession(read_stream, write_stream, **client_options)
+                )
+                await client.initialize()
+        except BaseException:
+            self._clients.pop(server.name, None)
+            await server_stack.aclose()
+            raise
         self._clients[server.name] = client
+        self._server_stacks[server.name] = server_stack
+        # Keep one task-bound owner while isolating each server's cleanup so a
+        # failed peer can be discarded without closing healthy transports.
+        self._stack.push_async_callback(server_stack.aclose)
         self._emit("connected", server.name)
         return client
 
@@ -460,12 +506,46 @@ class MCPToolBridge:
             self._reconnect_queue = None
             self._emit("closed", "all")
 
+    async def _discard_server(self, server: MCPServer) -> None:
+        """Close and forget one failed server without affecting healthy peers."""
+        self._clients.pop(server.name, None)
+        stack = self._server_stacks.pop(server.name, None)
+        if stack is not None:
+            try:
+                await stack.aclose()
+            except Exception as exc:
+                _LOGGER.warning("MCP cleanup for %s failed: %s", server.name, exc)
+
     async def _discover_all(self) -> None:
-        """Open each configured server once and replace the tool cache."""
+        """Open each configured server independently, skipping failed peers."""
         self._tools.clear()
+        with self._warnings_lock:
+            self._warnings.clear()
         for server in self._servers:
-            client = await self._ensure_client(server)
-            await self._discover_tools(server, client)
+            try:
+                client = await self._ensure_client(server)
+                await self._discover_tools(server, client)
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                # Roll back only the tools discovered for this server; healthy
+                # peers keep their connections and tool definitions.
+                self._tools[:] = [item for item in self._tools if item[1] != server.name]
+                await self._discard_server(server)
+                warning = MCPBridgeWarning(
+                    server=server.name,
+                    transport=server.transport,
+                    code="connection_failed",
+                    message=_connection_error(exc)[:1000],
+                )
+                with self._warnings_lock:
+                    self._warnings.append(warning)
+                self._emit("warning", server.name, {"message": warning.message})
+                _LOGGER.warning(
+                    "MCP server %s failed to start; skipping it: %s",
+                    server.name,
+                    warning.message,
+                )
 
     async def _discover_tools(self, server: MCPServer, client: Any) -> None:
         """Page through one live client's tools into the public-name cache.
@@ -666,4 +746,4 @@ def create_mcp_tools(
         raise
 
 
-__all__ = ["MCPServer", "MCPToolBridge", "MCPToolError", "create_mcp_tools"]
+__all__ = ["MCPBridgeWarning", "MCPServer", "MCPToolBridge", "MCPToolError", "create_mcp_tools"]

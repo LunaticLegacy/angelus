@@ -5,6 +5,7 @@ import unittest
 
 from angelus.modules.application_module.agent_control import SessionRunControl
 from llmfetcher.execution import ExecutionController, StopMode
+from llmfetcher.multimodal import UserMessage
 
 
 class AgentControlTests(unittest.TestCase):
@@ -74,6 +75,50 @@ class AgentControlTests(unittest.TestCase):
         control.unbind_invoker()
         with self.assertRaises(RuntimeError):
             control.invoke("worker", "无活跃运行")
+
+    def test_steer_images_survive_image_only_and_broadcast_queues(self) -> None:
+        """Durable image references accompany text and image-only steering."""
+        control = SessionRunControl(ExecutionController())
+        coordinator = control.for_agent("coordinator")
+        worker = control.for_agent("worker")
+        ref = {"attachment_id": "a" * 64, "media_type": "image/png", "detail": "auto"}
+
+        submission = control.steer("worker", "", images=[ref])
+        delivered = worker.drain_steers()
+        self.assertEqual(delivered, [""])
+        self.assertEqual(delivered[0].steer_id, submission.steer_id)
+        self.assertEqual(delivered[0].images, [ref])
+        self.assertEqual(coordinator.drain_steers(), [])
+
+        self.assertEqual(control.steer("all", "look", images=[ref]).target_agents, ("coordinator", "worker"))
+        for view in (coordinator, worker):
+            messages = view.drain_steers()
+            self.assertEqual(messages, ["look"])
+            self.assertEqual(messages[0].images, [ref])
+
+        with self.assertRaises(ValueError):
+            control.steer("worker", "   ")
+
+    def test_invoke_images_reach_scheduler_as_user_message(self) -> None:
+        """Invoke keeps native image refs in the queued UserMessage."""
+        control = SessionRunControl(ExecutionController())
+        control.for_agent("worker")
+        calls: list[tuple[str, object]] = []
+        control.bind_invoker(lambda agent, message: calls.append((agent, message)) or True)
+        ref = {"attachment_id": "b" * 64, "media_type": "image/jpeg", "detail": "high"}
+
+        self.assertEqual(control.invoke("worker", "", images=[ref]), ("worker",))
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0][0], "worker")
+        message = calls[0][1]
+        self.assertIsInstance(message, UserMessage)
+        assert isinstance(message, UserMessage)
+        self.assertEqual(message.text, "")
+        self.assertEqual(message.images, [ref])
+        self.assertEqual(control.invoke("worker", "摘要"), ("worker",))
+        self.assertEqual(calls[-1], ("worker", "摘要"))
+        with self.assertRaises(ValueError):
+            control.invoke("worker", "   ")
 
     def test_targeted_force_stop_cancels_only_target_resources(self) -> None:
         """Invoke only the selected Agent's registered resource canceller."""

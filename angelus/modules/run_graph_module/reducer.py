@@ -149,6 +149,10 @@ def apply_journal_event(graph: RunGraph, event: Mapping[str, Any], *, cursor: in
     if event_type == "checkpoint_committed":
         graph.checkpoint = dict(data)
         return
+    if event_type == "runtime:warning":
+        # Warnings are durable user-visible notices; they never change run or
+        # node state and must not overwrite a node's last activity message.
+        return
     if event_type == "graph:identities":
         raw_nodes = data.get("nodes")
         if isinstance(raw_nodes, list):

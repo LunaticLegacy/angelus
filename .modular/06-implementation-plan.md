@@ -176,3 +176,7 @@ PP-07故障矩阵/浏览器验收/INDEX/教程。详见 projects-pinned-schema-d
 ## Projects / Pinned四层笔记实施（PP-04，2026-12-17）
 note_module store/policy/context_provider/tool_provider、api notes/projects、ProjectAccess.notes_root、
 note-index设置界面已按契约接入；PP-05项目树/搜索/置顶排序与 PP-06收缩态栏已实施（待用户验收），真实会话未迁移。
+
+## MCP 授权对象实施
+
+现有 frontend → API → MCPService → MCPStore / Session Console 调用关系不变。MCPService 按解析后的连接集复用桥，隔离不同 Agent 授权集合。先扩展兼容记录及授权匹配，再接入绑定界面与 i18n，最后验证旧 Worker、单 Agent、类型授权、清除权限和双窗格的目标会话捕获。边界检查通过。Console 不依赖 MCP 绑定，客户端不会提交未经服务验证的新 Agent ID。

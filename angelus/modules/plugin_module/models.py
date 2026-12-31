@@ -125,6 +125,8 @@ class PluginPanel:
         action: Runtime action identifier invoked when the user submits.
         submit_label: User-facing label for the action button.
         fields: Typed transient input controls; values are not persisted.
+        icon: Optional built-in icon name or whitelisted plugin asset path
+            used for the right rail button.
     """
 
     id: str
@@ -133,6 +135,7 @@ class PluginPanel:
     action: str
     submit_label: str
     fields: tuple[PluginPanelField, ...]
+    icon: str = ""
 
 
 @dataclass(frozen=True)

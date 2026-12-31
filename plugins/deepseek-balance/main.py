@@ -26,6 +26,9 @@ BALANCE_URL = "https://api.deepseek.com/user/balance"
 MAX_BODY_BYTES = 64 * 1024
 TIMEOUT_SECONDS = 10
 CACHE_TTL_SECONDS = 25
+# Upper bound for waiting on another caller's in-flight refresh before this
+# caller gives up and issues its own request.
+IN_FLIGHT_WAIT_SECONDS = TIMEOUT_SECONDS + 5.0
 
 
 class BalanceError(RuntimeError):
@@ -166,6 +169,18 @@ class BalanceService:
         self.store = LocalKeyStore(root)
         self._key = self.store.load()
         self._lock = threading.RLock()
+        # Condition on _lock: duplicate cache-miss callers wait for the single
+        # in-flight HTTP request with the lock released instead of stampeding
+        # the upstream API.
+        self._cache_changed = threading.Condition(self._lock)
+        self._in_flight = 0
+        # Bumped whenever the cached result or the key changes, so a request
+        # that was already on the wire cannot publish over a newer entry.
+        self._cache_generation = 0
+        # Leaf lock: serializes key-file writes with publication of the new
+        # key. It is never held across the HTTP request and is only ever taken
+        # *before* self._lock (never under it).
+        self._key_lock = threading.Lock()
         self._last_data: dict[str, object] | None = None
         self._last_at = 0.0
         self._last_utc: str | None = None
@@ -174,48 +189,101 @@ class BalanceService:
         return bool(self._key)
 
     def save_key(self, key: str) -> None:
-        with self._lock:
+        # The fsync + atomic replace run outside self._lock so a slow disk
+        # cannot block balance() readers. The leaf _key_lock keeps the on-disk
+        # file and the published in-memory key in the same order when two
+        # writers race; the shared state change itself is a short locked step.
+        with self._key_lock:
             self.store.save(key)
-            self._key = key.strip()
-            self._last_data = None
-            self._last_at = 0
-            self._last_utc = None
+            with self._cache_changed:
+                self._key = key.strip()
+                self._cache_generation += 1
+                self._last_data = None
+                self._last_at = 0
+                self._last_utc = None
+                self._cache_changed.notify_all()
 
     def clear_key(self) -> None:
-        with self._lock:
+        with self._key_lock:
             self.store.clear()
-            self._key = None
-            self._last_data = None
-            self._last_at = 0
-            self._last_utc = None
+            with self._cache_changed:
+                self._key = None
+                self._cache_generation += 1
+                self._last_data = None
+                self._last_at = 0
+                self._last_utc = None
+                self._cache_changed.notify_all()
 
     def balance(self, *, force: bool = False) -> dict[str, object]:
-        with self._lock:
-            if not self._key:
-                return {"ok": False, "configured": False, "error": "尚未配置 DeepSeek API Key。"}
-            now = time.monotonic()
-            if not force and self._last_data is not None and now - self._last_at < CACHE_TTL_SECONDS:
-                return {
-                    "ok": True, "configured": True, "cached": True,
-                    "timestamp": self._last_utc, "data": self._last_data,
-                }
-            try:
-                current = query_deepseek(self._key)
-            except BalanceError as exc:
-                if self._last_data is not None:
+        # Every read and state transition of the key/cache happens under
+        # self._lock; the DeepSeek HTTP request itself is always issued outside
+        # it so one slow query cannot block other callers for up to
+        # TIMEOUT_SECONDS.
+        waited = False
+        while True:
+            with self._lock:
+                if not self._key:
+                    return {"ok": False, "configured": False, "error": "尚未配置 DeepSeek API Key。"}
+                now = time.monotonic()
+                if not force and self._last_data is not None and now - self._last_at < CACHE_TTL_SECONDS:
                     return {
-                        "ok": False, "configured": True, "stale": True,
+                        "ok": True, "configured": True, "cached": True,
                         "timestamp": self._last_utc, "data": self._last_data,
-                        "error": str(exc),
                     }
-                return {"ok": False, "configured": True, "error": str(exc)}
-            self._last_data = current
-            self._last_at = time.monotonic()
-            self._last_utc = datetime.now(timezone.utc).isoformat(timespec="seconds")
-            return {
-                "ok": True, "configured": True, "cached": False,
-                "timestamp": self._last_utc, "data": current,
-            }
+                if self._in_flight and not waited:
+                    # Another caller is already refreshing the cache: wait for
+                    # it with the lock released, then re-check the cache. This
+                    # wait is bounded, so a stuck request cannot pin a caller
+                    # forever; after it, this caller issues its own request.
+                    self._cache_changed.wait(timeout=IN_FLIGHT_WAIT_SECONDS)
+                    waited = True
+                    continue
+                key = self._key
+                generation = self._cache_generation
+                self._in_flight += 1
+                break
+        slot_held = True
+        try:
+            current: dict[str, object] | None = None
+            failure: BalanceError | None = None
+            try:
+                current = query_deepseek(key)
+            except BalanceError as exc:
+                failure = exc
+            with self._cache_changed:
+                self._in_flight -= 1
+                slot_held = False
+                self._cache_changed.notify_all()
+                if failure is not None:
+                    if self._last_data is not None:
+                        return {
+                            "ok": False, "configured": True, "stale": True,
+                            "timestamp": self._last_utc, "data": self._last_data,
+                            "error": str(failure),
+                        }
+                    return {"ok": False, "configured": True, "error": str(failure)}
+                if self._cache_generation != generation:
+                    # The key was rotated or a newer result landed while this
+                    # request was on the wire: keep the newer cache entry and
+                    # report only what this call itself fetched.
+                    return {
+                        "ok": True, "configured": True, "cached": False,
+                        "timestamp": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                        "data": current,
+                    }
+                self._last_data = current
+                self._last_at = time.monotonic()
+                self._last_utc = datetime.now(timezone.utc).isoformat(timespec="seconds")
+                self._cache_generation += 1
+                return {
+                    "ok": True, "configured": True, "cached": False,
+                    "timestamp": self._last_utc, "data": current,
+                }
+        finally:
+            if slot_held:
+                with self._cache_changed:
+                    self._in_flight -= 1
+                    self._cache_changed.notify_all()
 
 
 class DeepSeekBalancePlugin:
@@ -224,12 +292,20 @@ class DeepSeekBalancePlugin:
 
     def setup(self, runtime: Any) -> None:
         self.service = BalanceService(Path(runtime.state_path))
-        runtime.register_ui_action("save-key", self._save_key)
-        runtime.register_ui_action("clear-key", self._clear_key)
-        runtime.register_ui_action("check-balance", self._check_balance)
+        runtime.register_ui_action("console", self._console)
 
     def teardown(self) -> None:
         self.service = None
+
+    def _console(self, request: Any) -> PluginUiActionResult:
+        operation = request.value("operation", "查询余额")
+        if operation in {"查询余额", "check-balance"}:
+            return self._check_balance(request)
+        if operation in {"保存密钥", "save-key"}:
+            return self._save_key(request)
+        if operation in {"清除密钥", "clear-key"}:
+            return self._clear_key(request)
+        return PluginUiActionResult("操作失败", f"不支持的操作：{operation}", "error")
 
     def _service(self) -> BalanceService:
         if self.service is None:

@@ -4,10 +4,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-import threading
 
 from .json_store import (
     JsonSchemaError,
+    document_write_lock,
     read_json,
     reject_unknown_keys,
     require_int,
@@ -99,18 +99,20 @@ class SessionPreferenceStore:
 
     def __init__(self, state_root: Path) -> None:
         self._path = state_root / "settings" / "session-preferences.json"
-        self._lock = threading.RLock()
+        # Leaf write lock shared by every owner of the document.  It covers the
+        # read-modify-write cycle only; no state lock spans the fsync.
+        self._write_lock = document_write_lock(self._path)
 
     def get(self, session_id: str) -> SessionPreference:
         """Return one Session's preference, defaulting every field."""
-        with self._lock:
-            return self._read().get(session_id, SessionPreference())
+        # Lock-free: the document is published by an atomic rename.
+        return self._read().get(session_id, SessionPreference())
 
     def set_default_connector(
         self, session_id: str, connector_id: str | None
     ) -> SessionPreference:
         """Store or clear the Session's default connector identity."""
-        with self._lock:
+        with self._write_lock:
             preferences = self._read()
             if connector_id:
                 preferences[session_id] = SessionPreference(connector_id)
@@ -121,7 +123,7 @@ class SessionPreferenceStore:
 
     def clear_connector(self, connector_id: str) -> tuple[str, ...]:
         """Remove every Session default that references a deleted connector."""
-        with self._lock:
+        with self._write_lock:
             preferences = self._read()
             cleared = [
                 session_id

@@ -33,6 +33,10 @@ class SystemResourceManager:
         self._system_name = system_name or platform.system()
         self._which = which
         self._runner = runner
+        # Leaf lock serializing the host folder picker.  It is deliberately held
+        # across the blocking OS dialog: two concurrent modal dialogs would fight
+        # over the desktop, and the lock is never combined with another lock, so
+        # waiting here cannot form a cycle or stall unrelated work.
         self._dialog_lock = threading.Lock()
 
     def select_directory(self, *, title: str = "选择 Angelus 项目目录") -> Path | None:

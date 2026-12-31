@@ -4,10 +4,13 @@ from trace_fixtures import write_facts
 import json
 import hashlib
 import tempfile
+import threading
 import unittest
 from pathlib import Path
+from unittest import mock
 
-from angelus.modules.run_graph_module import RunGraphProjector
+from angelus.modules.run_graph_module import RunGraphProjector, compact_checkpoint_snapshot
+from angelus.modules.run_graph_module import projection as projection_module
 from angelus.modules.run_graph_module.models import RunGraph
 from angelus.modules.run_graph_module.reducer import apply_journal_event
 from llmfetcher.swarm_module.snapshots import (
@@ -265,6 +268,194 @@ class RunGraphCheckpointReplayTests(unittest.TestCase):
             }), encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "cannot reconstruct omitted run-graph tasks from Trace v2"):
                 RunGraphProjector().project("session-1", root)
+
+
+class RunGraphIncrementalPollingTests(unittest.TestCase):
+    """Polling with the cursor a previous page returned must stay incremental.
+
+    A live SSE reader calls ``events`` once per tick per connection with the
+    ``next_cursor`` it was handed, so the projector must continue the reduction
+    instead of re-reading the checkpoint and replaying every consumed fact.  The
+    shortcut is memoization only: any other cursor, or a rewritten checkpoint,
+    falls back to the full replay and must produce byte-identical pages.
+    """
+
+    @staticmethod
+    def _facts() -> list[dict[str, object]]:
+        facts: list[dict[str, object]] = [
+            {"type": "execution_started", "timestamp": 1, "data": {"message": "run this"}},
+        ]
+        for index in range(1, 7):
+            agent = f"worker-{index % 3}"
+            facts.append({"type": "task:dispatched", "timestamp": 10 + index, "agent": agent, "data": {
+                "task_id": f"t{index}",
+                "task": {"id": f"t{index}", "agent": agent, "state": "running", "title": f"work {index}"},
+            }})
+            facts.append({"type": "agent:start", "timestamp": 20 + index, "agent": agent, "data": {"task_id": f"t{index}"}})
+            facts.append({"type": "task:reported", "timestamp": 30 + index, "agent": agent, "data": {
+                "task_id": f"t{index}", "status": "completed", "report": {"summary": f"done {index}"},
+            }})
+            facts.append({"type": "agent:completed", "timestamp": 40 + index, "agent": agent, "data": {"task_id": f"t{index}"}})
+        facts.append({"type": "execution_completed", "timestamp": 99, "data": {}})
+        return facts
+
+    @staticmethod
+    def _snapshot(events: list[dict[str, object]], through: int) -> dict[str, object]:
+        graph = RunGraph(session_id="session-1", execution_id="run-1", attempt=1)
+        for cursor, event in enumerate(events[:through], start=1):
+            apply_journal_event(graph, event, cursor=cursor)
+        # Omitted tasks force the Trace v2 reconstruction, which is the most
+        # expensive part of a checkpointed replay.
+        return compact_checkpoint_snapshot(graph.to_json())
+
+    def _write_attempt(self, root: Path, events: list[dict[str, object]], *, checkpoint: dict[str, object] | None) -> Path:
+        attempt = root / "executions" / "run-1"
+        (attempt / "run-graph").mkdir(parents=True, exist_ok=True)
+        write_facts(attempt / "execution.events.ndjson", events)
+        manifest: dict[str, object] = {"execution_id": "run-1", "attempt": 1, "state": "running"}
+        if checkpoint is not None:
+            encoded = json.dumps(checkpoint, ensure_ascii=False, indent=2, sort_keys=True).encode()
+            (attempt / "run-graph" / "checkpoint.json").write_bytes(encoded)
+            manifest["checkpoint"] = {
+                "run_graph": {"path": "run-graph/checkpoint.json", "sha256": hashlib.sha256(encoded).hexdigest()},
+            }
+        (attempt / "execution-manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+        return attempt
+
+    @staticmethod
+    def _clear_caches() -> None:
+        with projection_module._cache_lock:
+            projection_module._PROJECTIONS.clear()
+            projection_module._CHECKPOINT_PAYLOADS.clear()
+
+    def _pages(self, root: Path, *, start: int = 0, limit: int = 5, cold: bool = False) -> list[dict[str, object]]:
+        """Drain every page from ``start``; ``cold`` forces the full replay path."""
+        projector = RunGraphProjector()
+        pages: list[dict[str, object]] = []
+        cursor = start
+        while True:
+            if cold:
+                self._clear_caches()
+            page = projector.events("session-1", root, cursor=cursor, limit=limit)
+            pages.append(page)
+            if not page["has_more"]:
+                return pages
+            cursor = page["next_cursor"]
+
+    def test_resumed_poll_skips_checkpoint_read_and_journal_prefix(self) -> None:
+        events = self._facts()
+        snapshot = self._snapshot(events, 4)
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            self._write_attempt(root, events, checkpoint=snapshot)
+            self._clear_caches()
+            original_events = RunGraphProjector._events
+            original_prefix = RunGraphProjector._replay_prefix
+            reads: list[tuple[int, int]] = []
+            prefixes: list[int] = []
+
+            def counting_events(path, skip_lines=0):
+                rows = list(original_events(path, skip_lines))
+                reads.append((skip_lines, len(rows)))
+                return iter(rows)
+
+            def counting_prefix(self, graph, attempt_root, manifest):
+                prefixes.append(1)
+                return original_prefix(self, graph, attempt_root, manifest)
+
+            with mock.patch.object(RunGraphProjector, "_events", staticmethod(counting_events)), \
+                    mock.patch.object(RunGraphProjector, "_replay_prefix", counting_prefix), \
+                    mock.patch.object(projection_module, "hashlib") as hashing:
+                hashing.sha256.side_effect = hashlib.sha256
+                first = RunGraphProjector().events("session-1", root, cursor=0, limit=10)
+                self.assertEqual(1, len(prefixes))
+                self.assertEqual(1, hashing.sha256.call_count)
+                self.assertEqual(10, first["next_cursor"])
+                self.assertTrue(first["has_more"])
+                del reads[:], prefixes[:]
+
+                second = RunGraphProjector().events(
+                    "session-1", root, cursor=first["next_cursor"], limit=10)
+                self.assertEqual([], prefixes, "a resumed poll must not re-read the checkpoint")
+                self.assertEqual(1, hashing.sha256.call_count, "a resumed poll must not re-hash the checkpoint")
+                self.assertEqual([(10, len(events) - 10)], reads, "only the unconsumed tail may be decoded")
+                self.assertEqual([11, 12, 13, 14, 15, 16, 17, 18, 19, 20],
+                                 [event["sequence"] for event in second["events"]])
+                self.assertEqual(20, second["next_cursor"])
+                self.assertTrue(second["has_more"])
+
+    def test_incremental_polling_matches_full_replay_event_by_event(self) -> None:
+        events = self._facts()
+        snapshot = self._snapshot(events, 4)
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            self._write_attempt(root, events, checkpoint=snapshot)
+            self._clear_caches()
+            incremental = self._pages(root, start=0, limit=5)
+            cold = self._pages(root, start=0, limit=5, cold=True)
+            resumed_mid = self._pages(root, start=17, limit=5)
+            cold_mid = self._pages(root, start=17, limit=5, cold=True)
+
+        self.assertEqual(cold, incremental)
+        self.assertEqual(cold_mid, resumed_mid)
+        sequences = [event["sequence"] for page in incremental for event in page["events"]]
+        self.assertEqual(list(range(1, len(events) + 1)), sequences)
+        self.assertEqual(len(events), incremental[-1]["next_cursor"])
+        self.assertFalse(incremental[-1]["has_more"])
+
+    def test_concurrent_polling_stays_correct(self) -> None:
+        events = self._facts()
+        snapshot = self._snapshot(events, 4)
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            self._write_attempt(root, events, checkpoint=snapshot)
+            self._clear_caches()
+            golden = self._pages(root, start=0, limit=5, cold=True)
+            errors: list[BaseException] = []
+            results: dict[int, list[dict[str, object]]] = {}
+
+            def poll(index: int) -> None:
+                try:
+                    results[index] = self._pages(root, start=0, limit=5)
+                except BaseException as exc:  # pragma: no cover - failure path
+                    errors.append(exc)
+
+            threads = [threading.Thread(target=poll, args=(index,)) for index in range(8)]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join(30)
+
+        self.assertEqual([], errors)
+        self.assertEqual(8, len(results))
+        for index, pages in results.items():
+            self.assertEqual(golden, pages, f"thread {index} diverged from the full replay")
+
+    def test_cursor_ahead_of_journal_never_poisons_the_cache(self) -> None:
+        # The execution stays open so more facts can arrive after the too-early poll.
+        events = self._facts()[:-1]
+        snapshot = self._snapshot(events, 4)
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            attempt = self._write_attempt(root, events, checkpoint=snapshot)
+            self._clear_caches()
+            projector = RunGraphProjector()
+            ahead_cursor = len(events) + 5
+            ahead = projector.events("session-1", root, cursor=ahead_cursor, limit=10)
+            # The journal now grows past the cursor that was polled too early: the
+            # graph must not have been cached as if it already stood there.
+            write_facts(attempt / "execution.events.ndjson", [
+                {"type": "agent:start", "timestamp": 200 + index, "agent": "worker-9",
+                 "data": {"task_id": f"t{index}"}} for index in range(1, 9)
+            ] + [{"type": "execution_completed", "timestamp": 300, "data": {}}])
+            followed = projector.events("session-1", root, cursor=ahead_cursor, limit=10)
+            cold = self._pages(root, start=ahead_cursor, limit=10, cold=True)
+
+        self.assertEqual([], ahead["events"])
+        self.assertFalse(ahead["has_more"])
+        self.assertEqual(ahead_cursor, ahead["next_cursor"])
+        self.assertEqual(cold[0], followed)
+        self.assertEqual([31, 32, 33, 34], [event["sequence"] for event in followed["events"]])
 
 
 if __name__ == "__main__":

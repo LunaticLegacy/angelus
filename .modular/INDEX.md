@@ -5,6 +5,11 @@
 
 | 文件 | 语义与状态 |
 |---|---|
+| [五项架构审查](architecture-review-20261223.md) | 并发、恢复、调度、隔离和前端。AR-01 至 AR-10 为待修复或验证项。 |
+| [架构复现实验](architecture-probes-20261223.md) | 临时状态、受控交错、SSE 与游标探针及回归范围。 |
+| [checkpoint-concurrency-fix.md](checkpoint-concurrency-fix.md) | Console / 检查点锁顺序反转的并发复现、非阻塞快照修复与验证；真实会话未改写，待重启验收。 |
+| [inspector-navigation-scroll-fix.md](inspector-navigation-scroll-fix.md) | 动态插件页签统一委托展开/收起，Agents 顶部固定及卡片独立滚动；临时浏览器回归通过。 |
+| [settings-integrations-redesign.md](settings-integrations-redesign.md) | MCP/插件设置页布局与子页重排、全局配置/捕获会话授权保存分离，浏览器验证通过，待用户验收。 |
 | [trace-recovery-20261218.md](trace-recovery-20261218.md) | dogfood-v2 的 v1 trace 文件头恢复：原库备份、24 字节修复、全部内容校验及 Agent 重放通过；覆盖来源待查。 |
 | [i18n-coverage-audit.md](i18n-coverage-audit.md) |前端 i18n覆盖率审计、未完成明细与 P1–P3迁移计划；设置→语言覆盖率卡片与生成脚本已实现，待用户验收。 |
 | [sidebar-inline-editors.md](sidebar-inline-editors.md) | 三项导航操作改用侧栏内联表单；保留输入、固定目标、取消/错误及收缩态恢复，临时 Chromium 验证通过，待用户验收。 |

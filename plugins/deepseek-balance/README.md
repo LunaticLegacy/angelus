@@ -15,7 +15,7 @@ DeepSeek 官方 API 余额监控：浮窗显示 CNY/USD 可用余额、赠金、
    - **持久插件目录**：`<Angelus state root>/plugins/package/deepseek-balance/`。默认 state root 为当前工作目录下 `.angelus-state/`，可通过 `ANGELUS_STATE_DIR` 修改；若设置 `ANGELUS_PLUGIN_DIR`，则使用 `$ANGELUS_PLUGIN_DIR/package/deepseek-balance/`。
 2. 在 Angelus 工作台的插件管理中执行 **Rescan / 重新扫描**。
 3. 选择 `DeepSeek Balance Monitor`，**加入工作台 / Register**，然后 **Load / 加载**；第一次加载需要明确批准插件访问 `api.deepseek.com` 的网络权限。
-4. 浮窗点击 **⚙**，填写 DeepSeek API Key，点击 **保存密钥**。插件会立即查询。也可以在宿主自动生成的「配置 DeepSeek API Key」功能面板中保存。
+4. 浮窗点击 **⚙**，填写 DeepSeek API Key，点击 **保存密钥**。插件会立即查询。也可以在宿主自动生成的「DeepSeek 余额控制台」面板中选择“保存密钥”操作完成配置。
 
 **注意：v0.6.1 实际源码的 `angelus/cli.py` 尚未提供 `angelus plugin install` CLI。** 不要使用旧版开发指南中的此命令。当前版本按插件目录 + 工作台注册/加载操作。
 
@@ -29,6 +29,7 @@ DeepSeek 官方 API 余额监控：浮窗显示 CNY/USD 可用余额、赠金、
 - 数据请求失败时，如果有先前成功读数，会标为**历史数据/已过期**；永远不把请求失败解释成 `0.00`。
 - 浮窗可拖动、收起，界面位置存入浏览器 `localStorage`（**不含密钥**）。
 - 不注册 Agent 工具，也不消耗模型上下文；使用 `PluginRuntime.register_ui_action` 受控面板动作。
+- 右侧栏只注册 1 个「DeepSeek 余额控制台」面板，通过“操作”下拉框切换查询余额、保存密钥、清除密钥；敏感输入框按 `visible_if` 只在保存密钥时显示。
 
 ## API Key 的持久化与安全限制（重要）
 

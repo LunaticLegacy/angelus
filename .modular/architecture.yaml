@@ -63,3 +63,6 @@ validation: PASS
 # TraceStore inside execution_module owns session trace DB/content/streams.
 # Existing frontend -> API -> application/projection -> execution storage direction.
 # llmfetcher emits facts; context remains independent; no cross-DB private SQL or legacy migration.
+
+# MCP authorization targets use stored Session blueprint identities via MCPService.
+# Legacy worker plus optional agent_ids is backward readable. No new module edges.

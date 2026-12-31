@@ -3,6 +3,91 @@
 本文件记录 Angelus 的面向用户发行说明，采用
 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 的结构。
 
+## [0.7.2-rc.1] - 2026-12-31
+
+这是 `0.7.2` 的发布候选版。Angelus 与 llmfetcher 独立版本化；本版本要求
+`llmfetcher >=0.7.2,<0.8.0`。
+
+### Added
+
+- **界面本地化（模板与脚本）**：会话窗格、状态栏、侧栏、设置、Inspector 各面板、对话框、插件与 MCP 页、Chat/Composer 与启动失败页统一改为取 `i18n.js` 的键；`/slash` 命令目录改为携带 `slash.*` 键，译文交给 slash 面板与 `/help` 表；`scripts/check_i18n_coverage.py` 的审计覆盖全部模板（此前漏掉 `external_agents.html`）并在 `title` / `aria-label` 上强制 `data-i18n`；清掉 17 个无引用的旧键（zh-CN / en 各 1320 条，键集合一致）。
+- **任务计划面板重做**：计划区改为「页头 + 嵌套任务卡」的单一投影（原先是一条挂在负偏移上的时间轴，被面板滚动框裁掉）；计划读取跟随当前窗格的 Agent，不再是面板自带的全局 Agent；Agent 侧的计划工具现在能读到任务的 `priority` 与 `estimated_minutes`。
+- **上下文块顺序延迟应用**：箭头点击只改本地排列，由「应用」一次写入 profile；保存保留编辑器看不见的来源（插件 skills、notes）并按原相对顺序排在可见行之后；顺序行改由控制台缓存投影提供，只回传来源、大小与标志，不再带整份请求体。
+- **插件状态单调修订号**：`PluginManager.revision` 只增不减（load / unload / replace_settings / invoke_panel 递增），供组合上下文的缓存投影判断插件贡献是否变化。
+- **工作台改版**：会话外壳换成中性石墨表面、发丝边框与单一钢蓝强调色，颜色只留给运行状态；去掉渐变、发光阴影、脉冲动画、大写眉标、药丸圆角与营销式空状态。
+
+### Changed
+
+- **锁与临界区重构**：新增 `angelus/lock_pool.py`（有界锁池 `LockPool`、引用计数 `PooledLock`、`SharedObjectPool`，未 pin 的条目按 LRU 驱逐，可用 `ANGELUS_LOCK_POOL_LIMIT` 限制）；把 JSON 写入、SQLite 与网络 I/O 移出状态锁；执行尝试新增按 attempt 的生命周期锁并固定 `lifecycle -> attempt -> manifest` 顺序；插件管理器与工具注册表用叶锁串行（`pluginManager -> registry`）；控制台投影与存档导入导出改为锁内取快照、锁外做持久化。新增根 `LOCK_RELATION.md` 与各子系统同名文档。
+- **分屏的 Agent 选择**：把目标 Agent 并入会话切换本身——窗格在首帧前就播种 Agent，目标不在本 Session 时回退到聚合视图并重载该视图的对话。
+- **检查器页头统一**：plan / agents / trace / usage 与 Notes 面板共用同一套 `inspector-heading` + `inspector-action` 行。
+- **前端窗格模块化（第 1–2 步）**：新增 `frontend/static/panes/pane-context.js`（窗格 DOM 作用域、`SHARED_FIELDS`、状态与面包屑写入、`ifActive()` 守卫入口）与 `panes/pane-view-model.js`（6 个纯函数 + `node:test` 单测）；`session-pane-controller.js` 删掉 16 个本地定义并改为解构同名局部变量，调用点未变。
+- **llmfetcher**：子模块跟进有界锁池与 P1 正确性修复，并导出图片边界类型、让 provider 工具名走无状态编解码。
+
+### Fixed
+
+- **插件记录合并**：`PluginStore.update()` 改为写锁内读改写——卸载不再用旧记录覆盖期间保存的设置，`replace_settings` 不再在卸载后把 `enabled` 复活。
+- **MCP 运行时失效**：按精确的运行时代号解除挂接，不再连带关闭期间新建的同 session 桥。
+- **async-task 的 PTY 输入**：输入与中断改为持有 `os.dup` 的 fd 租约，避免 worker 已关闭并回收的描述符号被写到别的任务终端。
+- **控制台延迟写**：`transaction()` 把待写落盘放回调用方的回滚作用域，fsync 失败不再绕过内存蓝图回滚与空闲编辑守卫。
+- **任务历史捕获**：序号与实时状态读取放进同一个按文件的闸门，先开始后读取的捕获不再被误判为过期。
+- **Trace 缓冲**：生产者受硬性 pending 字节上限约束，不再因某个写入者卡在 SQLite 上而按并发生产者数超发。
+- **存档导入**：暂存目录建立失败时释放会话导入预留，会话不再在本进程里既导不出也重新导不进。
+- **锁池哨兵**：两处锁池改用私有哨兵，合法键 `None` 不再被当成「无可驱逐」而永久停止清理。
+- **窗格模块语法**：修复 `renderAgentTopology` 多余大括号导致的整模块 `Illegal return statement`；`check:frontend` 的语法检查改为以 `.mjs` 解析每个浏览器模块（此前按 CommonJS 解析，顶层 `return` 合法，提前闭合的工厂查不出来）。
+- **流式渲染**：流式 markdown 改为按节流重解析，SSE 帧按动画帧成批派发（原先每帧重解析整段累积回复，长回复是 O(n²)）；Agent 列表行与检查器拓扑不再每帧 `innerHTML` 重建，Trace 面板节点加封顶，`result` 事件不再重读整份转录。
+- **图轮询**：从上次投影的序列号续读，不再每 0.25s 把 checkpoint 文件整个读一遍并从头重放。
+
+### Known issues
+
+- 打开分屏后，**非活动窗格**的 Agent 名册不随实时事件刷新（`scheduleGraphPlanReload` 首行 `if (!isActivePane()) return;`），切到右侧时列表可能与左侧不一致，直到下一个图事件或重新切换。
+- 新窗格的 SSE 从 `graph_cursor=0&event_cursor=0` 起，会把当前 attempt 的整本 journal 重放一遍（本机实测最大 20,952 条事件），开分屏后内存显著上升（129MB → 328MB）并重复渲染部分消息；`renderedRoundEvents` 的去重键未由历史加载回填。
+
+### Upgrade notes
+
+- **版本号**：本候选版运行时版本为 `0.7.2rc1`（SemVer `0.7.2-rc.1`，WiX `0.7.2.0`）。
+- **前端模块**：新增 `frontend/static/panes/` 目录并加入架构白名单；`session-pane-controller.js` 的 import 版本推进到 `pane-module-1`。
+- **持久化格式**：本版本未提升 Trace、上下文、工作区或 Agent schema 版本。
+- **锁文档**：新增根 `LOCK_RELATION.md` 与各子系统同名文档，记录锁家族、获取顺序、不变量与已知风险。
+
+## [0.7.1] - 2026-12-26
+
+### Added
+
+- **未完成轮次保留**：强停、模型/工具失败或进程中断时，将未提交轮次的停止阶段、原因、已生成的正文与思考、已收到的工具参数片段以及工具结果状态（已完成、失败、未开始、结果未确认）持久化到 Trace；聊天历史与实时流按同一轮次身份合并为一张终止卡，刷新、重启和双屏查看保持一致，重复终止事件不会重复生成；上下文保存失败会显式显示具体错误。
+- **停止后的 Agent 可重新唤起**：单 Agent 强停只结算本次调用，旧调用退出后新的 `invoke` / `revive` 使用独立的局部控制状态并沿用已保存上下文；旧调用的终止记录继续保留。模型轮次失败可按连接器 `max_retries` 做有界自动恢复；显式继续或重新唤起时附带续跑说明，列出停止阶段、已完成操作和待核查项。
+- **统一运行时警告**：新增持久化的 `runtime:warning` 事件与 `ExecutionAttempt.warn`；MCP 连接失败、配置无效、重复名称和运行失败等非致命问题通过同一契约进入对话区、状态栏与 Trace，显示本地化标题和详情，且不改变运行或节点状态。
+- **MCP / 插件设置控制台**：重做 MCP 与插件设置页，采用统一双栏布局、状态标记、搜索、连接探测和配置编辑；MCP 可选择 Agent 目标与工具，插件面板支持图标和条件字段。
+- **`async-task` 后台命令插件**：新增后台命令插件，支持命令参数配置、输出查看、任务列表分页以及 `pipe` / `pty` 交互式 stdin。
+- **图片随实时调整与调用发送**：`steer` / `invoke` 可携带经 Session 附件校验的图片引用，写入日志与项目预览；实时调整卡显示图片，活动会话草稿可随图片发送。
+
+### Changed
+
+- **执行恢复与对账**：启动时结合 Trace 校验并收敛非终态执行的 manifest 与 checkpoint；checkpoint 路径限制在 attempt 目录内并校验摘要；事件回调不再阻塞等待 checkpoint 锁，避免与 Console 锁互锁。
+- **流式渲染**：按轮次作用域更新工具状态并合并实时渲染，减少临时流更新与跨轮工具状态串扰。
+- **工作流与检查器**：保存工作流后刷新空闲执行图与工作台投影；检查器动态标签统一导航路径，并约束窄屏 Agent 列表滚动。
+- **MCP 警告路径**：旧 `mcp:warning` 路径已移除，MCP 警告统一走 `runtime:warning`；警告同时保存受限详情，历史 Trace 可恢复本地化标题。
+- **依赖**：`llmfetcher` 子模块升级到 v0.7.2，包含实时调整图片引用透传、强停/失败轮次保留、续跑说明与有界模型恢复；依赖范围提升为 `llmfetcher >=0.7.2,<0.8.0`。
+
+### Fixed
+
+- **历史滚动**：修复聚合会话在回合结束刷新历史时，阅读位置不在底部却跳回最顶部的问题；刷新后保留原 `scrollTop`。
+- **双栏与发送**：修复双栏工作台的消息发送、设置保存落到错误 pane，发送失败重试后输入草稿状态不正确，以及缓存的图片模块版本不匹配问题。
+- **MCP 错误呈现**：MCP 工具失败现在显示具体 `MCPToolError` 原因；修复通用错误覆盖具体错误、MCP 探测与绑定状态提示不准确的问题。
+- **终止轮次展示**：错误与保存失败对象按可读文本显示，不再出现 `[object Object]`；已确认工具、未开始工具与结果未确认工具分别展示。
+- **界面细节**：修正窄屏 Agent 列表滚动位置、检查器动态标签切换与 MCP 目标选择交互。
+
+### Security
+
+- 会话移动后立即失效项目成员缓存；Global 笔记读写授权、Agent 上下文与工具按当前项目归属实时解析，只写授权不会返回已有 Global 笔记正文。
+- 会话归档导入仅限 Angelus 管理目录内的数据库与受限路径，区分内部 gzip 编码与用户 `.gz` 产物并校验摘要，保留用户 JSON 并对齐导出/导入大小限制。
+
+### Upgrade notes
+
+- **未完成轮次**：旧轮次保持原样；未完成轮次仅作为执行历史保存，不向模型发送无法配对的工具调用。显式继续或重新唤起时会附加续跑说明；结果未确认的写操作不会自动重放。
+- **持久化格式**：本版本未提升 Trace、上下文、工作区或 Agent schema 版本；继续使用现有 Trace v2 与 schema 配置。
+- **llmfetcher**：要求升级为 `llmfetcher >=0.7.2,<0.8.0`；从源码运行或安装时请同步子模块到 v0.7.2。
+
 ## [0.7.0] - 2026-12-18
 
 ### Added
@@ -145,3 +230,4 @@
 [0.6.0]: https://github.com/LunaticLegacy/Angelus/releases/tag/v0.6.0
 [0.6.1]: https://github.com/LunaticLegacy/Angelus/releases/tag/v0.6.1
 [0.7.0]: https://github.com/LunaticLegacy/Angelus/releases/tag/v0.7.0
+[0.7.1]: https://github.com/LunaticLegacy/Angelus/releases/tag/v0.7.1

@@ -1,7 +1,8 @@
 import { apiDelete, apiJson, apiPost, request } from "./backend-bridge.js";
+import { t } from "../i18n.js";
 
 function sessionPath(sessionId, suffix) {
-  if (!sessionId) throw new Error("尚未选择会话");
+  if (!sessionId) throw new Error(t("integrations.noSession"));
   return `/api/sessions/${encodeURIComponent(sessionId)}${suffix}`;
 }
 
@@ -30,6 +31,18 @@ export function previewContext(sessionId, agentId, { message = "", contextHandle
   const body = { message };
   if (contextHandler) body.context_handler = contextHandler;
   return apiPost(sessionPath(sessionId, `/agents/${encodeURIComponent(agentId)}/context/request-preview`), body);
+}
+export function getContextBlocks(sessionId, agentId, { contextHandler = "", fresh = false } = {}) {
+  const query = new URLSearchParams();
+  if (contextHandler) query.set("context_handler", contextHandler);
+  // `fresh` asks the backend to recompose instead of answering from its cache,
+  // which is what the order panel's refresh button needs when the Session
+  // changed behind the editor's back.
+  if (fresh) query.set("fresh", "1");
+  const search = query.toString();
+  return apiJson(
+    `${sessionPath(sessionId, `/agents/${encodeURIComponent(agentId)}/context/blocks`)}${search ? `?${search}` : ""}`
+  );
 }
 export const getCompactionInput = (sessionId, agentId) => apiJson(sessionPath(sessionId, `/agents/${encodeURIComponent(agentId)}/context/compaction-input`));
 export function getCalls(sessionId, agentId, { executionId = "", limit = 200 } = {}) {

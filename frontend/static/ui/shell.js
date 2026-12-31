@@ -62,7 +62,7 @@ function message(key, fallback) {
 function sidebarLabel(collapsed) {
  return message(
  collapsed ? "navRail.expandSidebar" : "navRail.collapseSidebar",
- collapsed ? "展开侧栏" : "收起侧栏",
+ collapsed ? t("navRail.expandSidebar") : t("navRail.collapseSidebar"),
  );
 }
 

@@ -10,7 +10,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 STATIC = ROOT / "frontend" / "static"
-TEMPLATE = ROOT / "frontend" / "templates" / "index.html"
+TEMPLATE_DIR = ROOT / "frontend" / "templates"
+TEMPLATES = sorted(TEMPLATE_DIR.glob("*.html"))
 OUTPUT = STATIC / "i18n-coverage.js"
 LOCALE_DIR = STATIC / "locales"
 LOCALE_NAMES = ("zh-CN", "en")
@@ -26,16 +27,19 @@ DYNAMIC_PREFIXES = (
  "models.",
  "context.",
  "settings.contextHandlers.",
+ "tools.",
+ "slash.",
 )
 VOID_TAGS = {
  "area", "base", "br", "col", "embed", "hr", "img", "input", "link",
  "meta", "param", "source", "track", "wbr",
 }
 TEXT_ATTRS = (
- ("placeholder", "data-i18n-placeholder"),
- ("title", "data-i18n-title"),
- ("aria-label", "data-i18n-aria-label"),
+ ("placeholder", "data-i18n-placeholder", False),
+ ("title", "data-i18n-title", True),
+ ("aria-label", "data-i18n-aria-label", True),
 )
+LETTER_RE = re.compile(r"[A-Za-z\u3400-\u9fff]")
 
 def read_locales():
  locales = {}
@@ -68,9 +72,10 @@ def i18n_runtime_ids():
  return ids
 
 class TemplateScanner(HTMLParser):
- def __init__(self, runtime_ids):
+ def __init__(self, runtime_ids, file="templates/index.html"):
   super().__init__(convert_charrefs=True)
   self.runtime_ids = runtime_ids
+  self.file = file
   self.stack = []
   self.uncovered = []
   self.covered =0
@@ -85,6 +90,7 @@ class TemplateScanner(HTMLParser):
  def record(self, kind, text):
   line, _ = self.getpos()
   self.uncovered.append({
+   "file": self.file,
    "line": line,
    "kind": kind,
    "text": " ".join(text.split())[:120],
@@ -93,9 +99,9 @@ class TemplateScanner(HTMLParser):
  def scan_attrs(self, values, node):
   if self.inside_skipped() or self.inside_language_select():
    return
-  for attr_name, i18n_attr in TEXT_ATTRS:
+  for attr_name, i18n_attr, always in TEXT_ATTRS:
    text = values.get(attr_name, "")
-   if not CJK_RE.search(text):
+   if not (CJK_RE.search(text) or (always and LETTER_RE.search(text))):
     continue
    if values.get(i18n_attr):
     self.covered +=1
@@ -318,13 +324,27 @@ def build_report():
  keys = set(locales[LOCALE_NAMES[0]])
  runtime_ids = i18n_runtime_ids()
 
- template = TEMPLATE.read_text(encoding="utf-8")
- scanner = TemplateScanner(runtime_ids)
- scanner.feed(template)
- scanner.close()
- template_attrs = set(re.findall(
-  r'data-i18n(?:-placeholder|-title|-aria-label)?="([^"]+)"', template
- ))
+ template_uncovered = []
+ template_covered = 0
+ template_dynamic = 0
+ template_attrs = set()
+ template_file_counts = {}
+ for template_path in TEMPLATES:
+  relative_template = str(template_path.relative_to(ROOT / "frontend"))
+  scanner_file = TemplateScanner(runtime_ids, relative_template)
+  scanner_file.feed(template_path.read_text(encoding="utf-8"))
+  scanner_file.close()
+  template_uncovered += scanner_file.uncovered
+  template_covered += scanner_file.covered
+  template_dynamic += scanner_file.dynamic_covered
+  template_attrs.update(re.findall(
+   r'data-i18n(?:-placeholder|-title|-aria-label)?="([^"]+)"',
+   template_path.read_text(encoding="utf-8"),
+  ))
+  if scanner_file.uncovered:
+   template_file_counts[relative_template] = len(scanner_file.uncovered)
+ scanner = type("Scan", (), {"uncovered": template_uncovered,
+   "covered": template_covered, "dynamic_covered": template_dynamic})()
  for key in sorted(template_attrs):
   if key not in keys:
    errors.append("template references missing locale key: " + key)
@@ -373,7 +393,7 @@ def build_report():
  for finding in js_findings:
   name = finding["file"]
   file_counts[name] = file_counts.get(name,0) +1
- file_counts["templates/index.html"] = uncovered_template
+ file_counts.update(template_file_counts)
 
  area_order = ["shell", "externalHub", "pluginMcp", "notes", "chat", "runtime", "other", "template"]
  areas = {area:0 for area in area_order}

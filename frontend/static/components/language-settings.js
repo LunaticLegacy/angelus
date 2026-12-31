@@ -23,7 +23,7 @@ function escapeHtml(value) {
 }
 
 function localeName(code) {
- return code === "zh-CN" ? "简体中文" : "English";
+ return t(code === "zh-CN" ? "settings.languageNativeZh" : "settings.languageNativeEn");
 }
 
 export function renderLanguageCoverage() {
@@ -57,7 +57,6 @@ export function renderLanguageCoverage() {
  root.innerHTML = `
  <div class="language-coverage-head">
  <div>
- <p class="eyebrow">${escapeHtml(t("settings.language.coverage.eyebrow"))}</p>
  <h4>${escapeHtml(t("settings.language.coverage.title"))}</h4>
  <p>${escapeHtml(summary)}</p>
  </div>

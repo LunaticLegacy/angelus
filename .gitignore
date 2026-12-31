@@ -80,6 +80,8 @@ src-tauri/binaries/*
 !/plugins/demo-hello/**
 !/plugins/example-tool/
 !/plugins/example-tool/**
+!/plugins/async-task/
+!/plugins/async-task/**
 !/plugins/pofp-ctf/
 !/plugins/pofp-ctf/**
 !/plugins/gzctf/
@@ -100,3 +102,6 @@ scripts/spike_product_adapters/out/
 
 # Generated tool-result index cache (regenerable, never commit)
 .tlb_cache*
+
+# Local MCP client configuration (machine-specific paths, never part of the repo).
+/config/

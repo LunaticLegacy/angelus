@@ -8,12 +8,32 @@ from descendants; `update_task_status` updates leaves only.
 
 Schema-v1 `{plan: [...]}` is read as a coordinator plan.
 
+## Runtime notices
+
+Warnings are durable, non-terminal journal facts. `ExecutionAttempt.warn`
+writes a `runtime:warning` event whose data carries `severity`, stable `code`,
+`source`, `message` and optional `details`; callers never invent a new warning
+event type. Warnings do not change run or node state and are replayed from the
+journal with the same identity.
+
+Terminal failures remain `execution_failed` / `agent:failed` and still drive
+the failed state. Python `logging.warning` is a server diagnostic and is not a
+user-visible runtime notice. The browser classifies `runtime:warning` by its
+severity field, localizes known `source.code` values, and deduplicates by
+`event_id`.
+
 ## MCP
 
 Metadata and credentials are separate. Session bindings grant roles and
 optional tool names. Materialization resolves bound servers, creates
 `mcp.<server>.<tool>` wrappers, attributes calls to the concrete Agent, and
 closes transports on invalidation or shutdown.
+
+A server that cannot connect is skipped through the shared runtime warning
+contract (`source: mcp`, `code: connection_failed`); healthy servers keep their
+tools, and an all-failed MCP set leaves the Agent running with its non-MCP
+tools. Connection and probe failures are warnings; validation, persistence and
+run failures remain errors.
 
 ## Versioned context
 
@@ -157,3 +177,7 @@ GET /api/sessions/{id}/note-index增加 project_id与 project_overrides，保留
 PATCH /api/sessions/{id}/note-index新增 project_default=true。笔记 scope=project未归属会话422。
 Agent note工具新增 project scope：Global读写按项目授权判定（读含 list/search/read/pin，写含 create/update/delete），
 unpin仅为本地引用清理；工具不接受 project_id参数。NoteStore(project_root=...)由会话归属解析后传入。
+
+## MCP 授权对象契约
+
+绑定增添可省略的 agent_ids。roles 支持 coordinator、workflow、subagent，旧 worker 匹配所有原 Worker。类型选择与指定 Agent 取并集，工具白名单仍适用于整个服务器绑定。两者皆空时移除绑定。GET 绑定附带该会话的 Agent ID 与类型。Agent ID 沿用 Session 的持久节点 ID。活动运行中的绑定保存会被拒绝，以免撤销后旧工具仍可调用或中途关闭共享连接。

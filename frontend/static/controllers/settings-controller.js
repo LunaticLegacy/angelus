@@ -14,16 +14,16 @@ export function createSettingsController({
   applySessionConnector,
   onContextHandlers,
 }) {
-  async function restore() {
-    const profile = await loadRunProfile(getProfileUrl());
-    applyProfile(profile);
-    const target = applySessionConnector ? await applySessionConnector(profile) : null;
+  async function restore(context = {}) {
+    const profile = await loadRunProfile(getProfileUrl(context));
+    applyProfile(profile, context);
+    const target = applySessionConnector ? await applySessionConnector(profile, context) : null;
     return { profile, target };
   }
 
-  async function persist(overrides = {}) {
-    const profile = await saveRunProfile(getProfileUrl(), getProfilePayload(overrides));
-    applyProfile(profile);
+  async function persist(overrides = {}, context = {}) {
+    const profile = await saveRunProfile(getProfileUrl(context), getProfilePayload(overrides, context));
+    applyProfile(profile, context);
     return profile;
   }
 

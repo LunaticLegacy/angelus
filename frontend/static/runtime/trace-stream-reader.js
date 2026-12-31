@@ -28,6 +28,7 @@ export function createTraceStreamReader({loadHeaders,loadRange,onDelta,onError})
         if(ticket!==generation)return;
         if(value.next_byte>cursor)emit(value.agent_id,{stream_id:streamId,byte_start:cursor,
           byte_end:value.next_byte,delta:value.text,channel:value.channel,round:value.round,
+          invocation_id:value.invocation_id,tool_id:value.tool_id,
           call_id:value.provider_call_id||value.tool_id});
         drain(streamId);
         if(value.next_byte>=value.committed_bytes || value.next_byte===cursor)return;

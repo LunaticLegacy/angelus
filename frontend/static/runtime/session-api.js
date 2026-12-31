@@ -1,7 +1,8 @@
 import { apiJson, apiPatch, apiPost, request } from "./backend-bridge.js";
+import { t } from "../i18n.js";
 
 function sessionPath(sessionId, suffix = "") {
-  if (!sessionId) throw new Error("尚未选择会话");
+  if (!sessionId) throw new Error(t("integrations.noSession"));
   return `/api/sessions/${encodeURIComponent(sessionId)}${suffix}`;
 }
 

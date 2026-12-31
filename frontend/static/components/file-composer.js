@@ -1,4 +1,5 @@
 /** Generic file attachments that are registered when the message is sent. */
+import { t } from "../i18n.js";
 export function createFileComposer({ picker, button, previews, feedback, isRunning }) {
  const drafts = new Map();
  let activeSession = null;
@@ -32,12 +33,12 @@ export function createFileComposer({ picker, button, previews, feedback, isRunni
  }
  function addFiles(items) {
  if (!activeSession) {
- feedback.textContent = "请先选择会话。";
+ feedback.textContent = t("composer.selectSessionFirst");
  feedback.hidden = false;
  return;
  }
  if (isRunning()) {
- feedback.textContent = "运行中请等待任务结束后发送附件。";
+ feedback.textContent = t("composer.waitForRunToAttach");
  feedback.hidden = false;
  return;
  }

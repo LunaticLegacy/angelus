@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+import gzip
 import hashlib
 import json
 from pathlib import Path
@@ -206,6 +207,37 @@ class ArtifactPathConfinementTests(unittest.TestCase):
             }}), encoding="utf-8")
             with self.assertRaises(SessionMemoryError):
                 store.copy_artifact("alpha", "bad", "alpha")
+
+    def test_user_gzip_attachment_is_copied_verbatim_and_digest_checked(self) -> None:
+        """A user .gz file is original data, never transparently decompressed."""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            core = self._core(root)
+            project = core.workspaces.get("alpha").project_path
+            original = gzip.compress(b"example", mtime=0)
+            digest = hashlib.sha256(original).hexdigest()
+            holder = project / "attachments" / digest
+            holder.mkdir(parents=True)
+            source = holder / "file.gz"
+            source.write_bytes(original)
+            (project / "attachments" / "manifest.json").write_text(json.dumps({"gz": {
+                "artifact_id": "gz", "logical_name": "file.gz", "sha256": digest,
+                "size": len(original), "relative_path": f"attachments/{digest}/file.gz",
+            }}), encoding="utf-8")
+            store = self._store(core)
+            artifact = store.manifest("alpha")["artifacts"][0]
+            self.assertEqual("identity", artifact["storage_encoding"])
+
+            result = store.copy_artifact("alpha", "gz", "beta")
+
+            copied = Path(result["readonly_copy"])
+            self.assertEqual(original, copied.read_bytes())
+            self.assertEqual(digest, hashlib.sha256(copied.read_bytes()).hexdigest())
+            self.assertEqual(len(original), result["size"])
+
+            source.write_bytes(b"tampered bytes")
+            with self.assertRaisesRegex(SessionMemoryError, "digest mismatch"):
+                store.copy_artifact("alpha", "gz", "beta")
 
     def test_confined_artifact_copies_with_a_valid_digest(self) -> None:
         """A legitimate manifest entry still copies its immutable readonly bytes."""

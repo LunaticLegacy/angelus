@@ -13,7 +13,7 @@ import time
 
 from .modules.session_module import SessionHandler
 from .modules.execution_module import SigintSupervisor
-from .modules.execution_module.reconcile import reconcile_interrupted_attempts
+from .modules.execution_module.reconcile import reconcile_startup_attempts
 from .modules.workspace_module import WorkspaceCatalog
 from .modules.conversation_module import ConversationStore
 from .modules.application_module import ExecutionService, SessionArchiveService, SessionService, SettingsService, SwarmGraphService
@@ -119,17 +119,30 @@ class AngelusCore:
             )
         # A hard kill never runs the SIGINT supervisor, so an attempt can stay
         # "running" on disk after its process died. Reconcile those manifests
-        # before any new run can start.
-        interrupted_ids=reconcile_interrupted_attempts(self.state_root)
+        # against each Session's authoritative trace before any new run starts.
+        reconciliation=reconcile_startup_attempts(self.state_root)
+        interrupted_ids=reconciliation.interrupted
         if interrupted_ids:
             from llmfetcher.context_handlers.durable import DurableContextStore, is_durable_pointer
             for checkpoint in (self.state_root / 'sessions').glob('*/agents/*/context.json'):
                 try:
                     pointer=json.loads(checkpoint.read_text(encoding='utf-8'))
-                    if is_durable_pointer(pointer):DurableContextStore.from_pointer(checkpoint,pointer).reconcile(interrupted_ids)
-                except (OSError,sqlite3.Error,ValueError):
-                    # Corrupt contexts remain visible to their normal read/load
-                    # errors; startup must not replace them with empty state.
+                    if not isinstance(pointer,dict):
+                        raise ValueError('context pointer must be an object')
+                    if is_durable_pointer(pointer):
+                        DurableContextStore.from_pointer(checkpoint,pointer).reconcile(interrupted_ids)
+                    elif 'format' in pointer:
+                        raise ValueError('unsupported context pointer version')
+                except (OSError,sqlite3.Error,ValueError) as exc:
+                    # Corrupt contexts remain isolated to this Session with a
+                    # visible diagnostic; startup never replaces them with
+                    # empty state or blocks healthy Sessions.
+                    print(
+                        f"Angelus: startup context reconciliation isolated {checkpoint}: "
+                        f"{type(exc).__name__}: {exc}",
+                        file=sys.stderr,
+                        flush=True,
+                    )
                     continue
         # Runtime discovery only; this catalog neither stores secrets nor
         # configures an Agent.

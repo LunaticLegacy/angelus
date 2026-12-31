@@ -77,11 +77,39 @@ test("the catalog describes every command exactly once", () => {
   const names = SLASH_COMMANDS.map((entry) => entry.command);
   assert.equal(new Set(names).size, names.length);
   for (const entry of SLASH_COMMANDS) {
-    assert.ok(entry.command && entry.group && entry.description, `incomplete entry ${entry.command}`);
+    assert.ok(entry.command, "entry without a command name");
+    assert.match(entry.descriptionKey, /^slash\.cmd\.[a-z-]+\.description$/, `description key of ${entry.command}`);
+    assert.match(entry.groupKey, /^slash\.group\.[a-z-]+$/, `group key of ${entry.command}`);
+    if (entry.argsKey !== undefined) {
+      assert.match(entry.argsKey, /^slash\.cmd\.[a-z-]+\.args$/, `args key of ${entry.command}`);
+    }
+    for (const flag of entry.flags || []) {
+      assert.ok(flag.name, `flag without a name on ${entry.command}`);
+      const stem = `slash\\.cmd\\.${entry.command}\\.flag\\.${flag.name}`;
+      assert.match(flag.valueKey, new RegExp(`^${stem}\\.value$`), `value key of ${entry.command} --${flag.name}`);
+      assert.match(flag.descriptionKey, new RegExp(`^${stem}\\.description$`), `description key of ${entry.command} --${flag.name}`);
+    }
   }
   // `/help` and the palette both render this list, so it must stay flat enough
   // to render: one command per row, no combined rows.
   assert.equal(names.includes("plan agents usage trace"), false);
+});
+
+test("the catalog stays locale-neutral: keys and tokens only, no copy", () => {
+  // slash.js loads as a classic `<script>` with no `t()` at hand, so any
+  // human-readable copy left in the catalog would be untranslatable. Only
+  // locale keys (`slash.*`) and protocol tokens (`command`, `requires`,
+  // `flags[].name`) may ship, and a token never carries whitespace.
+  const values = [];
+  for (const entry of SLASH_COMMANDS) {
+    for (const value of Object.values(entry)) if (typeof value === "string") values.push(value);
+    for (const flag of entry.flags || []) {
+      for (const value of Object.values(flag)) if (typeof value === "string") values.push(value);
+    }
+  }
+  for (const value of values) {
+    assert.match(value, /^[A-Za-z0-9<>[\]=._-]+$/, `unexpected copy in the catalog: ${value}`);
+  }
 });
 
 test("palette opens on a bare slash and lists the whole catalog", () => {
@@ -147,12 +175,13 @@ test("nothing is applied without an open palette or a chosen match", () => {
   assert.equal(applySlashSuggestion("你好", slashPaletteState("你好"), null), null);
 });
 
-test("availability badges name the state each command needs", () => {
-  assert.equal(slashAvailability(byName("stop"), { running: false }), "需运行中");
+test("availability returns a token for the state each command needs", () => {
+  // Callers turn the token into copy: `slash.badge.<token>`.
+  assert.equal(slashAvailability(byName("stop"), { running: false }), "needsRunning");
   assert.equal(slashAvailability(byName("stop"), { running: true }), "");
-  assert.equal(slashAvailability(byName("compact"), { running: true }), "运行中不可用");
+  assert.equal(slashAvailability(byName("compact"), { running: true }), "needsIdle");
   assert.equal(slashAvailability(byName("compact"), { running: false }), "");
-  assert.equal(slashAvailability(byName("switch"), { hasSession: false }), "需会话");
+  assert.equal(slashAvailability(byName("switch"), { hasSession: false }), "needsSession");
   assert.equal(slashAvailability(byName("help"), {}), "");
   assert.equal(slashAvailability(null, {}), "");
 });

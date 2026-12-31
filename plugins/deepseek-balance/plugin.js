@@ -182,7 +182,7 @@
     status("正在查询…", "neutral");
     try {
       await loadSettings();
-      last = parseResult(await action("check-balance", { force }));
+      last = parseResult(await action("console", { operation: "查询余额", force }));
       renderBalance();
     } catch (e) {
       renderError(e && e.message ? e.message : "查询失败");
@@ -207,7 +207,7 @@
     if (btn) btn.disabled = true;
     if (msg) msg.textContent = "正在保存…";
     try {
-      const result = await action("save-key", { api_key: key });
+      const result = await action("console", { operation: "保存密钥", api_key: key });
       if (result.tone !== "success") throw new Error(result.content || "保存失败");
       if (msg) msg.textContent = "密钥已保存于 Angelus 后端私有存储。";
       $("[data-dsb-config]").hidden = true;
@@ -224,7 +224,7 @@
     const msg = $("[data-dsb-secret-status]");
     if (msg) msg.textContent = "正在清除…";
     try {
-      const result = await action("clear-key");
+      const result = await action("console", { operation: "清除密钥" });
       if (result.tone !== "success") throw new Error(result.content || "清除失败");
       last = { configured: false, ok: false };
       if (msg) msg.textContent = "本地密钥已清除。";

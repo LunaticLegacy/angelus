@@ -103,7 +103,10 @@ class PlanContextProviderTests(unittest.TestCase):
             console.set_plan("coordinator", "Ship v2", "Keep scope tight", [
                 {"id": "build", "title": "Build parser", "subtasks": [
                     {"id": "lex", "title": "Tokenize", "status": "completed"},
-                    {"id": "grammar", "title": "Parse", "status": "in_progress"},
+                    {
+                        "id": "grammar", "title": "Parse", "status": "in_progress",
+                        "priority": "high", "estimated_minutes": 30,
+                    },
                 ]},
             ])
 
@@ -119,6 +122,12 @@ class PlanContextProviderTests(unittest.TestCase):
             self.assertIn("<summary>Keep scope tight</summary>", block.content)
             self.assertIn("- [in_progress] build | Build parser", block.content)
             self.assertIn("  - [completed] lex | Tokenize", block.content)
+            # A priority the Agent chose comes back; the default stays silent.
+            self.assertIn(
+                "  - [in_progress] grammar | Parse | priority=high, estimate=30m",
+                block.content,
+            )
+            self.assertNotIn("priority=medium", block.content)
             self.assertEqual(block.metadata["task_count"], 3)
             self.assertFalse(block.metadata["truncated"])
 

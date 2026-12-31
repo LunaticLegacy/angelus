@@ -46,6 +46,30 @@ MAX_UNCOMPRESSED_BYTES = 2 * 1024 * 1024 * 1024
 MAX_FILES = 50_000
 _MAX_MANIFEST_BYTES = 32 * 1024 * 1024
 _MAX_JSON_METADATA_BYTES = 64 * 1024 * 1024
+
+
+@dataclass(frozen=True)
+class ArchiveValidationPolicy:
+    """Shared limits used by both export and import validation."""
+
+    max_archive_bytes: int
+    max_uncompressed_bytes: int
+    max_files: int
+    max_manifest_bytes: int
+    max_json_metadata_bytes: int
+
+
+def _archive_policy() -> ArchiveValidationPolicy:
+    """Read current module limits so tests and operators can override them."""
+    return ArchiveValidationPolicy(
+        max_archive_bytes=MAX_ARCHIVE_BYTES,
+        max_uncompressed_bytes=MAX_UNCOMPRESSED_BYTES,
+        max_files=MAX_FILES,
+        max_manifest_bytes=_MAX_MANIFEST_BYTES,
+        max_json_metadata_bytes=_MAX_JSON_METADATA_BYTES,
+    )
+
+
 _IMPORT_ID = re.compile(r"^[0-9a-f]{32}$")
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
 _FILENAME_INVALID = re.compile(r'[<>:"/\\|?*\x00-\x1f\x7f]+')
@@ -102,6 +126,20 @@ class ExportedSessionArchive:
     media_type: str
     data: bytes
     manifest: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class _ArchiveJob:
+    """One in-flight archive job that owns a resource key.
+
+    Attributes:
+        state: Lifecycle state held while the heavy work runs
+            (``archiving``, ``previewing`` or ``importing``).
+        token: Opaque per-attempt token so only the owner can release the key.
+    """
+
+    state: str
+    token: str
 
 
 @dataclass(frozen=True)
@@ -317,20 +355,67 @@ def _replace_artifact_prefix(value: Any, old_prefix: str, new_prefix: str) -> tu
     return value, False
 
 
-def _rewrite_sqlite_artifact_refs(path: Path, old_prefix: str, new_prefix: str) -> None:
-    """Rewrite artifact references in every text column of a non-trace DB."""
+# Explicit allowlists for Angelus-owned databases and the text columns that can
+# contain artifact references. User workspace files are never rewritten.
+_NOTE_SQLITE_COLUMNS: dict[str, tuple[str, ...]] = {
+    "notes": ("title", "content", "tags"),
+}
+_CONTEXT_SQLITE_COLUMNS: dict[str, tuple[str, ...]] = {
+    "messages": ("payload",),
+    "archive": ("payload",),
+    "tool_results": ("payload",),
+    "summaries": ("abstract",),
+    "compactions": ("plan_json", "boundary_json", "error_json"),
+    "compaction_attempts": ("request_json", "raw_response", "error_json"),
+    "context_state": ("handler_state_json",),
+}
+
+
+def _internal_sqlite_targets(session_root: Path) -> list[tuple[Path, dict[str, tuple[str, ...]]]]:
+    """Return Angelus-managed SQLite databases and their allowed text columns."""
+    targets: list[tuple[Path, dict[str, tuple[str, ...]]]] = []
+    root_notes = session_root / "notes.sqlite3"
+    if root_notes.is_file() and not root_notes.is_symlink():
+        targets.append((root_notes, _NOTE_SQLITE_COLUMNS))
+    agents_root = session_root / "agents"
+    if agents_root.is_dir() and not agents_root.is_symlink():
+        for agent_dir in sorted(agents_root.iterdir()):
+            if not agent_dir.is_dir() or agent_dir.is_symlink():
+                continue
+            agent_notes = agent_dir / "notes.sqlite3"
+            if agent_notes.is_file() and not agent_notes.is_symlink():
+                targets.append((agent_notes, _NOTE_SQLITE_COLUMNS))
+            context_db = agent_dir / "context.json.sqlite3"
+            if context_db.is_file() and not context_db.is_symlink():
+                targets.append((context_db, _CONTEXT_SQLITE_COLUMNS))
+    return targets
+
+
+def _rewrite_sqlite_artifact_refs(
+    path: Path,
+    old_prefix: str,
+    new_prefix: str,
+    columns_by_table: dict[str, tuple[str, ...]],
+) -> None:
+    """Rewrite artifact references only in explicitly allowed internal columns."""
     try:
         connection = sqlite3.connect(str(path), timeout=30)
         try:
-            tables = [
+            tables = {
                 row[0]
                 for row in connection.execute(
                     "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
                 ).fetchall()
-            ]
-            for table in tables:
-                columns = [row[1] for row in connection.execute(f'PRAGMA table_info("{table}")').fetchall()]
-                for column in columns:
+            }
+            for table, allowed_columns in columns_by_table.items():
+                if table not in tables:
+                    continue
+                actual_columns = {
+                    row[1] for row in connection.execute(f'PRAGMA table_info("{table}")').fetchall()
+                }
+                for column in allowed_columns:
+                    if column not in actual_columns:
+                        continue
                     connection.execute(
                         f'UPDATE "{table}" SET "{column}" = replace("{column}", ?, ?) '
                         f'WHERE typeof("{column}")=\'text\' AND instr("{column}", ?) > 0',
@@ -406,7 +491,7 @@ def _rewrite_run_graphs(session_root: Path, old_id: str, new_id: str, old_prefix
         for name, path in files.items():
             try:
                 value = json.loads(path.read_text(encoding="utf-8"))
-            except (OSError, json.JSONDecodeError) as exc:
+            except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
                 raise SessionArchiveError(f"Invalid run-graph checkpoint {name}") from exc
             if not isinstance(value, dict):
                 raise SessionArchiveError(f"Invalid run-graph checkpoint {name}")
@@ -454,7 +539,7 @@ def _rewrite_run_graphs(session_root: Path, old_id: str, new_id: str, old_prefix
         if manifest_path.is_file() and not manifest_path.is_symlink():
             try:
                 manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-            except (OSError, json.JSONDecodeError):
+            except (OSError, UnicodeDecodeError, json.JSONDecodeError):
                 manifest = None
             if isinstance(manifest, dict):
                 if manifest.get("session_id") == old_id:
@@ -478,6 +563,7 @@ def _rewrite_run_graphs(session_root: Path, old_id: str, new_id: str, old_prefix
 
 def _rewrite_generic_json_artifact_refs(session_root: Path, old_prefix: str, new_prefix: str) -> None:
     """Rewrite artifact references in non-workspace, non-hashed JSON records."""
+    policy = _archive_policy()
     excluded_roots = {
         session_root / "workspace",
         session_root / "executions",
@@ -490,10 +576,10 @@ def _rewrite_generic_json_artifact_refs(session_root: Path, old_prefix: str, new
         if path.name in {"trace.json", "metadata.json", "preferences.json"}:
             continue
         try:
-            if path.stat().st_size > _MAX_JSON_METADATA_BYTES:
+            if path.stat().st_size > policy.max_json_metadata_bytes:
                 continue
             value = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError):
             continue
         updated, changed = _replace_artifact_prefix(value, old_prefix, new_prefix)
         if changed:
@@ -506,18 +592,14 @@ def _rewrite_session_references(session_root: Path, old_id: str, new_id: str) ->
         return
     old_prefix = f"artifact://angelus/v1/{old_id}/"
     new_prefix = f"artifact://angelus/v1/{new_id}/"
-    for path in sorted(session_root.rglob("*.sqlite3")):
-        if path.is_symlink() or not path.is_file():
-            continue
-        if path.name == "trace.sqlite3":
-            continue
-        _rewrite_sqlite_artifact_refs(path, old_prefix, new_prefix)
+    for path, columns_by_table in _internal_sqlite_targets(session_root):
+        _rewrite_sqlite_artifact_refs(path, old_prefix, new_prefix, columns_by_table)
     trace_json = session_root / "trace.json"
     trace_db = session_root / "trace.sqlite3"
     if trace_json.is_file():
         try:
             entry = json.loads(trace_json.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError) as exc:
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
             raise SessionArchiveError("trace.json is not valid JSON") from exc
         if isinstance(entry, dict) and entry.get("session_id") == old_id:
             entry["session_id"] = new_id
@@ -538,11 +620,18 @@ def _session_id_from_manifest(manifest: dict[str, Any]) -> str:
 
 
 class SessionArchiveService:
-    """Export and import Angelus-native Session archives."""
+    """Export and import Angelus-native Session archives.
+
+    Every entry point is a two-phase job: the lock only claims and releases a
+    resource key (``archiving``/``previewing``/``importing``) and touches
+    durable Session state, while ZIP inspection, SQLite backup, hashing and
+    file copies run outside it.
+    """
 
     def __init__(self, core: "AngelusCore") -> None:
         self._core = core
         self._lock = threading.RLock()
+        self._jobs: dict[tuple[str, str], _ArchiveJob] = {}
 
     @property
     def staging_root(self) -> Path:
@@ -569,6 +658,55 @@ class SessionArchiveService:
             raise KeyError(import_id)
         return import_id
 
+    @staticmethod
+    def _session_key(session_id: str) -> tuple[str, str]:
+        """Build the job key guarding one durable Session state directory."""
+        return ("session", session_id)
+
+    @staticmethod
+    def _import_key(import_id: str) -> tuple[str, str]:
+        """Build the job key guarding one staged archive upload."""
+        return ("import", import_id)
+
+    def _begin_job(self, key: tuple[str, str], state: str, error: Exception) -> str:
+        """Claim one resource key before leaving the lock for heavy work.
+
+        Args:
+            key: Resource identity that must not be touched concurrently.
+            state: Lifecycle state recorded while the job runs.
+            error: Exception instance raised when another job owns the key.
+
+        Returns:
+            Opaque attempt token required to release the key.
+
+        Raises:
+            Exception: The supplied ``error`` when the key is already claimed.
+        """
+        with self._lock:
+            if key in self._jobs:
+                raise error
+            token = uuid.uuid4().hex
+            self._jobs[key] = _ArchiveJob(state, token)
+            return token
+
+    def _end_job(self, key: tuple[str, str], token: str) -> bool:
+        """Release one resource key after commit or rollback.
+
+        Args:
+            key: Resource identity claimed by ``_begin_job``.
+            token: Attempt token returned by that call.
+
+        Returns:
+            ``True`` when this call released the key, ``False`` when a foreign
+            attempt already owns or removed it.
+        """
+        with self._lock:
+            job = self._jobs.get(key)
+            if job is None or job.token != token:
+                return False
+            del self._jobs[key]
+            return True
+
     def _active(self, session_id: str) -> bool:
         if self._core.session_service.is_deleting(session_id):
             return True
@@ -594,8 +732,16 @@ class SessionArchiveService:
             raise SessionArchiveError("Session state path is invalid")
         if not self._core.sessions.exists(session_id):
             raise KeyError(session_id)
-        with self._lock:
+        # Two-phase export: the lock only claims the Session archive slot, the
+        # ZIP/SQLite backup work in ``_build_export`` runs while it is free.
+        key = self._session_key(session_id)
+        token = self._begin_job(
+            key, "archiving", SessionArchiveConflict("Session export is already in progress")
+        )
+        try:
             return self._build_export(session_id, workspace, state_path)
+        finally:
+            self._end_job(key, token)
 
     def _build_export(self, session_id: str, workspace: Workspace, state_path: Path) -> ExportedSessionArchive:
         now = time.time()
@@ -631,14 +777,27 @@ class SessionArchiveService:
         executions: set[str] = set()
         image_dirs: set[str] = set()
         workspace_files = 0
+        uncompressed_total = 0
+        policy = _archive_policy()
         archive_buffer = io.BytesIO()
         scratch = tempfile.TemporaryDirectory(prefix="angelus-export-", dir=str(self.staging_root))
         try:
+            def reserve_entry(relative: str, size: int) -> None:
+                nonlocal uncompressed_total
+                if len(file_records) + 1 >= policy.max_files:
+                    raise SessionArchiveError(
+                        f"Session export contains too many files; the limit is {policy.max_files}"
+                    )
+                if uncompressed_total + size > policy.max_uncompressed_bytes:
+                    raise SessionArchiveError("Session export exceeds the uncompressed size limit")
+                uncompressed_total += size
+
             with zipfile.ZipFile(archive_buffer, "w", compression=zipfile.ZIP_DEFLATED, allowZip64=True) as archive:
                 def add_bytes(arcname: str, data: bytes) -> None:
                     if not _is_safe_member_name(arcname) or not _is_allowed_session_path(arcname):
                         warnings.append(f"unsafe_path_omitted:{arcname}")
                         return
+                    reserve_entry(arcname, len(data))
                     archive.writestr(arcname, data)
                     file_records.append({
                         "path": arcname,
@@ -657,7 +816,7 @@ class SessionArchiveService:
                     except OSError:
                         warnings.append(f"unreadable_file_omitted:{arcname}")
                         return
-                    if size > MAX_UNCOMPRESSED_BYTES:
+                    if size > policy.max_uncompressed_bytes:
                         raise SessionArchiveError(f"Session file exceeds the archive limit: {relative}")
                     parts = relative.split("/")
                     if len(parts) >= 3 and parts[0] == "agents":
@@ -669,32 +828,31 @@ class SessionArchiveService:
                     if len(parts) >= 2 and parts[0] == "workspace":
                         workspace_files += 1
 
-                    if path.name.endswith(".sqlite3"):
+                    if path.name.endswith(".sqlite3") and not relative.startswith("workspace/"):
                         backup_path = Path(scratch.name) / relative
                         version, check = _backup_sqlite(path, backup_path)
                         data = backup_path.read_bytes()
-                        archive.writestr(arcname, data)
-                        file_records.append({
-                            "path": arcname,
-                            "size": len(data),
-                            "sha256": hashlib.sha256(data).hexdigest(),
-                        })
+                        add_bytes(arcname, data)
                         sqlite_records.append({"path": arcname, "schema_version": version, "quick_check": check})
                         return
 
-                    if relative.endswith(".json") and not relative.startswith("executions/"):
+                    if relative.endswith(".json") and not relative.startswith(("executions/", "workspace/")):
+                        if size > policy.max_json_metadata_bytes:
+                            raise SessionArchiveError(
+                                f"Session JSON metadata exceeds the archive metadata limit: {relative}"
+                            )
                         try:
-                            if size <= _MAX_JSON_METADATA_BYTES:
-                                original = json.loads(path.read_text(encoding="utf-8"))
-                                redacted, changed = _redact_document(original, arcname, redactions)
-                                if changed:
-                                    add_bytes(arcname, _json_bytes(redacted))
-                                    return
-                        except (OSError, json.JSONDecodeError):
-                            # Non-JSON payloads are copied byte-for-byte so their
-                            # user content and hashes stay intact.
-                            pass
+                            original = json.loads(path.read_text(encoding="utf-8"))
+                        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+                            raise SessionArchiveError(
+                                f"Session JSON metadata is not valid UTF-8 JSON: {relative}"
+                            ) from exc
+                        redacted, changed = _redact_document(original, arcname, redactions)
+                        if changed:
+                            add_bytes(arcname, _json_bytes(redacted))
+                            return
 
+                    reserve_entry(relative, size)
                     archive.write(path, arcname)
                     digest = hashlib.sha256()
                     with path.open("rb") as handle:
@@ -708,25 +866,27 @@ class SessionArchiveService:
                 if profile_path.is_file() and not profile_path.is_symlink():
                     add_file(profile_path, "run-profile.json")
 
+                preferences_payload: dict[str, Any] | None = None
                 try:
                     preference = self._core.session_preferences.get(session_id)
-                    preference_payload = {
-                        "schema_version": 1,
-                        "default_connector_id": preference.default_connector_id,
-                    }
-                    preferences_redactions: list[dict[str, str]] = []
-                    preference_payload, _ = _redact_document(
-                        preference_payload, "session/preferences.json", preferences_redactions
-                    )
-                    for item in preferences_redactions:
-                        item["path"] = "session/preferences.json"
-                    redactions.extend(preferences_redactions)
                     if preference.default_connector_id is not None:
-                        add_bytes("session/preferences.json", _json_bytes(preference_payload))
+                        preferences_payload = {
+                            "schema_version": 1,
+                            "default_connector_id": preference.default_connector_id,
+                        }
                 except Exception:
                     # Preferences are optional UI convenience; a corrupt local
                     # preference record must not make the Session unexportable.
                     warnings.append("session_preferences_unreadable")
+                if preferences_payload is not None:
+                    preferences_redactions: list[dict[str, str]] = []
+                    preferences_payload, _ = _redact_document(
+                        preferences_payload, "session/preferences.json", preferences_redactions
+                    )
+                    for item in preferences_redactions:
+                        item["path"] = "session/preferences.json"
+                    redactions.extend(preferences_redactions)
+                    add_bytes("session/preferences.json", _json_bytes(preferences_payload))
 
                 top_files = ["notes.sqlite3", "trace.json", "trace.sqlite3"]
                 for filename in top_files:
@@ -785,14 +945,16 @@ class SessionArchiveService:
                     "warnings": sorted(set(warnings)),
                     "files": sorted(file_records, key=lambda item: item["path"]),
                 }
-                archive.writestr(
-                    "manifest.json",
-                    json.dumps(manifest, ensure_ascii=False, indent=2, sort_keys=True).encode("utf-8"),
-                )
+                manifest_bytes = json.dumps(
+                    manifest, ensure_ascii=False, indent=2, sort_keys=True
+                ).encode("utf-8")
+                if len(manifest_bytes) > policy.max_manifest_bytes:
+                    raise SessionArchiveError("Session archive manifest exceeds the size limit")
+                archive.writestr("manifest.json", manifest_bytes)
             data = archive_buffer.getvalue()
         finally:
             scratch.cleanup()
-        if len(data) > MAX_ARCHIVE_BYTES:
+        if len(data) > policy.max_archive_bytes:
             raise SessionArchiveError("Session archive exceeds the 512 MiB limit")
         return ExportedSessionArchive(
             filename=_archive_filename(name, session_id),
@@ -827,16 +989,31 @@ class SessionArchiveService:
         staged = self._staged_path(import_id)
         if not staged.is_file() or staged.is_symlink():
             raise KeyError(import_id)
-        with self._lock:
+        # Two-phase preview: claim the staged upload, validate the archive
+        # outside the lock, then compute the payload against the locked view.
+        key = self._import_key(import_id)
+        token = self._begin_job(
+            key, "previewing", SessionArchiveError("Session import is already in progress")
+        )
+        try:
             inspected = self._inspect_archive(staged)
-            return self._preview_payload(import_id, inspected)
+            with self._lock:
+                return self._preview_payload(import_id, inspected)
+        finally:
+            self._end_job(key, token)
 
     def discard_staged(self, import_id: str) -> None:
         """Remove one uncommitted staged archive."""
         staged = self._staged_path(import_id)
         if not staged.is_file() or staged.is_symlink():
             raise KeyError(import_id)
-        staged.unlink()
+        key = self._import_key(import_id)
+        with self._lock:
+            if key in self._jobs:
+                # An in-flight preview or commit owns this staging file and
+                # consumes it itself, so the preview is no longer discardable.
+                raise KeyError(import_id)
+            staged.unlink()
 
     def _preview_payload(self, import_id: str, inspected: _InspectedArchive) -> dict[str, Any]:
         metadata = inspected.metadata
@@ -905,18 +1082,24 @@ class SessionArchiveService:
         }
 
     def _session_exists(self, session_id: str) -> bool:
-        state_path = (self._core.state_root / "sessions" / session_id).resolve()
-        sessions_root = (self._core.state_root / "sessions").resolve()
-        if state_path.parent != sessions_root:
-            return True
-        if state_path.exists() or state_path.is_symlink():
-            return True
-        try:
-            self._core.workspaces.get(session_id)
-            return True
-        except KeyError:
-            pass
-        return self._core.sessions.exists(session_id)
+        with self._lock:
+            # A Session identity already reserved by an in-flight import job is
+            # not yet visible on disk or in the catalogs; treat it as taken so
+            # candidate IDs never collide with it.
+            if self._session_key(session_id) in self._jobs:
+                return True
+            state_path = (self._core.state_root / "sessions" / session_id).resolve()
+            sessions_root = (self._core.state_root / "sessions").resolve()
+            if state_path.parent != sessions_root:
+                return True
+            if state_path.exists() or state_path.is_symlink():
+                return True
+            try:
+                self._core.workspaces.get(session_id)
+                return True
+            except KeyError:
+                pass
+            return self._core.sessions.exists(session_id)
 
     def _candidate_session_id(self, source_id: str) -> str:
         candidate = source_id
@@ -932,21 +1115,24 @@ class SessionArchiveService:
         staged = self._staged_path(import_id)
         if not staged.is_file() or staged.is_symlink():
             raise KeyError(import_id)
+        key = self._import_key(import_id)
+        token = self._begin_job(
+            key, "importing", SessionArchiveConflict("Session import is already in progress")
+        )
         try:
-            with self._lock:
-                inspected = self._inspect_archive(staged)
-                return self._commit_import(inspected, name=name, import_id=import_id)
+            # Validation of the staged archive is read-only and runs unlocked.
+            inspected = self._inspect_archive(staged)
+            return self._commit_import(inspected, name=name, import_id=import_id)
         finally:
             try:
                 staged.unlink()
             except FileNotFoundError:
                 pass
+            self._end_job(key, token)
 
     def _commit_import(self, inspected: _InspectedArchive, *, name: str | None = None, import_id: str = "") -> dict[str, Any]:
         metadata = inspected.metadata
         source_id = str(metadata["session_id"])
-        target_id = self._candidate_session_id(source_id)
-        reuse_source_id = target_id == source_id
         display_name = metadata["name"]
         if name is not None:
             candidate_name = str(name).strip()
@@ -954,114 +1140,142 @@ class SessionArchiveService:
                 raise SessionArchiveError("Session name must contain 1 to 200 characters")
             display_name = candidate_name
 
+        # Phase 1 (locked): reserve the durable target Session identity so a
+        # concurrent import or export cannot claim the same ID while the heavy
+        # extraction below runs unlocked.
+        with self._lock:
+            target_id = self._candidate_session_id(source_id)
+            session_key = self._session_key(target_id)
+            token = self._begin_job(
+                session_key,
+                "importing",
+                SessionArchiveConflict("Session import is already in progress"),
+            )
+        reuse_source_id = target_id == source_id
         sessions_root = (self._core.state_root / "sessions").resolve()
-        sessions_root.mkdir(parents=True, exist_ok=True)
-        extraction_root = Path(tempfile.mkdtemp(prefix=".import-", dir=str(self.staging_root)))
-        extracted_session = extraction_root / "session"
         target_state_path = sessions_root / target_id
+        extraction_root: Path | None = None
         session_registered = False
         workspace_registered = False
         moved = False
         preferences_applied = False
         previous_preference: str | None = None
         try:
+            # Directory creation belongs to the guarded phase as well, so a
+            # failure here still releases the reserved Session key below.
+            sessions_root.mkdir(parents=True, exist_ok=True)
+            extraction_root = Path(tempfile.mkdtemp(prefix=".import-", dir=str(self.staging_root)))
+            extracted_session = extraction_root / "session"
+            # Heavy phase outside the lock: extraction, ID rewriting and
+            # validation only touch the private staging directory.
             self._extract_validated_session(inspected, extracted_session)
             if not reuse_source_id:
                 _rewrite_session_references(extracted_session, source_id, target_id)
             self._validate_extracted_session(extracted_session, target_id)
-            if target_state_path.exists() or target_state_path.is_symlink():
-                raise SessionArchiveError(f"Target session path already exists: {target_id}")
-            try:
-                os.replace(extracted_session, target_state_path)
-            except OSError as exc:
-                raise SessionArchiveError(f"Unable to publish imported session directory: {exc}") from exc
-            moved = True
-            imported_workspace = target_state_path / "workspace"
-            if not imported_workspace.exists():
-                imported_workspace.mkdir(parents=True, exist_ok=True)
 
-            now = time.time()
-            created_at = _safe_timestamp(metadata.get("created_at"), now)
-            workspace = Workspace(
-                session_id=target_id,
-                name=display_name,
-                project_path=(target_state_path / "workspace").resolve(),
-                state_path=target_state_path.resolve(),
-                created_at=created_at,
-                updated_at=now,
-                last_activity_at=now,
-                project_id=None,
-            )
-            self._core.sessions.create(target_id, execution_root=target_state_path.resolve())
-            session_registered = True
-            self._core.workspaces.add_session(workspace)
-            workspace_registered = True
-
-            preference_value = None
-            if inspected.preferences is not None:
-                raw_preference = inspected.preferences.get("default_connector_id")
-                if isinstance(raw_preference, str) and raw_preference:
-                    preference_value = raw_preference
-            if preference_value:
+            # Phase 2 (locked): publish the directory and register the Session.
+            # Everything durable happens here so a failure rolls back as one
+            # unit under the same lock.
+            with self._lock:
+                if target_state_path.exists() or target_state_path.is_symlink():
+                    raise SessionArchiveError(f"Target session path already exists: {target_id}")
                 try:
-                    self._core.connectors.api_key(preference_value)
-                except (KeyError, ValueError):
-                    pass
-                else:
-                    previous_preference = self._core.session_preferences.get(target_id).default_connector_id
-                    self._core.session_preferences.set_default_connector(target_id, preference_value)
-                    preferences_applied = True
+                    os.replace(extracted_session, target_state_path)
+                except OSError as exc:
+                    raise SessionArchiveError(f"Unable to publish imported session directory: {exc}") from exc
+                moved = True
+                imported_workspace = target_state_path / "workspace"
+                if not imported_workspace.exists():
+                    imported_workspace.mkdir(parents=True, exist_ok=True)
 
-            return {
-                "import_id": import_id,
-                "source_session_id": source_id,
-                "reused_source_id": reuse_source_id,
-                "id": target_id,
-                "name": display_name,
-                "project_id": None,
-                "project_path": str(workspace.project_path),
-                "session": {
+                now = time.time()
+                created_at = _safe_timestamp(metadata.get("created_at"), now)
+                workspace = Workspace(
+                    session_id=target_id,
+                    name=display_name,
+                    project_path=(target_state_path / "workspace").resolve(),
+                    state_path=target_state_path.resolve(),
+                    created_at=created_at,
+                    updated_at=now,
+                    last_activity_at=now,
+                    project_id=None,
+                )
+                self._core.sessions.create(target_id, execution_root=target_state_path.resolve())
+                session_registered = True
+                self._core.workspaces.add_session(workspace)
+                workspace_registered = True
+
+                preference_value = None
+                if inspected.preferences is not None:
+                    raw_preference = inspected.preferences.get("default_connector_id")
+                    if isinstance(raw_preference, str) and raw_preference:
+                        preference_value = raw_preference
+                if preference_value:
+                    try:
+                        self._core.connectors.api_key(preference_value)
+                    except (KeyError, ValueError):
+                        pass
+                    else:
+                        previous_preference = self._core.session_preferences.get(target_id).default_connector_id
+                        self._core.session_preferences.set_default_connector(target_id, preference_value)
+                        preferences_applied = True
+
+                return {
+                    "import_id": import_id,
+                    "source_session_id": source_id,
+                    "reused_source_id": reuse_source_id,
                     "id": target_id,
                     "name": display_name,
                     "project_id": None,
                     "project_path": str(workspace.project_path),
-                    "created_at": workspace.created_at,
-                    "updated_at": workspace.updated_at,
-                    "last_activity_at": workspace.last_activity_at,
-                    "status": "idle",
-                },
-            }
+                    "session": {
+                        "id": target_id,
+                        "name": display_name,
+                        "project_id": None,
+                        "project_path": str(workspace.project_path),
+                        "created_at": workspace.created_at,
+                        "updated_at": workspace.updated_at,
+                        "last_activity_at": workspace.last_activity_at,
+                        "status": "idle",
+                    },
+                }
         except BaseException as exc:
-            if preferences_applied:
-                try:
-                    self._core.session_preferences.set_default_connector(target_id, previous_preference)
-                except Exception:
-                    pass
-            if workspace_registered:
-                try:
-                    self._core.workspaces.remove(target_id)
-                except Exception:
-                    pass
-            if session_registered:
-                try:
-                    self._core.sessions.remove(target_id)
-                except Exception:
-                    pass
-            if moved and target_state_path.exists():
-                shutil.rmtree(target_state_path, ignore_errors=True)
+            # Rollback stays inside the lock: observers must never see a
+            # half-registered Session, after either phase.
+            with self._lock:
+                if preferences_applied:
+                    try:
+                        self._core.session_preferences.set_default_connector(target_id, previous_preference)
+                    except Exception:
+                        pass
+                if workspace_registered:
+                    try:
+                        self._core.workspaces.remove(target_id)
+                    except Exception:
+                        pass
+                if session_registered:
+                    try:
+                        self._core.sessions.remove(target_id)
+                    except Exception:
+                        pass
+                if moved and target_state_path.exists():
+                    shutil.rmtree(target_state_path, ignore_errors=True)
             if isinstance(exc, (SessionArchiveError, KeyboardInterrupt, SystemExit)):
                 raise
             if isinstance(exc, Exception):
                 raise SessionArchiveError(f"Unable to import session: {exc}") from exc
             raise
         finally:
-            shutil.rmtree(extraction_root, ignore_errors=True)
+            if extraction_root is not None:
+                shutil.rmtree(extraction_root, ignore_errors=True)
+            self._end_job(session_key, token)
 
     def _inspect_archive(self, path: Path) -> _InspectedArchive:
         if path.is_symlink() or not path.is_file():
             raise SessionArchiveError("Archive file is missing")
+        policy = _archive_policy()
         archive_size = path.stat().st_size
-        if archive_size > MAX_ARCHIVE_BYTES:
+        if archive_size > policy.max_archive_bytes:
             raise SessionArchiveError("Session archive exceeds the 512 MiB limit")
         try:
             archive = zipfile.ZipFile(path, "r")
@@ -1071,7 +1285,7 @@ class SessionArchiveService:
         try:
             with archive:
                 infos = archive.infolist()
-                if len(infos) > MAX_FILES:
+                if len(infos) > policy.max_files:
                     raise SessionArchiveError("Archive contains too many files")
                 if not infos:
                     raise SessionArchiveError("Archive is empty")
@@ -1095,14 +1309,14 @@ class SessionArchiveService:
                 if "manifest.json" not in names:
                     raise SessionArchiveError("Archive is missing manifest.json")
                 manifest_info = names["manifest.json"]
-                if manifest_info.file_size > _MAX_MANIFEST_BYTES:
+                if manifest_info.file_size > policy.max_manifest_bytes:
                     raise SessionArchiveError("Archive manifest is too large")
                 try:
                     with archive.open(manifest_info) as handle:
-                        manifest_bytes = handle.read(_MAX_MANIFEST_BYTES + 1)
+                        manifest_bytes = handle.read(policy.max_manifest_bytes + 1)
                 except (OSError, RuntimeError, zipfile.BadZipFile) as exc:
                     raise SessionArchiveError("Unable to read archive manifest") from exc
-                if len(manifest_bytes) > _MAX_MANIFEST_BYTES:
+                if len(manifest_bytes) > policy.max_manifest_bytes:
                     raise SessionArchiveError("Archive manifest is too large")
                 try:
                     manifest = json.loads(manifest_bytes.decode("utf-8"))
@@ -1139,7 +1353,7 @@ class SessionArchiveService:
                         raise SessionArchiveError(f"SQLite sidecar files are not allowed: {rel}")
                     expected[rel] = {"size": size, "sha256": digest}
                     declared_bytes += size
-                if declared_bytes > MAX_UNCOMPRESSED_BYTES:
+                if declared_bytes > policy.max_uncompressed_bytes:
                     raise SessionArchiveError("Archive exceeds the 2 GiB uncompressed limit")
                 actual_names = set(names) - {"manifest.json"}
                 if actual_names != set(expected):
@@ -1169,9 +1383,9 @@ class SessionArchiveService:
                                     break
                                 read_total += len(chunk)
                                 total += len(chunk)
-                                if read_total > facts["size"] or read_total > MAX_UNCOMPRESSED_BYTES:
+                                if read_total > facts["size"] or read_total > policy.max_uncompressed_bytes:
                                     raise SessionArchiveError(f"Archive entry is larger than declared: {rel}")
-                                if total > MAX_UNCOMPRESSED_BYTES:
+                                if total > policy.max_uncompressed_bytes:
                                     raise SessionArchiveError("Archive exceeds the 2 GiB uncompressed limit")
                                 digest.update(chunk)
                                 if chunks is not None:
@@ -1263,7 +1477,7 @@ class SessionArchiveService:
                 with tempfile.TemporaryDirectory(prefix="angelus-validate-", dir=str(self.staging_root)) as temp_dir:
                     temp_root = Path(temp_dir)
                     for rel in expected:
-                        if not rel.endswith(".sqlite3"):
+                        if not rel.endswith(".sqlite3") or rel.startswith("session/workspace/"):
                             continue
                         extracted = temp_root / rel
                         extracted.parent.mkdir(parents=True, exist_ok=True)
@@ -1273,8 +1487,8 @@ class SessionArchiveService:
                     if has_trace_entry:
                         trace_root = temp_root / "trace"
                         trace_root.mkdir(parents=True, exist_ok=True)
-                        (trace_root / "trace.json").write_bytes(self._read_member(archive, names["session/trace.json"], "session/trace.json", _MAX_JSON_METADATA_BYTES))
-                        (trace_root / "trace.sqlite3").write_bytes(self._read_member(archive, names["session/trace.sqlite3"], "session/trace.sqlite3", MAX_UNCOMPRESSED_BYTES))
+                        (trace_root / "trace.json").write_bytes(self._read_member(archive, names["session/trace.json"], "session/trace.json", policy.max_json_metadata_bytes))
+                        (trace_root / "trace.sqlite3").write_bytes(self._read_member(archive, names["session/trace.sqlite3"], "session/trace.sqlite3", policy.max_uncompressed_bytes))
                         try:
                             TraceStore(trace_root, source_id, create=False)
                         except (ValueError, OSError, sqlite3.Error) as exc:
@@ -1305,7 +1519,8 @@ class SessionArchiveService:
         return data
 
     def _read_json_member(self, archive: zipfile.ZipFile, info: zipfile.ZipInfo, rel: str) -> Any:
-        data = self._read_member(archive, info, rel, _MAX_JSON_METADATA_BYTES)
+        policy = _archive_policy()
+        data = self._read_member(archive, info, rel, policy.max_json_metadata_bytes)
         try:
             return json.loads(data.decode("utf-8"))
         except (UnicodeDecodeError, json.JSONDecodeError) as exc:
@@ -1375,7 +1590,7 @@ class SessionArchiveService:
         if trace_json.is_file():
             try:
                 entry = json.loads(trace_json.read_text(encoding="utf-8"))
-            except (OSError, json.JSONDecodeError) as exc:
+            except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
                 raise SessionArchiveError("Trace metadata is not valid JSON") from exc
             if not isinstance(entry, dict) or entry.get("session_id") != session_id:
                 raise SessionArchiveError("Trace metadata does not match imported Session")
@@ -1383,8 +1598,13 @@ class SessionArchiveService:
                 TraceStore(session_root, session_id, create=False)
             except (ValueError, OSError, sqlite3.Error) as exc:
                 raise SessionArchiveError(f"Imported trace is invalid: {exc}") from exc
+        workspace_root = session_root / "workspace"
         for path in sorted(session_root.rglob("*.sqlite3")):
             if path.name == "trace.sqlite3":
+                continue
+            if path.is_symlink() or not path.is_file():
+                continue
+            if workspace_root == path or workspace_root in path.parents:
                 continue
             _quick_check_sqlite(path)
 

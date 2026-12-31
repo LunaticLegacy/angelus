@@ -5,10 +5,9 @@ from __future__ import annotations
 from collections.abc import Mapping
 import math
 from pathlib import Path
-import threading
 from typing import Any
 
-from .json_store import read_json, write_json
+from .json_store import document_write_lock, publish_json, read_json
 from llmfetcher.context_handlers import DEFAULT_CONTEXT_HANDLER
 
 
@@ -80,13 +79,13 @@ class RunProfileStore:
         self._root = state_root
         # Sole durable global-default document.
         self._global_path = state_root / "settings" / "global-run-profile.json"
-        # Serializes read/validate/write and effective-profile merge operations.
-        self._lock = threading.RLock()
+        # No state lock is kept: the only durable change per call is a complete
+        # document replacement, which the per-path writer lock already
+        # serializes.  Reads are lock-free because publishing is a rename.
 
     def global_profile(self) -> dict[str, Any]:
         """Return the complete global default profile with omitted fields filled."""
-        with self._lock:
-            return self._validated(self._read(self._global_path), partial=False)
+        return self._validated(self._read(self._global_path), partial=False)
 
     def replace_global(self, values: Mapping[str, Any]) -> dict[str, Any]:
         """Validate and atomically replace global defaults.
@@ -94,10 +93,9 @@ class RunProfileStore:
         Args:
             values: Complete supported profile fields; unknown fields fail.
         """
-        with self._lock:
-            profile = self._validated(values, partial=False)
-            write_json(self._global_path, {"schema_version": 2, "settings": profile})
-            return profile
+        profile = self._validated(values, partial=False)
+        publish_json(self._global_path, {"schema_version": 2, "settings": profile})
+        return profile
 
     def session_profile(self, session_id: str) -> dict[str, Any]:
         """Return effective settings and whether this Session has an override.
@@ -105,15 +103,14 @@ class RunProfileStore:
         Global values are copied first, then the Session's local values win.
         No disk state is changed by this read operation.
         """
-        with self._lock:
-            global_profile = self._validated(self._read(self._global_path), partial=False)
-            override_path = self._session_path(session_id)
-            override = self._validated(self._read(override_path), partial=True)
-            return {
-                "scope": "session",
-                "inherits_default": not override_path.exists(),
-                "effective": {**global_profile, **override},
-            }
+        global_profile = self._validated(self._read(self._global_path), partial=False)
+        override_path = self._session_path(session_id)
+        override = self._validated(self._read(override_path), partial=True)
+        return {
+            "scope": "session",
+            "inherits_default": not override_path.exists(),
+            "effective": {**global_profile, **override},
+        }
 
     def replace_session(self, session_id: str, values: Mapping[str, Any]) -> dict[str, Any]:
         """Replace a Session override with validated complete future-run values.
@@ -121,20 +118,21 @@ class RunProfileStore:
         This intentionally stores a full profile rather than a patch: a saved
         Session stays stable if a later version changes global defaults.
         """
-        with self._lock:
-            # A complete override makes its meaning independent of later UI
-            # field additions; inherit is the explicit way back to global.
-            override = self._validated(values, partial=False)
-            write_json(self._session_path(session_id), {"schema_version": 2, "settings": override})
-            return {"scope": "session", "inherits_default": False, "effective": override}
+        # A complete override makes its meaning independent of later UI
+        # field additions; inherit is the explicit way back to global.
+        override = self._validated(values, partial=False)
+        publish_json(self._session_path(session_id), {"schema_version": 2, "settings": override})
+        return {"scope": "session", "inherits_default": False, "effective": override}
 
     def clear_session(self, session_id: str) -> dict[str, Any]:
         """Remove override file so the Session again resolves global defaults.
 
         Missing files are already equivalent to inheritance and are accepted.
         """
-        with self._lock:
-            path = self._session_path(session_id)
+        path = self._session_path(session_id)
+        # The removal shares the per-path writer lock with ``replace_session``,
+        # so an override is never written and unlinked at the same time.
+        with document_write_lock(path):
             try:
                 path.unlink()
             except FileNotFoundError:

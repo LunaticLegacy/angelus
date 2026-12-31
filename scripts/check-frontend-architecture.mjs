@@ -32,6 +32,7 @@ const active = [
   "components/composer-scope.js",
   "components/agent-workspace.js",
   "components/context-reader.js",
+ "components/runtime-notice.js",
   "components/call-reader.js",
   "components/agent-graph-view.js",
   "components/agent-identity.js",
@@ -55,6 +56,8 @@ const active = [
   "controllers/run-controller.js",
   "controllers/inspector-controller.js",
   "controllers/agent-state-controller.js",
+  "panes/pane-context.js",
+  "panes/pane-view-model.js",
 ];
 
 if ((template.match(/<script[^>]+src="\/static\/[^" ]+\.js/g) || []).length !== 2) {

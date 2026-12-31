@@ -11,6 +11,8 @@
 - Owns server metadata, separately stored credentials, Session bindings,
   official-SDK connections, discovery, invocation, invalidation and shutdown.
 - Exposes dynamic `mcp.<server>.<tool>` tools only through ToolRegistry.
+- Degrades failed server connections to warnings so other tools and the Agent
+  remain executable.
 
 ## `context_version_module`
 
@@ -140,3 +142,7 @@ note_module拥有 Agent/Session/Project/Global四层笔记与正文固定；Proj
 （state_root/projects/<project_id>/notes.sqlite3与 notes-index.json）只由 ProjectAccess从会话归属解析，
 不接受前端或模型提供的 project_id。NoteIndexPolicy拥有 Global默认→Project覆盖→Agent覆盖的索引策略；
 Global读写授权由项目级布尔显式控制，HTTP用户管理保持用户权限。
+
+## MCP 会话授权对象
+
+MCPStore 持有绑定。MCPService 从 Session 的 Console 配置取得实际 Agent ID 与参与方式，并把授权结果用于工具装配。申请使用工具仍走 ToolRegistry。浏览器通过绑定 API 获取可选对象，不直接读 Console、Trace 或文件。

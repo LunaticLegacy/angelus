@@ -7,6 +7,7 @@ live execution belongs to `Session`, not to API routes or `AngelusCore`.
 |---|---|
 | `core.py` | Process composition root, store/service construction, Session rehydration and SIGINT handoff. |
 | `cli.py`, `__main__.py` | `angelus` command-line entry points and web host startup. |
+| [`lock_pool.py`](lock_pool.py) | Bounded, reference-counted pools for process-local per-key locks and for shared per-key objects. |
 | [`api/INDEX.md`](api/INDEX.md) | Thin FastAPI adapters and static SPA mount. |
 | [`modules/INDEX.md`](modules/INDEX.md) | Domain aggregates, execution durability, persistence and application services. |
 

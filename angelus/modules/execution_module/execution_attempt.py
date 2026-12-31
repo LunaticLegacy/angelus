@@ -13,8 +13,9 @@ from typing import Any, Generic, TypeVar
 from llmfetcher.execution import ExecutionController, StopMode
 from llmfetcher.agent import AgentRunStopped
 
-from .checkpoint_store import CheckpointStore, _write_json_atomically
+from .checkpoint_store import CheckpointStore, _write_json_atomically, manifest_lock
 from .journal import ExecutionJournal
+from .notice import RUNTIME_WARNING_EVENT, RuntimeNotice, RuntimeSeverity
 from .state import ExecutionSnapshot, ExecutionState
 from .trace_buffer import TraceBuffer
 from .trace_store import TraceStore
@@ -69,6 +70,13 @@ class ExecutionAttempt(Generic[ResultT]):
                 remains the detailed durable history.
             _result: Successful value produced by the operation, if any.
             _done: Cross-thread terminal-state signal used by ``wait``.
+            _terminal_committed: Gate that lets exactly one of the worker
+                terminal section and ``mark_interrupted`` decide the terminal
+                lifecycle fact; the winner persists outside ``_lock``.
+            _lifecycle_lock: Re-entrant lock that orders one lifecycle fact's
+                state transition against its journal append, so the durable
+                event order still matches the in-memory state order while
+                ``_lock`` is released for the fsync itself.
             _lock: Re-entrant lock protecting all mutable lifecycle fields
                 from worker, API stop, and signal-handling races.
         """
@@ -100,13 +108,20 @@ class ExecutionAttempt(Generic[ResultT]):
         self._result: ResultT | None = None
         # Cross-thread signal that a worker reached confirmed terminal cleanup.
         self._done = threading.Event()
+        # Single-winner gate for the terminal lifecycle fact; set under _lock.
+        self._terminal_committed = False
         # Token deltas are live transport events, not durable replay facts.
         self._ephemeral_events: list[dict[str, Any]] = []
         self._ephemeral_sequence = 0
         # Coalescing durable copy of the same deltas: a hard kill loses at most
         # one flush window instead of the whole in-flight round.
         self._stream = TraceBuffer(self.trace, self.execution_id)
-        # Serializes lifecycle fields, journal ordering, and manifest updates.
+        # Serializes lifecycle-fact publication (state transition plus the
+        # journal append that records it).  Acquisition order is always
+        # _lifecycle_lock -> _lock and never the reverse, because durable I/O
+        # runs after _lock is released.
+        self._lifecycle_lock = threading.RLock()
+        # Serializes lifecycle fields and in-memory projection reads.
         self._lock = threading.RLock()
         # In-memory MCP sampling/elicitation approvals scoped to this attempt.
         self._mcp_approvals: dict[str, dict[str, Any]] = {}
@@ -130,6 +145,45 @@ class ExecutionAttempt(Generic[ResultT]):
                 del self._ephemeral_events[:-2048]
 
 
+    def warn(
+        self,
+        code: str,
+        message: str,
+        *,
+        source: str,
+        details: dict[str, Any] | None = None,
+        agent: str = "",
+        event_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Persist one non-terminal runtime warning without changing run state.
+
+        Args:
+            code: Stable reason code owned by the emitting subsystem.
+            message: Human-readable detail shown to the user.
+            source: Subsystem that produced the warning, such as ``mcp``.
+            details: Small structured fields for localized titles and Trace.
+            agent: Agent associated with the warning, when one exists.
+            event_id: Optional idempotency key supplied by the caller.
+
+        Returns:
+            The committed journal event envelope.
+        """
+        notice = RuntimeNotice(
+            severity=RuntimeSeverity.WARNING,
+            code=code,
+            source=source,
+            message=message,
+            agent=agent,
+            details=dict(details or {}),
+        )
+        return self.journal.append(
+            RUNTIME_WARNING_EVENT,
+            notice.as_data(),
+            agent=agent,
+            message=message,
+            event_id=event_id,
+        )
+
     def flush_trace(self) -> None:
         self._stream.flush()
 
@@ -149,21 +203,30 @@ class ExecutionAttempt(Generic[ResultT]):
         cooperative operation returns; force-stop cannot kill arbitrary Python
         code and therefore relies on registered resource cancellers.
         """
-        with self._lock:
-            if self._state is not ExecutionState.IDLE:
-                raise RuntimeError("execution attempt is not idle")
-            self._state = ExecutionState.QUEUED
-            self._started_at = time.time()
+        # _lifecycle_lock orders this start fact against a concurrent
+        # request_stop; _lock covers only the state transition, so the manifest
+        # fsync and the journal write below never block snapshot() readers.
+        with self._lifecycle_lock:
+            with self._lock:
+                if self._state is not ExecutionState.IDLE:
+                    raise RuntimeError("execution attempt is not idle")
+                self._state = ExecutionState.QUEUED
+                self._started_at = time.time()
             self._write_manifest()
             self.journal.append("execution_started", {"session_id": self.session_id, "attempt": self.attempt, **(start_data or {})})
+        # Scheduling happens only after execution_started is durable, so no
+        # worker event can precede it in the journal.
         threading.Thread(target=self._run, args=(operation,), name=f"angelus-execution-{self.execution_id}", daemon=False).start()
 
     def transition(self, state: ExecutionState, *, data: dict[str, object] | None = None) -> None:
         """Publish a non-terminal preparation or execution lifecycle state."""
-        with self._lock:
-            if self._state in {ExecutionState.COMPLETED, ExecutionState.FAILED, ExecutionState.STOPPED, ExecutionState.INTERRUPTED}:
-                return
-            self._state = state
+        with self._lifecycle_lock:
+            with self._lock:
+                if self._state in {ExecutionState.COMPLETED, ExecutionState.FAILED, ExecutionState.STOPPED, ExecutionState.INTERRUPTED}:
+                    return
+                self._state = state
+            # The fact is appended with _lock released; _lifecycle_lock keeps it
+            # ordered between execution_started and any terminal event.
             self.journal.append("execution_state_changed", {"state": state, **(data or {})}, sync=False)
 
     def request_mcp_approval(self, server: str, agent: str, capability: str, details: dict[str, Any]) -> dict[str, Any]:
@@ -290,16 +353,26 @@ class ExecutionAttempt(Generic[ResultT]):
         Returns:
             Snapshot after accepting the request, or unchanged terminal state.
         """
-        with self._lock:
-            if self._state not in {ExecutionState.QUEUED, ExecutionState.PREPARING, ExecutionState.MATERIALIZING_TOOLS, ExecutionState.CONNECTING_MCP, ExecutionState.MATERIALIZING_SWARM, ExecutionState.LOADING_CONTEXT, ExecutionState.RUNNING, ExecutionState.STOPPING, ExecutionState.FORCE_STOPPING}:
-                return self.snapshot()
-            mode = StopMode.FORCE if force else StopMode.GRACEFUL
-            request = self.controller.request_stop(mode, reason=reason)
-            self._state = ExecutionState.FORCE_STOPPING if request.mode is StopMode.FORCE else ExecutionState.STOPPING
+        # _lifecycle_lock keeps stop_requested ordered after execution_started
+        # and before the worker's terminal event, while _lock covers only the
+        # in-memory transition and the returned snapshot.
+        with self._lifecycle_lock:
+            with self._lock:
+                if self._state not in {ExecutionState.QUEUED, ExecutionState.PREPARING, ExecutionState.MATERIALIZING_TOOLS, ExecutionState.CONNECTING_MCP, ExecutionState.MATERIALIZING_SWARM, ExecutionState.LOADING_CONTEXT, ExecutionState.RUNNING, ExecutionState.STOPPING, ExecutionState.FORCE_STOPPING}:
+                    return self.snapshot()
+                mode = StopMode.FORCE if force else StopMode.GRACEFUL
+                # The controller only sets its own request/events, so the state
+                # transition stays in the same critical section as the snapshot.
+                request = self.controller.request_stop(mode, reason=reason)
+                self._state = ExecutionState.FORCE_STOPPING if request.mode is StopMode.FORCE else ExecutionState.STOPPING
+                snapshot = self.snapshot()
+            # Durable stop fact and manifest projection run with _lock released.
             self.journal.append("stop_requested", {"mode": request.mode, "reason": request.reason, "requested_at": request.requested_at})
             self._write_manifest()
-            self._reject_pending_approvals("force_stop" if force else "stop_requested")
-            return self.snapshot()
+        # Approvals are in-memory only and need _lock, so they are rejected with
+        # no lifecycle lock held.
+        self._reject_pending_approvals("force_stop" if force else "stop_requested")
+        return snapshot
 
     def wait(self, timeout: float | None = None) -> bool:
         """Wait for worker terminal cleanup without attempting to join it."""
@@ -336,21 +409,29 @@ class ExecutionAttempt(Generic[ResultT]):
         """Persist an unconfirmed terminal when host shutdown exceeds deadline.
 
         This marks durable state but does not pretend the non-cooperative
-        worker exited; ``_done`` remains unset until that worker returns.
+        worker exited; ``_done`` remains unset until that worker returns. Only
+        the in-memory terminal fields are committed under ``_lock``; the trace
+        flush, journal append and manifest projection run outside it.
         """
         with self._lock:
-            if self._done.is_set():
+            if self._done.is_set() or self._terminal_committed:
                 return
+            # Winning this gate is the only way to record an interruption, so
+            # a concurrent worker terminal outcome can never be committed twice.
+            self._terminal_committed = True
             self._state = ExecutionState.INTERRUPTED
             self._error = reason
             self._finished_at = time.time()
-            try:
-                self._stream.flush()
-            except Exception as exc:
-                # Record the failure; the interruption itself must still land.
+        try:
+            self._stream.flush()
+        except Exception as exc:
+            # Record the failure; the interruption itself must still land.
+            with self._lock:
                 self._error = f"{reason}; TraceFlushError: {exc}"
+        with self._lifecycle_lock:
+            # Ordered with the other lifecycle facts, with _lock released.
             self.journal.append("execution_interrupted", {"reason": reason})
-            self._write_manifest()
+        self._write_manifest()
 
     def _run(self, operation: Callable[[ExecutionController], ResultT]) -> None:
         """Run operation and publish one mutually exclusive terminal outcome.
@@ -370,32 +451,47 @@ class ExecutionAttempt(Generic[ResultT]):
             except Exception as flush_error:
                 failure = RuntimeError(f'{exc}; TraceFlushError: {flush_error}')
         try:
-            with self._lock:
-                if self._state is not ExecutionState.INTERRUPTED:
-                    if failure is not None:
-                        self._error = f'{type(failure).__name__}: {failure}'
-                        stopped = self.controller.should_stop() or isinstance(failure, AgentRunStopped)
-                        self._state = ExecutionState.STOPPED if stopped else ExecutionState.FAILED
-                    else:
-                        self._result = result
-                        self._state = ExecutionState.STOPPED if self.controller.should_stop() else ExecutionState.COMPLETED
-                    event_type = {ExecutionState.COMPLETED:'execution_completed',
-                                  ExecutionState.STOPPED:'execution_stopped',
-                                  ExecutionState.FAILED:'execution_failed'}[self._state]
+            with self._lifecycle_lock:
+                with self._lock:
+                    # Only the terminal fields are committed here; a previously
+                    # recorded interruption owns the outcome and nothing durable is
+                    # written (and no store I/O or thread join runs) under _lock.
+                    event_type = None
+                    terminal_error = None
+                    if not self._terminal_committed and self._state is not ExecutionState.INTERRUPTED:
+                        self._terminal_committed = True
+                        if failure is not None:
+                            self._error = f'{type(failure).__name__}: {failure}'
+                            stopped = self.controller.should_stop() or isinstance(failure, AgentRunStopped)
+                            self._state = ExecutionState.STOPPED if stopped else ExecutionState.FAILED
+                        else:
+                            self._result = result
+                            self._state = ExecutionState.STOPPED if self.controller.should_stop() else ExecutionState.COMPLETED
+                        event_type = {ExecutionState.COMPLETED:'execution_completed',
+                                      ExecutionState.STOPPED:'execution_stopped',
+                                      ExecutionState.FAILED:'execution_failed'}[self._state]
+                        terminal_error = self._error
+                if event_type is not None:
                     try:
-                        self.journal.append(event_type, {'error':self._error} if self._error else {})
+                        # _lock released: the terminal fact is appended under
+                        # _lifecycle_lock so an earlier stop_requested cannot be
+                        # overtaken by this terminal event.
+                        self.journal.append(event_type, {'error':terminal_error} if terminal_error else {})
                     except Exception as commit_error:
                         # A failed trace commit must never leave a successful
                         # status in the independently readable manifest.
-                        self._state = ExecutionState.FAILED
-                        self._error = f'{self._error or ""}; TraceCommitError: {commit_error}'.lstrip('; ')
-                try:
-                    self._stream.close()
-                except Exception as close_error:
+                        with self._lock:
+                            self._state = ExecutionState.FAILED
+                            self._error = f'{self._error or ""}; TraceCommitError: {commit_error}'.lstrip('; ')
+            try:
+                self._stream.close()
+            except Exception as close_error:
+                with self._lock:
                     self._error = f'{self._error or ""}; TraceFlushError: {close_error}'.lstrip('; ')
+            with self._lock:
                 if self._finished_at is None:
                     self._finished_at = time.time()
-                self._write_manifest()
+            self._write_manifest()
         finally:
             self._reject_pending_approvals("execution_finished")
             self._done.set()
@@ -408,27 +504,34 @@ class ExecutionAttempt(Generic[ResultT]):
         checkpoint reference while lifecycle facts change.
         """
         request = self.controller.stop_request
-        checkpoint = None
-        try:
-            existing = json.loads(self.checkpoints.manifest_path.read_text(encoding="utf-8"))
-            checkpoint = existing.get("checkpoint") if isinstance(existing, dict) else None
-        except (OSError, json.JSONDecodeError):
-            pass
-        manifest = {
-            "schema_version": 1,
-            "session_id": self.session_id,
-            "execution_id": self.execution_id,
-            "attempt": self.attempt,
-            "state": self._state,
-            "started_at": self._started_at,
-            "finished_at": self._finished_at,
-            "error": self._error,
-            "stop_request": {
-                "mode": request.mode,
-                "reason": request.reason,
-                "requested_at": request.requested_at,
-            } if request is not None else None,
-        }
-        if isinstance(checkpoint, dict):
-            manifest["checkpoint"] = checkpoint
-        _write_json_atomically(self.checkpoints.manifest_path, manifest)
+        with self._lock:
+            # Snapshot the projection so callers may persist outside _lock.
+            state = self._state
+            started_at = self._started_at
+            finished_at = self._finished_at
+            error = self._error
+        with manifest_lock(self.checkpoints.manifest_path):
+            checkpoint = None
+            try:
+                existing = json.loads(self.checkpoints.manifest_path.read_text(encoding="utf-8"))
+                checkpoint = existing.get("checkpoint") if isinstance(existing, dict) else None
+            except (OSError, json.JSONDecodeError):
+                pass
+            manifest = {
+                "schema_version": 1,
+                "session_id": self.session_id,
+                "execution_id": self.execution_id,
+                "attempt": self.attempt,
+                "state": state,
+                "started_at": started_at,
+                "finished_at": finished_at,
+                "error": error,
+                "stop_request": {
+                    "mode": request.mode,
+                    "reason": request.reason,
+                    "requested_at": request.requested_at,
+                } if request is not None else None,
+            }
+            if isinstance(checkpoint, dict):
+                manifest["checkpoint"] = checkpoint
+            _write_json_atomically(self.checkpoints.manifest_path, manifest)

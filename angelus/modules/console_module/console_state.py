@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Iterator
 from uuid import uuid4
 
+from ...lock_pool import LockPool, PooledLock, SharedObjectPool
 from ..execution_module.checkpoint_store import _write_json_atomically
 from ..settings_module.json_store import (
     JsonSchemaError,
@@ -33,15 +34,74 @@ class ConsoleDomainError(ValueError):
     """A safe, user-visible failure caused by a console operation."""
 
 
-_CONSOLE_LOCKS: dict[Path, threading.RLock] = {}
-_CONSOLE_LOCKS_GUARD = threading.Lock()
+# Bounded pool of per-path state locks.  An idle path is evicted once the pool
+# exceeds its limit while a path whose lock is held or awaited never is, so one
+# console state file can never be protected by two locks at once.
+_CONSOLE_LOCKS = LockPool("console_state.state_locks")
 
 
-def _console_lock(path: Path) -> threading.RLock:
-    """Return the process-local lock shared by every ConsoleState for a path."""
-    key = path.resolve()
-    with _CONSOLE_LOCKS_GUARD:
-        return _CONSOLE_LOCKS.setdefault(key, threading.RLock())
+def _console_lock(path: Path) -> PooledLock:
+    """Return the handle for the process-local lock of one console state path.
+
+    Args:
+        path: Console state document owned by one Session.
+
+    Returns:
+        A handle that resolves the path's shared reentrant lock on every
+        ``with``; see :func:`angelus.modules.settings_module.json_store.document_write_lock`
+        for the handle contract.
+    """
+    return _CONSOLE_LOCKS.borrow(path.resolve())
+
+
+class _ConsoleWriter:
+    """Serialize durable writes of one console state file.
+
+    The per-path state lock protects the in-memory ``ConsoleBlueprint`` only.
+    This object owns the separate fsync boundary, so disk I/O never extends a
+    state critical section.  ``next_sequence`` is called while the caller holds
+    the state lock, which makes the ordinal follow snapshot order exactly;
+    ``commit`` drops a snapshot whose ordinal is already superseded on disk, so
+    two owners of the same file can never roll it back to an older blueprint.
+    """
+
+    def __init__(self, path: Path) -> None:
+        self.path = path
+        self._lock = threading.Lock()
+        self._assigned = 0
+        self._written = 0
+
+    def next_sequence(self) -> int:
+        """Return the next snapshot ordinal; callers hold the state lock."""
+        self._assigned += 1
+        return self._assigned
+
+    def commit(self, sequence: int, payload: dict[str, object]) -> None:
+        """Durably write one snapshot unless a newer one is already on disk."""
+        with self._lock:
+            if sequence <= self._written:
+                return
+            _write_json_atomically(self.path, payload)
+            self._written = sequence
+
+
+# One writer per path for as long as any ConsoleState still owns it.  The pool
+# holds the writer weakly, so the entry lives exactly as long as its owners and
+# a process that has seen many Sessions keeps no writer for the ones it closed.
+_CONSOLE_WRITERS = SharedObjectPool[_ConsoleWriter]("console_state.writers")
+
+
+def _console_writer(path: Path) -> _ConsoleWriter:
+    """Return the process-local fsync boundary shared by every owner of a path.
+
+    Args:
+        path: Console state document owned by one Session.
+
+    Returns:
+        The one writer shared by every live owner of ``path``; a new writer is
+        created only when the previous one has no owner left.
+    """
+    return _CONSOLE_WRITERS.shared(path.resolve(), lambda: _ConsoleWriter(path))
 
 
 @dataclass(frozen=True)
@@ -178,6 +238,13 @@ class ConsoleState:
             root: Durable root directory assigned to the owning Session.
         """
         self.root = root / "console"; self.path = self.root / "state.json"; self._lock = _console_lock(self.path); self._blueprint = self._load()
+        # Separate fsync boundary: ``self._lock`` never covers disk I/O.
+        self._writer = _console_writer(self.path)
+        # Nesting depth of :meth:`transaction` frames on this owner.  While it
+        # is positive, ``save()`` defers its write to the outermost commit.
+        self._tx_depth = 0
+        # Deferred snapshot: (ordinal, payload) awaiting the lock-free commit.
+        self._pending_write: tuple[int, dict[str, object]] | None = None
 
     def _load(self) -> ConsoleBlueprint:
         """Load prior state or initialize an empty blueprint.
@@ -217,19 +284,74 @@ class ConsoleState:
         to capture a snapshot, mutate, apply a live change, and optionally
         restore the snapshot as one atomic unit.
 
+        A caller that owns rollback state must call :meth:`commit` itself, so
+        a failed write is still caught while the previous snapshot can be
+        restored.  The commit in this method's ``finally`` only covers callers
+        that never commit explicitly: it runs after the caller's ``with`` body
+        has finished, so its failure can no longer be rolled back.
+
         Yields:
             This state object while its per-Session lock is held.
         """
+        pending: tuple[int, dict[str, object]] | None = None
+        try:
+            with self._lock:
+                self._tx_depth += 1
+                try:
+                    yield self
+                finally:
+                    self._tx_depth -= 1
+                    if self._tx_depth == 0:
+                        # Take the deferred snapshot while the lock is still
+                        # held; the write itself happens after it is released.
+                        pending, self._pending_write = self._pending_write, None
+        finally:
+            if pending is not None:
+                self._writer.commit(*pending)
+
+    def commit(self) -> None:
+        """Write the snapshot deferred by :meth:`transaction`.
+
+        The pending snapshot is taken under the per-Session state lock and
+        written outside it, so the fsync never extends the state critical
+        section.  Callers that own rollback state commit here, inside their own
+        error handling, so a failed write restores the previous snapshot
+        instead of surfacing after their ``with`` block already succeeded.
+
+        Returns:
+            None. The pending snapshot is fsynced, or nothing happens when no
+            :meth:`save` is pending.
+
+        Raises:
+            OSError: If the atomic write fails.  The pending snapshot is dropped
+                either way, so a later :meth:`save` retries with a higher
+                ordinal.
+        """
         with self._lock:
-            yield self
+            pending, self._pending_write = self._pending_write, None
+        if pending is not None:
+            self._writer.commit(*pending)
 
     def save(self) -> None:
         """Atomically commit the current secret-free blueprint.
 
+        The snapshot and its ordinal are taken under the per-Session state
+        lock; the fsync runs outside it, serialized per state-file path.  A
+        save inside :meth:`transaction` is committed by an explicit
+        :meth:`commit`, or else when the outermost transaction releases the
+        state lock.
+
         Returns:
-            None. The write is fsynced before this method returns.
+            None. The write is fsynced before this method returns, or before
+            the enclosing transaction exits.
         """
-        with self._lock: _write_json_atomically(self.path, self._blueprint.to_json())
+        with self._lock:
+            sequence = self._writer.next_sequence()
+            payload = self._blueprint.to_json()
+            if self._tx_depth > 0:
+                self._pending_write = (sequence, payload)
+                return
+        self._writer.commit(sequence, payload)
 
     def blueprint(self) -> ConsoleBlueprint:
         """Return an isolated typed snapshot for projection or swarm rebuild.
@@ -536,6 +658,8 @@ class ConsoleState:
 
 _PLAN_STATUSES = {"not_started", "in_progress", "completed", "blocked"}
 _PLAN_PRIORITIES = {"low", "medium", "high", "critical"}
+# Every task owns a priority, so the default is what "unset" decodes to.
+DEFAULT_PRIORITY = "medium"
 _SCHEMA_VERSION = 2
 _BLUEPRINT_FIELDS_V1 = {
     "schema_version", "workers", "connections", "mappers", "routers", "plan",
@@ -666,7 +790,7 @@ def _decode_item(value: object, where: str, *, legacy: bool = False) -> PlanItem
     status = optional_string(item, "status", "not_started", where)
     if status not in _PLAN_STATUSES:
         raise JsonSchemaError(f"{where}.status is not supported: {status}")
-    priority = optional_string(item, "priority", "medium", where)
+    priority = optional_string(item, "priority", DEFAULT_PRIORITY, where)
     if priority not in _PLAN_PRIORITIES:
         raise JsonSchemaError(f"{where}.priority is not supported: {priority}")
     raw_estimate = item.get("estimated_minutes")
@@ -719,7 +843,7 @@ def _normalize_item(value: object, seen: set[str]) -> PlanItem:
         raise ConsoleDomainError("task IDs must be non-empty and unique")
     seen.add(task_id)
     status = str(value.get("status", "not_started"))
-    priority = str(value.get("priority", "medium"))
+    priority = str(value.get("priority", DEFAULT_PRIORITY))
     if status not in _PLAN_STATUSES or priority not in _PLAN_PRIORITIES:
         raise ConsoleDomainError("task has an invalid status or priority")
     raw_children = value.get("subtasks", [])

@@ -244,6 +244,36 @@ def ingest(store: TraceWriter, db: sqlite3.Connection, execution: str, etype: st
             db.execute('UPDATE tool_calls SET provider_call_id=?,tool_name=?,arguments_id=?,result_id=?,state=?,started_at=?,finished_at=?,duration_ms=? WHERE tool_id=?', (item.get('call_id') or found['provider_call_id'], item.get('name') or found['tool_name'], args_id, result_id, state, found['started_at'] or (now if state == 'running' else None), now if state in ('succeeded', 'failed') else None, item.get('duration_ms'), tool_id))
             if len(tool_inputs) == 1:
                 links['tool_id'] = tool_id
+    if etype == 'agent:round_terminated' and attempt:
+        # Retain partial response and per-tool confirmation state in the event
+        # body; never discard them through entity_fields below.
+        status_map = {
+            'completed': 'succeeded',
+            'failed': 'failed',
+            'unconfirmed': 'interrupted',
+            'running': 'interrupted',
+            'started': 'interrupted',
+            'not_started': 'cancelled',
+        }
+        for item in _objects(data.get('tool_calls') or [], 'tool_calls'):
+            tool_id = _identity(item, 'trace_tool_id')
+            if not tool_id:
+                continue
+            found = db.execute('SELECT * FROM tool_calls WHERE tool_id=?', (tool_id,)).fetchone()
+            if found is None:
+                continue
+            if found['state'] in ('succeeded', 'failed', 'cancelled', 'interrupted'):
+                continue
+            state = status_map.get(str(item.get('status') or ''), 'interrupted')
+            result_id = found['result_id']
+            if 'result' in item:
+                result_id = store.put(db, item['result'], TEXT if isinstance(item['result'], str) else JSON)
+            db.execute(
+                'UPDATE tool_calls SET result_id=?,state=?,finished_at=?,duration_ms=COALESCE(?,duration_ms) WHERE tool_id=?',
+                (result_id, state, now, item.get('duration_ms'), tool_id),
+            )
+        if data.get('assistant_content') or data.get('reasoning_content'):
+            pass
     if etype in ('agent:complete', 'agent:stopped', 'agent:failed') and inv:
         state = {'agent:complete': 'completed', 'agent:stopped': 'stopped', 'agent:failed': 'failed'}[etype]
         db.execute('UPDATE invocations SET state=?,finished_at=? WHERE invocation_id=? AND finished_at IS NULL', (state, now, inv))
@@ -260,18 +290,23 @@ def ingest(store: TraceWriter, db: sqlite3.Connection, execution: str, etype: st
         db.execute('UPDATE invocations SET state=?,finished_at=? WHERE execution_id=? AND finished_at IS NULL', ('stopped' if state == 'stopped' else 'interrupted', now, execution))
         db.execute('UPDATE executions SET state=?,finished_at=?,error_id=? WHERE execution_id=?', (state, now, store.put(db, data['error']) if data.get('error') else None, execution))
     entity_fields = {'request_snapshot', 'tool_calls', 'assistant_content', 'reasoning_content', 'usage', 'round_usage', 'trace_backend'}
+    keep_for_event = etype == 'agent:round_terminated'
     for key, value in data.items():
         if call and etype == 'agent:llm_request' and (key in ('system_prompt', 'tools', 'user_message', 'msg', 'message')):
             continue
         if key in LINKS or key in ('trace_tool_id', 'trace_kind', 'purpose', 'parent_trace_call_id'):
             continue
-        if key in entity_fields and attempt:
+        if key in entity_fields and attempt and not keep_for_event:
             continue
         if key in ('request', 'request_content') and etype == 'agent:remote_request':
             continue
         if key in ('args', 'arguments', 'result') and links.get('tool_id'):
             continue
         if _short_scalar(value):
+            small[key] = value
+        elif key == 'details' and isinstance(value, dict) and len(canonical(value)) <= 1024:
+            # Runtime notices resolve localized titles from small detail fields;
+            # keep them in the event index so historical Trace pages have them.
             small[key] = value
         else:
             bodies[key] = value

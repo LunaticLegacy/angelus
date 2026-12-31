@@ -6,7 +6,7 @@
  */
 import { $, escapeHtml } from "../components/dom.js?v=dom-selectors-1";
 import { createExternalAgentHubView } from "../components/external-agent-hub-view.js?v=context-exchange-1";
-import { createInspectorController } from "./inspector-controller.js?v=inspector-init-1";
+import { createInspectorController } from "./inspector-controller.js?v=inspector-tabs-2";
 import { createNavigationPanel } from "../components/navigation-panel.js?v=nav-panel-5";
 import { createNotesView } from "../components/notes-view.js?v=notes-7";
 import { createSessionController } from "./session-controller.js?v=session-archive-1";
@@ -15,7 +15,7 @@ import { createSession as createSessionRequest, deleteSession as deleteSessionRe
 import { openSessionWorkspace as openSessionWorkspaceRequest, pickWorkspaceDirectory as pickWorkspaceDirectoryRequest } from "../runtime/settings-api.js";
 import { hydrateIcons } from "../ui/icons.js?v=icon-9";
 import { refreshShellLabels } from "../ui/shell.js?v=shell-panel-4";
-import { initPlugins } from "../plugins.js?v=plugin-tab-6";
+import { initPlugins } from "../plugins.js?v=plugin-tab-7";
 import { t } from "../i18n.js";
 
 export function createAppShell({
@@ -53,7 +53,7 @@ export function createAppShell({
  runtimeStatuses.set(sessionId, value);
  document.querySelectorAll(`[data-session-id="${CSS.escape(sessionId)}"]`).forEach((item) => {
  item.dataset.status = value;
- item.title = `会话状态：${({ idle: "待机", running: "运行中", error: "错误", done: "已完成" })[value] || "待机"}`;
+ item.title = t("shell.sessionState", { state: ({ idle: t("agentEditor.state.idle"), running: t("agentEditor.state.running"), error: t("pane.statusError"), done: t("runtime.completed") })[value] || t("agentEditor.state.idle") });
  });
  }
 
@@ -69,7 +69,7 @@ export function createAppShell({
  if (!workspaceController.selectGroup(projectId)) return;
  sessionController.render();
  const project = workspaceController.getProjects().find((item) => item.id === projectId);
- traceLog("已切换项目组", project ? project.name : (projectId === UNASSIGNED_GROUP ? t("nav.unassigned") : projectId));
+ traceLog(t("shell.switchedProjectGroup"), project ? project.name : (projectId === UNASSIGNED_GROUP ? t("nav.unassigned") : projectId));
  }
  function toggleProject(projectId) {
  workspaceController.toggleGroup(projectId);
@@ -77,22 +77,22 @@ export function createAppShell({
  }
  async function toggleNavigationPin(targetType, targetId, pinned = true) {
  try { await workspaceController.setPin(targetType, targetId, pinned); sessionController.render(); }
- catch (error) { setStatus(`置顶操作失败：${error.message}`, "error"); traceLog("置顶失败", error.message); }
+ catch (error) { setStatus(t("shell.pinFailed", { message: error.message }), "error"); traceLog(t("shell.pinFailedLog"), error.message); }
  }
  async function reorderNavigationPins(items) {
  try { await workspaceController.reorderPins(items); sessionController.render(); }
- catch (error) { setStatus(`调整置顶顺序失败：${error.message}`, "error"); traceLog("调整置顶顺序失败", error.message); }
+ catch (error) { setStatus(t("shell.pinReorderFailed", { message: error.message }), "error"); traceLog(t("shell.pinReorderFailedLog"), error.message); }
  }
  async function deleteProject(projectId, projectName = "") {
  if (!projectId || projectId === UNASSIGNED_GROUP) return;
- if (!window.confirm(`删除项目组「${projectName || projectId}」？项目组笔记等 Angelus数据会被移除；会话工作目录不受影响。此操作不可恢复。`)) return;
+ if (!window.confirm(t("shell.deleteProjectGroupConfirm", { name: projectName || projectId }))) return;
  try {
  await workspaceController.deleteProject(projectId);
  sessionController.render();
- traceLog("已删除项目组", projectName || projectId);
+ traceLog(t("shell.projectGroupDeleted"), projectName || projectId);
  } catch (error) {
- setStatus(`删除项目组失败：${error.message}`, "error");
- traceLog("删除项目组失败", error.message);
+ setStatus(t("shell.deleteProjectGroupFailed", { message: error.message }), "error");
+ traceLog(t("shell.deleteProjectGroupFailedLog"), error.message);
  }
  }
  function openProjectNotes() {
@@ -133,7 +133,7 @@ export function createAppShell({
  onRenameSession: (id, name) => openRenameSessionDialog(id, name),
  onExportSession: (id, name) => exportSession(id, name).catch((error) => {
  setStatus(t("session.exportFailed", { detail: error.message }), "error");
- traceLog("导出会话失败", error.message);
+ traceLog(t("session.exportFailed", { detail: error.message }));
  }),
  statusFor: (session) => runtimeStatuses.get(session.id) || session.status || "idle",
  getElements: () => ({ select: $("workspace"), recent: $("recent-sessions"), pinned: $("pinned-items") }),
@@ -153,13 +153,13 @@ export function createAppShell({
  onDeleteProject: (projectId, projectName) => deleteProject(projectId, projectName),
  onMoveSession: (sessionId, sessionName) => openMoveSessionEditor(sessionId, sessionName),
  onSelect: (id) => activePane()?.switchSession(id).catch((error) => {
- setStatus(`会话切换失败：${error.message}`, "error");
- traceLog("会话切换失败", error.message);
+ setStatus(t("shell.switchSessionFailed", { message: error.message }), "error");
+ traceLog(t("shell.switchSessionFailedLog"), error.message);
  }),
- onOpen: (id) => openSessionWorkspace(id).catch((error) => traceLog("无法打开工作目录", error.message)),
+ onOpen: (id) => openSessionWorkspace(id).catch((error) => traceLog(t("shell.openWorkdirFailed"), error.message)),
  onDelete: (id, name) => deleteSession(id, name).catch((error) => {
- setStatus(`删除失败：${error.message}`, "error");
- traceLog("删除失败", error.message);
+ setStatus(t("shell.deleteFailed", { message: error.message }), "error");
+ traceLog(t("pane.deleteFailed"), error.message);
  }),
  });
 
@@ -186,12 +186,12 @@ export function createAppShell({
  onSelectProject: (projectId) => selectProject(projectId),
  onSplitSession: (id) => onSplitSession?.(id),
  onSelectSession: (id) => activePane()?.switchSession(id).catch((error) => {
- setStatus(`会话切换失败：${error.message}`, "error");
- traceLog("会话切换失败", error.message);
+ setStatus(t("shell.switchSessionFailed", { message: error.message }), "error");
+ traceLog(t("shell.switchSessionFailedLog"), error.message);
  }),
  onSplitAgent: (sessionId, agentId) => onSplitSession?.(sessionId, agentId),
  onFocusPane: (paneId) => onFocusPane?.(paneId),
- onSelectAgent: (agentId) => activePane()?.selectAgent(agentId)?.catch((error) => traceLog("Agent会话加载失败", error.message)),
+ onSelectAgent: (agentId) => activePane()?.selectAgent(agentId)?.catch((error) => traceLog(t("pane.agentSessionLoadFailed"), error.message)),
  onNewSession: () => $("new-workspace")?.click(),
  onNewProject: () => $("new-project")?.click(),
  onOpenHub: () => $("open-external-agent-hub")?.click(),
@@ -210,7 +210,7 @@ export function createAppShell({
  "inspector-notes": () => notesView.refresh(),
  },
  onChange: (panel) => { activeInspectorPanel = panel; },
- onError: (error) => traceLog("检查器加载失败", error.message),
+ onError: (error) => traceLog(t("shell.inspectorLoadFailed"), error.message),
  });
  function selectInspectorPanel(panel, refresh = true, open = true) { inspectorController.select(panel, refresh, open); }
  function initInspectorTabs() { inspectorController.init(); }
@@ -223,7 +223,7 @@ export function createAppShell({
  }
 
  async function deleteSession(targetId, name = "") {
- if (!confirm(`删除会话「${name || targetId}」及其所有数据？此操作不可恢复。`)) return;
+ if (!confirm(t("shell.deleteSessionConfirm", { name: name || targetId }))) return;
  const result = await deleteSessionRequest(targetId);
  await workspaceController.refresh();
  for (const pane of allPanes()) {
@@ -239,11 +239,11 @@ export function createAppShell({
  const pane = activePane();
  if (pane?.hasSelectedSession?.()) await pane.loadHistory?.();
  if (result.missing) {
- traceLog("会话已不存在", `${name || targetId}已被移除，已切换到有效会话。`);
+ traceLog(t("shell.sessionMissing"), t("shell.sessionMissingDetail", { name: name || targetId }));
  return;
  }
- setStatus(`已删除会话「${name || targetId}」`);
- traceLog("会话已删除", name || targetId);
+ setStatus(t("shell.sessionDeleted", { name: name || targetId }));
+ traceLog(t("shell.sessionDeletedLog"), name || targetId);
  }
 
  async function pickWorkspaceDirectory() {
@@ -261,11 +261,11 @@ export function createAppShell({
  await pane.loadWorkspaces?.(session.id);
  await pane.switchSession?.(session.id);
  }
- traceLog("已创建并切换会话", session.name);
+ traceLog(t("shell.sessionCreated"), session.name);
  return session;
  } catch (error) {
  if (pane) await pane.loadWorkspaces?.().catch(() => {});
- traceLog("创建或切换会话失败", error.message);
+ traceLog(t("shell.createSessionFailed"), error.message);
  setStatus(t("sidebarEditor.createFailed", { detail: error.message }), "error");
  onError?.(error);
  return null;
@@ -382,7 +382,7 @@ export function createAppShell({
  }
  const message = t("session.exported", { name: sessionName || targetId });
  setStatus(message);
- traceLog("会话已导出", sessionName || targetId);
+ traceLog(t("session.exported", { name: sessionName || targetId }));
  }
 
  let importPreview = null;
@@ -463,7 +463,7 @@ export function createAppShell({
  importPreviewToken += 1;
  importPreview = null;
  if (discard && importId) {
- try { await discardSessionImport(importId); } catch (error) { traceLog("丢弃导入暂存失败", error.message); }
+ try { await discardSessionImport(importId); } catch (error) { traceLog(t("shell.discardImportFailed"), error.message); }
  }
  resetImportDialog();
  if (dialog?.open) dialog.close();
@@ -475,7 +475,7 @@ export function createAppShell({
  const token = ++importPreviewToken;
  importPreview = null;
  if (previousId) {
- try { await discardSessionImport(previousId); } catch (error) { traceLog("丢弃导入暂存失败", error.message); }
+ try { await discardSessionImport(previousId); } catch (error) { traceLog(t("shell.discardImportFailed"), error.message); }
  }
  if (token !== importPreviewToken) return;
  if (preview) preview.hidden = true;
@@ -528,7 +528,7 @@ export function createAppShell({
  sessionController.render();
  const message = t("session.imported", { name: result.name || result.id });
  setStatus(message);
- traceLog("已导入会话", result.name || result.id);
+ traceLog(t("session.imported", { name: result.name || result.id }));
  } catch (error) {
  importPreview = null;
  importPreviewToken += 1;
@@ -539,7 +539,7 @@ export function createAppShell({
  if (submitButton) submitButton.disabled = true;
  if (feedback) feedback.textContent = t("session.importFailed", { detail: error.message });
  setStatus(t("session.importFailed", { detail: error.message }), "error");
- traceLog("导入会话失败", error.message);
+ traceLog(t("session.importFailed", { detail: error.message }));
  } finally {
  if (submit) { submit.disabled = true; submit.textContent = t("session.importSubmit"); }
  }
@@ -553,8 +553,11 @@ export function createAppShell({
  $("agent-search").previousElementSibling.textContent = t("agentNav.search");
  }
  sessionController.render();
- activePane()?.localeChanged?.();
+ // The settings shell re-derives the tool catalog labels first: the panes
+ // rebuild the composer tool panel from that catalog on their own refresh.
  settingsShell.localeChanged();
+ activePane()?.localeChanged?.();
+ notesView.localeChanged?.();
  dialogs?.localeChanged?.();
  loadGraphEditInfo();
  }
@@ -567,8 +570,8 @@ export function createAppShell({
  $("workspace")?.addEventListener("change", (event) => {
  const nextWorkspaceId = event.target.value;
  activePane()?.switchSession(nextWorkspaceId)
- .then(() => traceLog("已切换会话", event.target.options[event.target.selectedIndex].text))
- .catch((error) => traceLog("会话切换失败", error.message));
+ .then(() => traceLog(t("pane.sessionSwitched"), event.target.options[event.target.selectedIndex].text))
+ .catch((error) => traceLog(t("shell.switchSessionFailedLog"), error.message));
  });
  $("session-filter")?.addEventListener("input", (event) => filterRecentSessions(event.target.value));
  $("new-workspace")?.addEventListener("click", () => {
@@ -637,7 +640,10 @@ export function createAppShell({
  try {
  const created = await workspaceController.createProject(name, projectId || null);
  sessionController.render();
- traceLog("已创建项目组", `${created?.name || name}（${created?.id || ""}）`);
+ traceLog(
+    t("shell.projectGroupCreated"),
+    t("shell.projectGroupDetail", { name: created?.name || name, id: created?.id || "" }),
+  );
  setEditorBusy(editor, false);
  closeSidebarEditor();
  } catch (error) { feedback.textContent = t("sidebarEditor.projectFailed", { detail: error.message }); }
@@ -670,7 +676,7 @@ export function createAppShell({
  } catch (error) {
  if (feedback) feedback.textContent = t("session.renameFailed", { detail: error.message });
  setStatus(t("session.renameFailed", { detail: error.message }), "error");
- traceLog("重命名会话失败", error.message);
+ traceLog(t("session.renameFailed", { detail: error.message }));
  } finally {
  if (submit) { submit.disabled = false; submit.textContent = idleLabel; }
  }
@@ -701,25 +707,20 @@ export function createAppShell({
  } catch (error) {
  if (feedback) feedback.textContent = t("session.moveFailed", { detail: error.message });
  setStatus(t("session.moveFailed", { detail: error.message }), "error");
- traceLog("移动会话失败", error.message);
+ traceLog(t("session.moveFailed", { detail: error.message }));
  } finally {
  setEditorBusy(dialog, false);
  if (submit) submit.textContent = idleLabel;
  updateMoveSessionSubmit();
  }
  });
- $("open-external-agent-hub")?.addEventListener("click", () => externalAgentHubView.open().catch((error) => traceLog("External Agent Hub加载失败", error.message)));
+ $("open-external-agent-hub")?.addEventListener("click", () => externalAgentHubView.open().catch((error) => traceLog(t("shell.hubLoadFailed"), error.message)));
  $("close-external-agent-hub")?.addEventListener("click", () => externalAgentHubView.close());
- $("refresh-plan")?.addEventListener("click", () => activePane()?.loadPlan?.().catch((error) => traceLog("任务规划加载失败", error.message)));
- $("plan-agent")?.addEventListener("change", (event) => {
- const pane = activePane();
- if (pane?.setPlanAgent) pane.setPlanAgent(event.target.value || "coordinator").catch((error) => traceLog("任务规划加载失败", error.message));
- else localStorage.llmfetcherPlanAgent = event.target.value || "coordinator";
- });
- $("refresh-graph")?.addEventListener("click", () => activePane()?.loadInspectorAgents?.().catch((error) => traceLog("执行图加载失败", error.message)));
- $("refresh-trace")?.addEventListener("click", () => activePane()?.loadTrace?.(true).catch((error) => traceLog("Trace加载失败", error.message)));
- $("load-more-trace")?.addEventListener("click", () => activePane()?.loadTrace?.(false).catch((error) => traceLog("Trace加载失败", error.message)));
- $("refresh-usage")?.addEventListener("click", () => activePane()?.loadUsage?.().catch((error) => traceLog("用量加载失败", error.message)));
+ $("refresh-plan")?.addEventListener("click", () => activePane()?.loadPlan?.().catch((error) => traceLog(t("pane.planLoadFailed"), error.message)));
+ $("refresh-graph")?.addEventListener("click", () => activePane()?.loadInspectorAgents?.().catch((error) => traceLog(t("pane.graphLoadFailed"), error.message)));
+ $("refresh-trace")?.addEventListener("click", () => activePane()?.loadTrace?.(true).catch((error) => traceLog(t("shell.traceLoadFailed"), error.message)));
+ $("load-more-trace")?.addEventListener("click", () => activePane()?.loadTrace?.(false).catch((error) => traceLog(t("shell.traceLoadFailed"), error.message)));
+ $("refresh-usage")?.addEventListener("click", () => activePane()?.loadUsage?.().catch((error) => traceLog(t("pane.usageLoadFailed"), error.message)));
  }
 
  async function initializeConsole() {
@@ -735,9 +736,9 @@ export function createAppShell({
  await settingsShell.loadContextHandlers();
  await pane?.loadWorkspaces?.();
  loadGraphEditInfo();
- const toolsReady = settingsShell.loadToolRegistry().catch((error) => traceLog("工具目录加载失败，已继续加载工作区", error.message));
- await settingsShell.restoreSettings().catch((error) => traceLog("加载运行档案失败", error.message));
- await settingsShell.loadConnectors(pane?.getConnectorId?.() || "").catch((error) => traceLog("加载连接列表失败", error.message));
+ const toolsReady = settingsShell.loadToolRegistry().catch((error) => traceLog(t("shell.toolRegistryLoadFailed"), error.message));
+ await settingsShell.restoreSettings(pane).catch((error) => traceLog(t("pane.profileLoadFailed"), error.message));
+ await settingsShell.loadConnectors(pane?.getConnectorId?.() || "", pane).catch((error) => traceLog(t("pane.connectorListLoadFailed"), error.message));
  await toolsReady;
  if (pane?.hasSelectedSession?.()) {
  await pane.loadAgents();
@@ -746,7 +747,7 @@ export function createAppShell({
  pane.refreshActiveInspector?.();
  }
  settingsShell.updateModelSummary();
- await initPlugins().catch((error) => traceLog("插件加载失败，已继续加载工作区", error.message));
+ await initPlugins().catch((error) => traceLog(t("shell.pluginsLoadFailed"), error.message));
  }
 
  return {

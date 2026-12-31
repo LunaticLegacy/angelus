@@ -239,7 +239,7 @@ npm run build # 构建桌面安装包
 
 ## 状态与路线图
 
-- **当前源码版本**：`0.7.0`（版本以 `angelus/_version.py` 与 GitHub Release 为准；发布说明见 [CHANGELOG.md](CHANGELOG.md)），处于活跃开发阶段，持久化格式与 UI 仍可能变化。
+- **当前源码版本**：`0.7.1`（版本以 `angelus/_version.py` 与 GitHub Release 为准；发布说明见 [CHANGELOG.md](CHANGELOG.md)），处于活跃开发阶段，持久化格式与 UI 仍可能变化。
 - **CI**：覆盖 Python 3.12 / 3.14 与前端/桌面构建检查。
 
 **下一步（按优先级）**

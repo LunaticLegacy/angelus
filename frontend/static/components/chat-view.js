@@ -1,6 +1,7 @@
 import { $, escapeHtml } from "./dom.js?v=dom-selectors-1";
-import { createMarkdownStream, renderMarkdownInto } from "./markdown-renderer.js";
-import { attachmentImageUrl } from "./image-composer.js?v=pane-drafts-1";
+import { createMarkdownStream, renderMarkdownInto } from "./markdown-renderer.js?v=stream-throttle-1";
+import { attachmentImageUrl } from "./image-composer.js?v=pane-drafts-2";
+import { t } from "../i18n.js";
 
 /**
  * Create the transcript view for the Workbench chat panel.
@@ -142,10 +143,10 @@ export function createChatView({ getAgentLabel, getSessionId = () => null, onFol
   async function copyResult(text, button) {
     try {
       await navigator.clipboard.writeText(text);
-      button.textContent = "已复制";
-      setTimeout(() => { button.textContent = "复制结果"; }, 1200);
+      button.textContent = t("callReader.copied");
+      setTimeout(() => { button.textContent = t("chat.copyResult"); }, 1200);
     } catch {
-      button.textContent = "复制失败";
+      button.textContent = t("chat.copyFailed");
     }
   }
 
@@ -271,12 +272,12 @@ export function createChatView({ getAgentLabel, getSessionId = () => null, onFol
   function renderJson(value) {
     if (Array.isArray(value)) {
       const children = value.map((item, index) => `<li><span class="json-key">[${index}]</span>${renderJson(item)}</li>`).join("");
-      return `<details class="json-node" open><summary>数组 · ${value.length} 项</summary><ul>${children}</ul></details>`;
+      return `<details class="json-node" open><summary>${escapeHtml(t("chat.jsonArraySummary", { count: value.length }))}</summary><ul>${children}</ul></details>`;
     }
     if (value && typeof value === "object") {
       const entries = Object.entries(value);
       const children = entries.map(([key, item]) => `<li><span class="json-key">${escapeHtml(key)}</span>${renderJson(item)}</li>`).join("");
-      return `<details class="json-node" open><summary>对象 · ${entries.length} 项</summary><ul>${children}</ul></details>`;
+      return `<details class="json-node" open><summary>${escapeHtml(t("chat.jsonObjectSummary", { count: entries.length }))}</summary><ul>${children}</ul></details>`;
     }
     if (value === null) return '<span class="json-value json-null">null</span>';
     if (typeof value === "boolean" || typeof value === "number") return `<span class="json-value">${escapeHtml(String(value))}</span>`;
@@ -296,6 +297,42 @@ export function createChatView({ getAgentLabel, getSessionId = () => null, onFol
     if (parsed) return `<div class="tool-json">${renderJson(decoded)}</div>`;
     return `<pre class="tool-stdout">${escapeHtml(String(value))}</pre>`;
   }
+
+  /** Convert an error value into readable text instead of ``[object Object]``. */
+  function errorText(value, fallback = "") {
+    if (value === undefined || value === null || value === "") return fallback;
+    if (typeof value === "string") return value;
+    if (typeof value === "object") {
+      const message = value.message ?? value.detail ?? value.reason ?? value.error;
+      if (message !== undefined && message !== null && message !== "") return errorText(message, fallback);
+      const type = value.type ?? value.name;
+      if (type) return String(type);
+      try { return JSON.stringify(value); } catch { return fallback; }
+    }
+    return String(value);
+  }
+
+  const TERMINATED_PHASE_LABELS = {
+    preparing: t("chat.phasePreparing"),
+    model_generation: t("chat.phaseModelGeneration"),
+    tool_arguments: t("chat.phaseToolArguments"),
+    tool_execution: t("chat.phaseToolExecution"),
+    context_commit: t("chat.phaseContextCommit"),
+    round_boundary: t("chat.phaseRoundBoundary"),
+  };
+  const TERMINATED_OUTCOME_LABELS = {
+    stopped: t("runtime.stopped"),
+    failed: t("agentEditor.state.failed"),
+    interrupted: t("chat.outcomeInterrupted"),
+  };
+  const TOOL_STATUS_LABELS = {
+    completed: t("runtime.completed"),
+    failed: t("agentEditor.state.failed"),
+    unconfirmed: t("chat.toolStatusUnconfirmed"),
+    not_started: t("plan.status.notStarted"),
+    running: t("pane.executing"),
+    generating: t("pane.generatingArgs"),
+  };
 
   /** Format a wall-clock duration in milliseconds as a compact human label. */
   function formatDuration(durationMs) {
@@ -330,15 +367,22 @@ export function createChatView({ getAgentLabel, getSessionId = () => null, onFol
       const badge = duration ? `<span class="tool-duration">${escapeHtml(duration)}</span>` : "";
       const preview = toolPreview(tool);
       const previewMarkup = preview ? `<span class="tool-call-preview">${escapeHtml(preview)}</span>` : "";
+      const rawStatus = String(tool.status || (tool.ok === false ? "failed" : "completed"));
+      const status = /^[a-z_]+$/.test(rawStatus)
+        ? (TOOL_STATUS_LABELS[rawStatus] || rawStatus)
+        : rawStatus;
+      const hasResult = tool.result !== undefined && tool.result !== null && tool.result !== "";
+      const resultBlock = hasResult
+        ? `<p>${escapeHtml(t("trace.kindResult"))}</p>${renderToolPayload(tool.result, t("chat.toolNoResult"))}`
+        : (rawStatus === "completed" ? `<p>${escapeHtml(t("trace.kindResult"))}</p>${renderToolPayload(tool.result, t("chat.toolNoResult"))}` : "");
       return `
-      <article class="tool-call">
-        <div class="tool-call-summary"><span class="tool-call-icon" aria-hidden="true">↳</span><strong>${escapeHtml(tool.name)}</strong><span class="tool-call-status">已完成</span>${badge}${previewMarkup}</div>
-        <details class="tool-call-details"><summary>查看参数与结果</summary><p>参数</p>
-        ${renderToolPayload(tool.arguments, "无参数")}<p>结果</p>
-        ${renderToolPayload(tool.result, "无返回内容")}</details>
+      <article class="tool-call" data-tool-status="${escapeHtml(rawStatus)}">
+        <div class="tool-call-summary"><span class="tool-call-icon" aria-hidden="true">↳</span><strong>${escapeHtml(tool.name || t("chat.toolCall"))}</strong><span class="tool-call-status">${escapeHtml(status)}</span>${badge}${previewMarkup}</div>
+        <details class="tool-call-details"><summary>${escapeHtml(t("chat.toolDetailsSummary"))}</summary><p>${escapeHtml(t("chat.toolArguments"))}</p>
+        ${renderToolPayload(tool.arguments, t("chat.toolNoArguments"))}${resultBlock}</details>
       </article>`;
     }).join("");
-    return `<section class="tool-calls" aria-label="工具调用"><div class="tool-calls-heading"><span>工具调用</span><b>${tools.length}</b></div><div class="tool-call-list">${calls}</div></section>`;
+    return `<section class="tool-calls" aria-label="${escapeHtml(t("chat.toolCall"))}"><div class="tool-calls-heading"><span>${escapeHtml(t("chat.toolCall"))}</span><b>${tools.length}</b></div><div class="tool-call-list">${calls}</div></section>`;
   }
 
   /** Format an epoch timestamp (seconds or milliseconds) as local HH:MM:SS. */
@@ -373,12 +417,12 @@ export function createChatView({ getAgentLabel, getSessionId = () => null, onFol
     const cacheRate = input > 0 ? `${((cached / input) * 100).toFixed(1)}%` : "—";
     const details = [
       `↑ ${fmt(input)}`,
-      `缓存命中 ${fmt(cached)}`,
-      `缓存未命中 ${fmt(miss)}`,
+      t("chat.tokensCached", { value: fmt(cached) }),
+      t("chat.tokensCacheMiss", { value: fmt(miss) }),
       `↓ ${fmt(output)}`,
-      `推理 ${fmt(reasoning)}`,
-      `总计 ${fmt(total)}`,
-      `缓存命中率 ${cacheRate}`,
+      `${t("callReader.reasoning")} ${fmt(reasoning)}`,
+      t("chat.tokensTotal", { value: fmt(total) }),
+      `${t("pane.cacheHitRate")} ${cacheRate}`,
     ];
     if (seconds > 0 && output > 0) {
       details.push(`${(output / seconds).toFixed(1)} tok/s`);
@@ -392,10 +436,23 @@ export function createChatView({ getAgentLabel, getSessionId = () => null, onFol
       const startText = formatClock(end - spanMs / 1000);
       const endText = formatClock(end);
       if (startText && endText) {
-        details.push(`起始 ${startText}`, `结束 ${endText}`);
+        details.push(t("chat.tokensStart", { time: startText }), t("chat.tokensEnd", { time: endText }));
       }
     }
-    return `<footer class="message-tokens" aria-label="本轮模型用量">${escapeHtml(details.join(" · "))}</footer>`;
+    return `<footer class="message-tokens" aria-label="${escapeHtml(t("chat.tokensAria"))}">${escapeHtml(details.join(" · "))}</footer>`;
+  }
+
+  function buildImageGallery(images) {
+    if (!Array.isArray(images) || !images.length) return null;
+    const gallery = document.createElement("div"); gallery.className = "message-images";
+    for (const image of images) {
+      const url = attachmentImageUrl(getSessionId(), image); if (!url) continue;
+      const link = document.createElement("a"); link.href = url; link.target = "_blank"; link.rel = "noopener noreferrer";
+      const thumb = document.createElement("img"); thumb.src = url; thumb.alt = image.filename || t("chat.imageAttachmentAlt"); thumb.loading = "lazy";
+      thumb.addEventListener("error", () => { const missing=document.createElement("span"); missing.textContent=t("chat.imageUnavailable", { name: thumb.alt }); thumb.replaceWith(missing); }, {once:true});
+      link.append(thumb); gallery.append(link);
+    }
+    return gallery.childElementCount ? gallery : null;
   }
 
   /** Build one transcript card without inserting it into the document. */
@@ -404,38 +461,74 @@ export function createChatView({ getAgentLabel, getSessionId = () => null, onFol
       model_duration_ms = null, round_duration_ms = null, duration_ms = null,
       timestamp = null, created_at = null } = message;
     if (role === "steer") return buildSteer(message);
+    if (role === "assistant" && (message.kind === "terminated_round" || message.terminated === true)) {
+      return buildTerminatedMessage(message, agentName);
+    }
 
     const element = document.createElement("article");
     element.className = `message ${role}`;
     const isUser = role === "user";
     const isAgentReply = role === "assistant";
-    const speaker = isUser ? "你" : (agentName || getAgentLabel() || "Coordinator");
+    const speaker = isUser ? t("chat.speakerYou") : (agentName || getAgentLabel() || "Coordinator");
     const copy = role === "assistant" && content
-      ? '<button class="copy-result" type="button">复制结果</button>' : "";
+      ? `<button class="copy-result" type="button">${escapeHtml(t("chat.copyResult"))}</button>` : "";
 
     // Reasoning is visible before the formal answer in both live and restored
     // transcript cards, so readers see the model's working context first.
     const contentClass = isAgentReply ? "markdown" : "plain-text";
     const messageTimestamp = timestamp ?? created_at;
     const completeDuration = round_duration_ms ?? duration_ms;
-    element.innerHTML = `<div class="message-meta"><div class="role role-${isUser ? "user" : "agent"}"><i></i><span>${escapeHtml(speaker)}</span></div><small>${isUser ? "用户输入" : "Agent 回复"}</small>${copy}</div>${reasoning ? '<details class="reasoning" aria-label="思考过程"><summary>思考过程</summary><div class="markdown" data-message-reasoning></div></details>' : ""}${content ? `<div class="bubble ${contentClass}" data-message-content></div>` : ""}${renderTools(tools)}${role === "assistant" ? buildTokenStats(usage, model_duration_ms, messageTimestamp, completeDuration) : ""}`;
+    element.innerHTML = `<div class="message-meta"><div class="role role-${isUser ? "user" : "agent"}"><i></i><span>${escapeHtml(speaker)}</span></div><small>${escapeHtml(isUser ? t("chat.roleUserInput") : t("chat.roleAgentReply"))}</small>${copy}</div>${reasoning ? `<details class="reasoning" aria-label="${escapeHtml(t("chat.reasoning"))}"><summary>${escapeHtml(t("chat.reasoning"))}</summary><div class="markdown" data-message-reasoning></div></details>` : ""}${content ? `<div class="bubble ${contentClass}" data-message-content></div>` : ""}${renderTools(tools)}${role === "assistant" ? buildTokenStats(usage, model_duration_ms, messageTimestamp, completeDuration) : ""}`;
     const contentTarget = element.querySelector("[data-message-content]");
     if (contentTarget) {
       if (isAgentReply) renderMarkdownInto(contentTarget, content);
       else contentTarget.textContent = content;
     }
     const reasoningTarget = element.querySelector("[data-message-reasoning]");
-    if (Array.isArray(message.images) && message.images.length) {
-      const gallery = document.createElement("div"); gallery.className = "message-images";
-      for (const image of message.images) {
-        const url = attachmentImageUrl(getSessionId(), image); if (!url) continue;
-        const link = document.createElement("a"); link.href = url; link.target = "_blank"; link.rel = "noopener noreferrer";
-        const thumb = document.createElement("img"); thumb.src = url; thumb.alt = image.filename || "图片附件"; thumb.loading = "lazy";
-        thumb.addEventListener("error", () => { const missing=document.createElement("span"); missing.textContent=`图片不可用：${thumb.alt}`; thumb.replaceWith(missing); }, {once:true});
-        link.append(thumb); gallery.append(link);
-      }
-      element.append(gallery);
-    }
+    const gallery = buildImageGallery(message.images);
+    if (gallery) element.append(gallery);
+    if (reasoningTarget) renderMarkdownInto(reasoningTarget, reasoning);
+    element.querySelector(".copy-result")?.addEventListener("click", () =>
+      copyResult(content, element.querySelector(".copy-result")));
+    return element;
+  }
+
+  /** Build one durable card for a round that never committed. */
+  function buildTerminatedMessage(message, agentName = "") {
+    const content = String(message.content || "");
+    const reasoning = String(message.reasoning || "");
+    const tools = Array.isArray(message.tools) ? message.tools : [];
+    const termination = message.termination && typeof message.termination === "object" ? message.termination : message;
+    const phase = String(termination.phase || message.phase || "unknown");
+    const outcome = String(termination.outcome || message.outcome || "interrupted");
+    const phaseLabel = TERMINATED_PHASE_LABELS[phase] || phase;
+    const outcomeLabel = TERMINATED_OUTCOME_LABELS[outcome] || outcome;
+    const safeOutcome = ["stopped", "failed", "interrupted"].includes(outcome) ? outcome : "interrupted";
+    const reason = errorText(termination.reason ?? message.reason ?? "", "");
+    const error = errorText(termination.error ?? message.error, "");
+    const saveError = errorText(termination.save_error ?? message.save_error, "");
+    const speaker = agentName || getAgentLabel() || "Coordinator";
+    const element = document.createElement("article");
+    element.className = `message assistant terminated-round ${safeOutcome}`;
+    const roundId = String(message.round_id || `${message.invocation_id || ""}:${message.round || ""}`);
+    if (roundId) element.dataset.roundId = roundId;
+    if (message.event_id) element.dataset.eventId = String(message.event_id);
+    const copy = content ? `<button class="copy-result" type="button">${escapeHtml(t("chat.copyContent"))}</button>` : "";
+    const details = [
+      `<span class="terminated-phase">${escapeHtml(phaseLabel)}</span>`,
+      `<span class="terminated-outcome">${escapeHtml(outcomeLabel)}</span>`,
+    ].join("");
+    const reasonBlock = reason ? `<p class="terminated-reason">${escapeHtml(reason)}</p>` : "";
+    const errorBlock = error && error !== reason ? `<p class="terminated-reason">${escapeHtml(error)}</p>` : "";
+    const saveBlock = (message.save_failed || termination.save_failed)
+      ? `<p class="terminated-save-error">${escapeHtml(t("chat.contextSaveFailed", { error: saveError || t("chat.checkpointSaveFailed") }))}</p>`
+      : "";
+    const args = String(message.tool_arguments || "");
+    const argsBlock = args ? `<details class="terminated-tool-args"><summary>${escapeHtml(t("chat.terminatedToolArgs"))}</summary><pre>${escapeHtml(args)}</pre></details>` : "";
+    element.innerHTML = `<div class="message-meta"><div class="role role-agent"><i></i><span>${escapeHtml(speaker)}</span></div><small>${escapeHtml(t("chat.terminatedRoundMeta", { outcome: outcomeLabel }))}</small>${copy}</div><div class="terminated-banner"><div class="terminated-title"><strong>${escapeHtml(t("chat.terminatedTitle", { phase: phaseLabel }))}</strong><span>${details}</span></div>${reasonBlock}${errorBlock}${saveBlock}</div>${reasoning ? `<details class="reasoning" aria-label="${escapeHtml(t("chat.reasoning"))}" open><summary>${escapeHtml(t("chat.reasoning"))}</summary><div class="markdown" data-message-reasoning></div></details>` : ""}${content ? '<div class="bubble markdown" data-message-content></div>' : ""}${argsBlock}${renderTools(tools)}`;
+    const contentTarget = element.querySelector("[data-message-content]");
+    if (contentTarget) renderMarkdownInto(contentTarget, content);
+    const reasoningTarget = element.querySelector("[data-message-reasoning]");
     if (reasoningTarget) renderMarkdownInto(reasoningTarget, reasoning);
     element.querySelector(".copy-result")?.addEventListener("click", () =>
       copyResult(content, element.querySelector(".copy-result")));
@@ -445,19 +538,25 @@ export function createChatView({ getAgentLabel, getSessionId = () => null, onFol
   function buildSteer(message) {
     const text = String(message.content || "");
     const steering = message.steering || {};
+    const images = Array.isArray(message.images) ? message.images : (Array.isArray(steering.images) ? steering.images : []);
     const id = String(steering.id || "");
     const recipients = Array.isArray(steering.recipients) ? steering.recipients : [];
     const applied = new Set(Array.isArray(steering.applied_agents) ? steering.applied_agents : []);
-    const scope = steering.scope === "all" ? `全部活跃 Agent（${recipients.length}）` : String(steering.scope || "Agent");
+    const scope = steering.scope === "all" ? t("chat.steerScopeAll", { count: recipients.length }) : String(steering.scope || "Agent");
     const appliedCount = [...applied].filter((agent) => recipients.includes(agent)).length;
-    const status = recipients.length ? `已应用 ${appliedCount}/${recipients.length}` : "未找到可投递的活跃 Agent";
+    const status = recipients.length ? t("chat.steerAppliedCount", { applied: appliedCount, count: recipients.length }) : t("chat.steerNoRecipients");
     const deliveries = recipients.length
-      ? `<div class="steer-deliveries">${recipients.map((agent) => `<span class="${applied.has(agent) ? "applied" : "pending"}">${escapeHtml(agent)} ${applied.has(agent) ? "✓" : "等待应用"}</span>`).join("")}</div>`
+      ? `<div class="steer-deliveries">${recipients.map((agent) => `<span class="${applied.has(agent) ? "applied" : "pending"}">${escapeHtml(agent)} ${applied.has(agent) ? "✓" : escapeHtml(t("chat.steerPending"))}</span>`).join("")}</div>`
       : "";
     const element = document.createElement("article");
     element.className = "message steer";
     if (id) element.dataset.steerId = id;
-    element.innerHTML = `<div class="message-meta"><div class="role role-steer"><i></i><span>调整指令</span></div><small>${escapeHtml(scope)} · ${escapeHtml(status)}</small></div><div class="bubble plain-text">${escapeHtml(text)}</div>${deliveries}`;
+    element.innerHTML = `<div class="message-meta"><div class="role role-steer"><i></i><span>${escapeHtml(t("chat.steerRole"))}</span></div><small>${escapeHtml(scope)} · ${escapeHtml(status)}</small></div>${text ? `<div class="bubble plain-text">${escapeHtml(text)}</div>` : ""}${deliveries}`;
+    const gallery = buildImageGallery(images);
+    if (gallery) {
+      const deliveriesNode = element.querySelector(".steer-deliveries");
+      if (deliveriesNode) deliveriesNode.before(gallery); else element.append(gallery);
+    }
     return element;
   }
 
@@ -487,7 +586,7 @@ export function createChatView({ getAgentLabel, getSessionId = () => null, onFol
     }
     const state = String(event.state || "running");
     const agent = String(event.agent || "coordinator");
-    const title = state === "success" ? "上下文压缩完成" : state === "failed" ? "上下文压缩失败" : state === "cancelled" ? "压缩已停止" : "正在压缩上下文";
+    const title = state === "success" ? t("chat.compactionCompleted") : state === "failed" ? t("pane.compactionFailedLong") : state === "cancelled" ? t("chat.compactionCancelled") : t("chat.compactionRunning");
     const stages = Array.isArray(event.stages) ? event.stages : [];
     const details = stages.map(stage => `<li class="${escapeHtml(String(stage.state || ""))}"><span>${escapeHtml(String(stage.label || stage.detail || ""))}</span>${stage.value ? `<small>${escapeHtml(String(stage.value))}</small>` : ""}</li>`).join("");
     const canStop = state === "running" && typeof onCompactStop === "function";
@@ -495,7 +594,7 @@ export function createChatView({ getAgentLabel, getSessionId = () => null, onFol
     // only renders when it adds something the title does not already say.
     const detail = String(event.detail || "");
     const status = detail && detail !== title ? `<span class="compaction-state ${escapeHtml(state)}">${escapeHtml(detail)}</span>` : "";
-    element.innerHTML = `<div class="message-meta"><div class="role role-system"><i></i><span>系统 · ${escapeHtml(agent)}</span></div><small>${escapeHtml(event.manual ? "手动压缩" : "自动压缩")}</small></div><div class="compaction-head"><strong>${escapeHtml(title)}</strong>${status}</div>${details ? `<ul class="compaction-stages">${details}</ul>` : ""}${event.error ? `<p class="compaction-error">${escapeHtml(String(event.error))}</p>` : ""}${canStop ? `<div class="compaction-actions"><button type="button" data-compact-stop>停止压缩</button></div>` : ""}`;
+    element.innerHTML = `<div class="message-meta"><div class="role role-system"><i></i><span>${escapeHtml(t("chat.compactionAgent", { agent }))}</span></div><small>${escapeHtml(event.manual ? t("chat.compactionManual") : t("chat.compactionAutomatic"))}</small></div><div class="compaction-head"><strong>${escapeHtml(title)}</strong>${status}</div>${details ? `<ul class="compaction-stages">${details}</ul>` : ""}${event.error ? `<p class="compaction-error">${escapeHtml(String(event.error))}</p>` : ""}${canStop ? `<div class="compaction-actions"><button type="button" data-compact-stop>${escapeHtml(t("chat.compactionStop"))}</button></div>` : ""}`;
     if (event.preview) {
       const preview = document.createElement("pre");
       preview.className = "compaction-preview";
@@ -510,7 +609,7 @@ export function createChatView({ getAgentLabel, getSessionId = () => null, onFol
     removeWelcome();
     const chat = chatRoot();
     const id = String(steering?.id || "");
-    const next = buildSteer({ role: "steer", content: steering?.text || "", steering });
+    const next = buildSteer({ role: "steer", content: steering?.text || "", images: Array.isArray(steering?.images) ? steering.images : [], steering });
     const existing = id ? chat.querySelector(`[data-steer-id="${CSS.escape(id)}"]`) : null;
     if (existing) existing.replaceWith(next);
     else chat.append(next);
@@ -523,7 +622,7 @@ export function createChatView({ getAgentLabel, getSessionId = () => null, onFol
     const element = document.createElement("article");
     const speaker = agentName || getAgentLabel() || "Coordinator";
     element.className = "message assistant streaming";
-    element.innerHTML = `<div class="message-meta"><div class="role role-agent"><i></i><span>${escapeHtml(speaker)}</span></div><small>正在生成</small></div><details class="reasoning" aria-label="思考过程" hidden open><summary>思考过程</summary><div class="markdown"></div></details><div class="bubble markdown"></div><section class="tool-calls streaming-tool-calls" hidden aria-label="工具调用"><div class="tool-calls-heading"><span>工具调用</span><b data-stream-tool-count>0</b></div><div class="tool-call-list" data-stream-tool-list></div></section>`;
+    element.innerHTML = `<div class="message-meta"><div class="role role-agent"><i></i><span>${escapeHtml(speaker)}</span></div><small>${escapeHtml(t("chat.streaming"))}</small></div><details class="reasoning" aria-label="${escapeHtml(t("chat.reasoning"))}" hidden open><summary>${escapeHtml(t("chat.reasoning"))}</summary><div class="markdown"></div></details><div class="bubble markdown"></div><section class="tool-calls streaming-tool-calls" hidden aria-label="${escapeHtml(t("chat.toolCall"))}"><div class="tool-calls-heading"><span>${escapeHtml(t("chat.toolCall"))}</span><b data-stream-tool-count>0</b></div><div class="tool-call-list" data-stream-tool-list></div></section>`;
     chatRoot().append(element);
     scrollToLatestIfFollowing();
     const reasoningTarget = element.querySelector(".reasoning .markdown");
@@ -539,53 +638,98 @@ export function createChatView({ getAgentLabel, getSessionId = () => null, onFol
     const reasoningRenderer = createMarkdownStream(reasoningTarget, afterReasoningRender);
     const contentRenderer = createMarkdownStream(element.querySelector(".bubble"), scrollToLatestIfFollowing);
     const toolTimers = new Map();
+    const toolFields = new WeakMap();
     function updateTool(tool = {}) {
       const id = String(tool.call_id || `${tool.round || ""}:${tool.name || "tool"}`);
       const tools = element.querySelector(".streaming-tool-calls");
       const list = element.querySelector("[data-stream-tool-list]");
       tools.hidden = false;
       let card = list.querySelector(`[data-tool-call-id="${CSS.escape(id)}"]`);
-      if (!card) {
-        card = document.createElement("article");
-        card.className = "tool-call";
-        card.dataset.toolCallId = id;
-        list.append(card);
+      let fields = card ? toolFields.get(card) : null;
+      if (!fields) {
+        // The card shell and its payload hosts are created once. Streaming then
+        // rewrites only the fields that changed instead of rebuilding the whole
+        // card, which also kept collapsing a payload the reader had opened.
+        if (!card) {
+          card = document.createElement("article");
+          card.className = "tool-call";
+          card.dataset.toolCallId = id;
+          list.append(card);
+        }
+        card.innerHTML = `<div class="tool-call-summary"><span class="tool-call-icon" aria-hidden="true">↳</span><strong data-tool-name></strong><span class="tool-live-status" data-tool-status></span><span class="tool-duration" data-tool-duration hidden></span><span class="tool-call-preview" data-tool-preview hidden></span></div><details class="tool-call-details"><summary>${escapeHtml(t("chat.toolDetailsSummary"))}</summary><p>${escapeHtml(t("chat.toolArguments"))}</p><div data-tool-args></div><div data-tool-result hidden></div></details>`;
+        fields = {
+          name: card.querySelector("[data-tool-name]"),
+          status: card.querySelector("[data-tool-status]"),
+          duration: card.querySelector("[data-tool-duration]"),
+          preview: card.querySelector("[data-tool-preview]"),
+          args: card.querySelector("[data-tool-args]"),
+          result: card.querySelector("[data-tool-result]"),
+          nameText: null,
+          statusText: null,
+          durationText: null,
+          previewText: null,
+          argsValue: null,
+          resultValue: null,
+        };
+        toolFields.set(card, fields);
       }
       element.querySelector("[data-stream-tool-count]").textContent = String(list.children.length);
-      const status = String(tool.status || "参数生成中");
+      const name = String(tool.name || t("chat.toolCall"));
+      if (fields.nameText !== name) { fields.nameText = name; fields.name.textContent = name; }
+      const status = String(tool.status || t("pane.generatingArgs"));
+      if (fields.statusText !== status) { fields.statusText = status; fields.status.textContent = status; }
       const started = Number(tool.started_at || 0);
       const elapsed = started > 0 ? Math.max(0, Date.now() / 1000 - started) * 1000 : null;
       const duration = tool.duration_ms ?? elapsed;
+      const durationText = duration == null ? "" : formatDuration(duration);
+      if (fields.durationText !== durationText) {
+        fields.durationText = durationText;
+        fields.duration.textContent = durationText;
+        fields.duration.hidden = !durationText;
+      }
       const args = tool.arguments ?? tool.raw_arguments ?? "";
+      const previewText = toolPreview({ ...tool, arguments: args });
+      if (fields.previewText !== previewText) {
+        fields.previewText = previewText;
+        fields.preview.textContent = previewText;
+        fields.preview.hidden = !previewText;
+      }
+      if (fields.argsValue !== args) {
+        fields.argsValue = args;
+        fields.args.innerHTML = renderToolPayload(args, t("chat.toolReceivingArgs"));
+      }
       const result = tool.result;
-      const preview = toolPreview({...tool, arguments: args});
-      const previewMarkup = preview ? `<span class="tool-call-preview">${escapeHtml(preview)}</span>` : "";
-      card.innerHTML = `<div class="tool-call-summary"><span class="tool-call-icon" aria-hidden="true">↳</span><strong>${escapeHtml(tool.name || "工具调用")}</strong><span class="tool-live-status">${escapeHtml(status)}</span>${duration != null ? `<span class="tool-duration">${escapeHtml(formatDuration(duration))}</span>` : ""}${previewMarkup}</div><details class="tool-call-details"><summary>查看参数与结果</summary><p>参数</p>${renderToolPayload(args, "正在接收参数…")}${result !== undefined ? `<p>结果</p>${renderToolPayload(result, "无返回内容")}` : ""}</details>`;
-      if (started > 0 && ["running", "执行中"].includes(status) && !toolTimers.has(id)) {
-        // Tick only the duration node. Re-rendering the whole card on every
-        // tick would rebuild the <details> element and collapse the payload
-        // the reader opened while the tool is still running.
+      if (fields.resultValue !== result) {
+        fields.resultValue = result;
+        fields.result.innerHTML = result === undefined ? "" : `<p>${escapeHtml(t("trace.kindResult"))}</p>${renderToolPayload(result, t("chat.toolNoResult"))}`;
+        fields.result.hidden = result === undefined;
+      }
+      if (started > 0 && ["running", t("pane.executing")].includes(status) && !toolTimers.has(id)) {
+        // Tick only the duration node. Rebuilding the card on every tick would
+        // collapse the payload the reader opened while the tool is still running.
         const timer = setInterval(() => {
           if (!card.isConnected) { clearInterval(timer); toolTimers.delete(id); return; }
-          const durationNode = card.querySelector(".tool-duration");
-          if (durationNode) durationNode.textContent = formatDuration(Math.max(0, Date.now() / 1000 - started) * 1000);
+          fields.durationText = formatDuration(Math.max(0, Date.now() / 1000 - started) * 1000);
+          fields.duration.textContent = fields.durationText;
+          fields.duration.hidden = !fields.durationText;
         }, 250);
         toolTimers.set(id, timer);
       }
-      if (!["running", "执行中"].includes(status) && toolTimers.has(id)) {
+      if (!["running", t("pane.executing")].includes(status) && toolTimers.has(id)) {
         clearInterval(toolTimers.get(id)); toolTimers.delete(id);
       }
-      scrollToLatestIfFollowing();
     }
     return {
       update(content, reasoning) {
         const reasoningSection = element.querySelector(".reasoning");
         reasoningSection.hidden = !reasoning;
-        if (reasoning) reasoningSection.open = true;
         reasoningRenderer.update(reasoning);
         contentRenderer.update(content);
       },
-      updateTool,
+      updateTools(tools) {
+        for (const tool of tools) updateTool(tool);
+        scrollToLatestIfFollowing();
+      },
       flush() { reasoningRenderer.flush(); contentRenderer.flush(); },
       remove() { for (const timer of toolTimers.values()) clearInterval(timer); toolTimers.clear(); reasoningTarget.removeEventListener("scroll", updateReasoningFollow); reasoningRenderer.dispose(); contentRenderer.dispose(); element.remove(); },
     };
@@ -597,9 +741,21 @@ export function createChatView({ getAgentLabel, getSessionId = () => null, onFol
     const element = document.createElement("article");
     element.className = "run-error";
     const raw = rawContent
-      ? `<details class="run-error-raw"><summary>查看 Agent 原始返回</summary><pre>${escapeHtml(rawContent)}</pre></details>`
+      ? `<details class="run-error-raw"><summary>${escapeHtml(t("chat.rawAgentReply"))}</summary><pre>${escapeHtml(rawContent)}</pre></details>`
       : "";
-    element.innerHTML = `<strong>⚠ ${escapeHtml(title)}</strong><p>${escapeHtml(message || "未提供错误详情。")}</p>${raw}`;
+    const readable = errorText(message, "");
+    element.innerHTML = `<strong>⚠ ${escapeHtml(title)}</strong><p>${escapeHtml(readable || t("chat.noErrorDetail"))}</p>${raw}`;
+    chatRoot().append(element);
+    scrollToLatestIfFollowing();
+  }
+
+  function appendWarning(title, message = "") {
+    /** Display a non-fatal run warning without presenting the run as failed. */
+    removeWelcome();
+    const element = document.createElement("article");
+    element.className = "run-warning";
+    const readable = errorText(message, "");
+    element.innerHTML = `<strong>⚠ ${escapeHtml(title)}</strong><p>${escapeHtml(readable || "—")}</p>`;
     chatRoot().append(element);
     scrollToLatestIfFollowing();
   }
@@ -625,11 +781,11 @@ export function createChatView({ getAgentLabel, getSessionId = () => null, onFol
  if (root?.dataset?.pane !== "secondary" && !document.getElementById("load-more-messages")) loadMore.id = "load-more-messages";
       loadMore.className = "load-more-messages";
       loadMore.type = "button";
-      loadMore.textContent = "加载更早消息";
+      loadMore.textContent = t("chat.loadEarlier");
     }
     chat.replaceChildren(loadMore);
     if (!messages.length) {
-      loadMore.insertAdjacentHTML("afterend", '<div class="welcome"><div class="welcome-symbol">✦</div><h2>等待 Agent 回复</h2><p>用户输入和 Agent 回复会按时间顺序显示在这里。</p></div>');
+      loadMore.insertAdjacentHTML("afterend", `<div class="welcome"><h2>${escapeHtml(t("chat.emptyTitle"))}</h2><p>${escapeHtml(t("chat.emptyBody"))}</p></div>`);
       applyScroll();
       return;
     }
@@ -643,5 +799,5 @@ export function createChatView({ getAgentLabel, getSessionId = () => null, onFol
     applyScroll();
   }
 
-  return { append, appendError, beginStream, buildMessage, followLatest, isFollowing, removeWelcome, render, scrollToLatestIfFollowing, upsertSteer, upsertCompaction };
+  return { append, appendError, appendWarning, beginStream, buildMessage, followLatest, isFollowing, removeWelcome, render, scrollToLatestIfFollowing, upsertSteer, upsertCompaction };
 }

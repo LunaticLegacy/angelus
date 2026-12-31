@@ -3,6 +3,11 @@
 Application services coordinate existing owners. They contain no HTTP, browser
 or terminal presentation logic.
 
+Checkpoint callbacks persist every event before trying the snapshot lock. If
+another callback is already checkpointing, the current callback skips that
+optional snapshot instead of waiting while it may own Console. Durable replay
+uses the saved graph cursor plus the event tail; lock release is exception-safe.
+
 | File | Responsibility |
 |---|---|
 | `project_service.py` | Project lifecycle, session ownership assignment/move, Global-note grants, navigation pins and the shared `ProjectAccess` resolver. |

@@ -123,13 +123,28 @@ class MCPSecrets:
     schema_version: int = 1
 
 
+MCP_BINDING_ROLES = frozenset({"coordinator", "worker", "workflow", "subagent"})
+
+
 @dataclass(frozen=True)
 class MCPBinding:
-    """One Session's authorization for a server and role set."""
+    """One Session's authorization by Agent type or explicit Agent ID."""
 
     server_id: str
     roles: tuple[str, ...]
     tools: tuple[str, ...]
+    agent_ids: tuple[str, ...] = ()
+
+    def allows(self, role: str, agent_id: str | None, participation: str | None) -> bool:
+        """Match a concrete target, retaining the legacy Worker grant."""
+        if agent_id and agent_id in self.agent_ids:
+            return True
+        if role in self.roles:
+            return True
+        if role != "worker":
+            return False
+        agent_type = {"workflow": "workflow", "task": "subagent"}.get(participation)
+        return agent_type in self.roles
 
     @classmethod
     def from_mapping(cls, value: object) -> "MCPBinding":
@@ -139,6 +154,7 @@ class MCPBinding:
         server_id = value.get("server_id")
         roles = value.get("roles", [])
         tools = value.get("tools", [])
+        agent_ids = value.get("agent_ids", [])
         if not isinstance(server_id, str) or not server_id:
             raise ValueError("MCP binding.server_id must be a non-empty string")
         if not isinstance(roles, list) or not all(
@@ -149,10 +165,15 @@ class MCPBinding:
             isinstance(tool, str) for tool in tools
         ):
             raise ValueError("MCP binding.tools must be a string array")
+        if not isinstance(agent_ids, list) or not all(
+            isinstance(agent_id, str) and bool(agent_id) for agent_id in agent_ids
+        ):
+            raise ValueError("MCP binding.agent_ids must be an array of non-empty strings")
         return cls(
             server_id=server_id,
             roles=tuple(roles),  # type: ignore[arg-type]
             tools=tuple(tools),  # type: ignore[arg-type]
+            agent_ids=tuple(agent_ids),
         )
 
 

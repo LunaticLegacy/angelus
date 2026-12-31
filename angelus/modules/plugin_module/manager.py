@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
 import importlib.util
 from pathlib import Path
 import sys
@@ -96,8 +96,53 @@ class LoadedPlugin:
     ui_actions: tuple[PluginUiActionRegistration, ...] = ()
 
 
+@dataclass(frozen=True)
+class _PreparedPlugin:
+    """A plugin whose package code already ran but published nothing yet.
+
+    Attributes:
+        manifest: Validated package declaration.
+        record: Persisted approval and settings state.
+        module_name: Import namespace to purge at unload, empty for declarative
+            packages that never execute package code.
+        entrypoint: Optional executable plugin object for tool plugins.
+        contributions: Tool contributions staged by ``setup``.
+        context_contributions: Context blocks staged by ``setup``.
+        ui_actions: Validated transient panel action handlers.
+    """
+
+    manifest: PluginManifest
+    record: PluginRecord
+    module_name: str = ""
+    entrypoint: PluginEntrypoint | None = None
+    contributions: tuple[PluginToolContribution, ...] = ()
+    context_contributions: tuple[PluginContextContribution, ...] = ()
+    ui_actions: tuple[PluginUiActionRegistration, ...] = ()
+
+
+@dataclass
+class _PluginJob:
+    """One in-flight plugin lifecycle transition.
+
+    Attributes:
+        state: ``loading`` or ``unloading`` while package code runs unlocked.
+        owner: Thread ident that claimed the transition, so a reentrant
+            lifecycle call fails fast instead of waiting for itself.
+        done: Event set once the transition committed or rolled back.
+    """
+
+    state: str
+    owner: int
+    done: threading.Event = field(default_factory=threading.Event)
+
+
 class PluginManager:
-    """Single process authority for plugin package lifecycle and settings."""
+    """Single process authority for plugin package lifecycle and settings.
+
+    Lifecycle transitions are two-phase: the lock only claims and releases a
+    per-plugin lifecycle slot and mutates durable or host state, while package
+    import, ``setup``, ``teardown`` and module purging run outside it.
+    """
 
     def __init__(
         self,
@@ -129,6 +174,57 @@ class PluginManager:
         self._discovery_roots = tuple(roots)
         self._loaded: dict[str, LoadedPlugin] = {}
         self._lock = threading.RLock()
+        self._pending: dict[str, _PluginJob] = {}
+        self._revision = 0
+
+    @property
+    def revision(self) -> int:
+        """Return a counter that changes whenever plugin runtime state changes.
+
+        Returns:
+            Monotonic integer bumped by load, unload, settings saves and panel
+            actions, so cached context projections can tell that plugin
+            contributed blocks may have changed without polling plugins.
+        """
+        return self._revision
+
+    def _bump(self) -> None:
+        """Record one change to plugin runtime state."""
+        with self._lock:
+            self._revision += 1
+
+    def _await_pending(self, name: str, pending: _PluginJob) -> None:
+        """Serialize behind another thread's transition of one plugin.
+
+        Args:
+            name: Manifest name currently claimed by ``pending``.
+            pending: In-flight transition to wait for.
+
+        Returns:
+            None.
+
+        Raises:
+            RuntimeError: If the calling thread already owns that transition,
+                which would otherwise wait for itself forever.
+        """
+        if pending.owner == threading.get_ident():
+            raise RuntimeError(f"plugin lifecycle change is already in progress: {name}")
+        pending.done.wait()
+
+    def _release(self, name: str, job: _PluginJob) -> None:
+        """Release one lifecycle claim and wake serialized duplicate callers.
+
+        Args:
+            name: Manifest name claimed by ``job``.
+            job: Transition record created by the successful claim.
+
+        Returns:
+            None.
+        """
+        with self._lock:
+            if self._pending.get(name) is job:
+                del self._pending[name]
+            job.done.set()
 
     def rescan(self) -> tuple[DiscoveredPlugin, ...]:
         """Discover managed and local development manifests without imports.
@@ -240,22 +336,43 @@ class PluginManager:
             ValueError: If undeclared permissions still require confirmation.
             RuntimeError: If package code fails setup or violates tool rules.
         """
-        with self._lock:
-            record = self.store.get(plugin_id)
-            if record is None:
-                raise KeyError(plugin_id)
-            record = self._refresh_record_path(record)
-            manifest = self._manifest_for_record(record)
-            missing = tuple(permission for permission in manifest.permissions if permission not in record.permissions_granted)
-            if missing and not grant_permissions:
-                raise ValueError("plugin permissions require explicit confirmation")
-            updated = PluginRecord(record.id, record.name, record.package_path, True, tuple((*record.permissions_granted, *missing)), record.settings)
-            self.store.put(updated)
-            if manifest.name in self._loaded:
-                return _status(manifest, updated, "active", "")
-            loaded = self._load(manifest, updated)
-            self._loaded[manifest.name] = loaded
-            return _status(manifest, updated, "active", "")
+        while True:
+            with self._lock:
+                record = self.store.get(plugin_id)
+                if record is None:
+                    raise KeyError(plugin_id)
+                record = self._refresh_record_path(record)
+                manifest = self._manifest_for_record(record)
+                missing = tuple(permission for permission in manifest.permissions if permission not in record.permissions_granted)
+                if missing and not grant_permissions:
+                    raise ValueError("plugin permissions require explicit confirmation")
+                updated = PluginRecord(record.id, record.name, record.package_path, True, tuple((*record.permissions_granted, *missing)), record.settings)
+                self.store.put(updated)
+                if manifest.name in self._loaded:
+                    return _status(manifest, updated, "active", "")
+                pending = self._pending.get(manifest.name)
+                if pending is None:
+                    # Phase 1 (locked): claim the plugin's lifecycle slot so a
+                    # duplicate concurrent load executes package code once.
+                    job = _PluginJob("loading", threading.get_ident())
+                    self._pending[manifest.name] = job
+                    break
+            # Another transition owns the plugin: serialize behind it and then
+            # re-read durable state instead of importing the package twice.
+            self._await_pending(manifest.name, pending)
+        try:
+            # Phase 2 (unlocked): import the entry module and run setup.
+            prepared = self._prepare_load(manifest, updated)
+            # Phase 3 (locked): publish tools and mark the plugin active as one
+            # transition, so failures roll back without publishing anything.
+            with self._lock:
+                loaded = self._publish_prepared(prepared)
+                if manifest.name not in self._loaded:
+                    self._loaded[manifest.name] = loaded
+                    self._bump()
+        finally:
+            self._release(manifest.name, job)
+        return _status(manifest, updated, "active", "")
 
     def unload(self, plugin_id: str) -> dict[str, object]:
         """Stop one loaded plugin without deleting its package or settings.
@@ -269,13 +386,25 @@ class PluginManager:
         Raises:
             KeyError: If no registered plugin has the supplied ID.
         """
-        with self._lock:
-            record = self.store.get(plugin_id)
-            if record is None:
-                raise KeyError(plugin_id)
-            record = self._refresh_record_path(record)
-            manifest = self._manifest_for_record(record)
-            loaded = self._loaded.pop(manifest.name, None)
+        while True:
+            with self._lock:
+                record = self.store.get(plugin_id)
+                if record is None:
+                    raise KeyError(plugin_id)
+                record = self._refresh_record_path(record)
+                manifest = self._manifest_for_record(record)
+                pending = self._pending.get(manifest.name)
+                if pending is None:
+                    # Phase 1 (locked): claim the plugin and detach its active
+                    # record so concurrent loads serialize behind this unload.
+                    job = _PluginJob("unloading", threading.get_ident())
+                    self._pending[manifest.name] = job
+                    loaded = self._loaded.pop(manifest.name, None)
+                    break
+            self._await_pending(manifest.name, pending)
+        try:
+            # Phase 2 (unlocked): unpublish tools, tear package code down and
+            # purge its import namespace.
             if loaded is not None:
                 for provider_id in loaded.provider_ids:
                     self._tool_registry.unregister(provider_id)
@@ -286,9 +415,21 @@ class PluginManager:
                         pass
                 if loaded.module_name:
                     _remove_plugin_modules(loaded.module_name)
-            updated = PluginRecord(record.id, record.name, record.package_path, False, record.permissions_granted, record.settings)
-            self.store.put(updated)
-            return _status(manifest, updated, "inactive", "")
+            with self._lock:
+                # Phase 3 (locked): persist the disabled record and bump the
+                # revision in the same order as before.
+                if loaded is not None:
+                    self._bump()
+                # Re-read the durable record inside the registry document write
+                # lock and force only ``enabled`` off: settings or permission
+                # grants saved while teardown ran unlocked must survive. The
+                # order is manager ``_lock`` -> registry writer lock, the same
+                # acyclic exception ``load`` already takes; the store never
+                # calls back into the manager.
+                updated = self.store.update(plugin_id, _disabled_record)
+        finally:
+            self._release(manifest.name, job)
+        return _status(manifest, updated, "inactive", "")
 
     def materialize_context_providers(
         self,
@@ -361,8 +502,12 @@ class PluginManager:
         if not manifest.settings_enabled:
             raise KeyError(plugin_id)
         settings = _validate_settings(manifest, values)
-        updated = PluginRecord(record.id, record.name, record.package_path, record.enabled, record.permissions_granted, settings)
-        self.store.put(updated)
+        # Only the validated settings are replaced: the merge runs inside the
+        # registry document write lock on a freshly read record, so an enabled
+        # flag or permission grant committed by a concurrent load/unload is
+        # kept instead of being overwritten by the snapshot validated above.
+        updated = self.store.update(plugin_id, _settings_merge(settings))
+        self._bump()
         return {"id": updated.id, "name": updated.name, "settings": _settings_json(updated.settings)}
 
     def invoke_panel(
@@ -407,6 +552,10 @@ class PluginManager:
             raise RuntimeError(f"plugin panel action failed: {type(exc).__name__}: {exc}") from exc
         if not isinstance(result, PluginUiActionResult):
             raise RuntimeError("plugin panel action must return PluginUiActionResult")
+        # Panel actions own plugin-private state (the skills panel toggles
+        # which context blocks a plugin contributes), so any completed action
+        # may have changed composed rows.
+        self._bump()
         return result
 
     def static_asset(self, name: str, asset: str) -> Path | None:
@@ -517,21 +666,25 @@ class PluginManager:
         """
         return any(package_path.parent == root for root in self._discovery_roots)
 
-    def _load(self, manifest: PluginManifest, record: PluginRecord) -> LoadedPlugin:
-        """Execute one approved tool plugin and atomically publish providers.
+    def _prepare_load(self, manifest: PluginManifest, record: PluginRecord) -> _PreparedPlugin:
+        """Execute one approved plugin package without publishing anything.
+
+        This is the unlocked half of :meth:`load`: the entry module is imported
+        and ``setup`` runs here, while the manager lock stays free. Nothing
+        reaches host state, so a failure only purges the import namespace.
 
         Args:
             manifest: Revalidated package declaration.
             record: Persisted approval and settings state.
 
         Returns:
-            Loaded in-process record.
+            Prepared plugin awaiting tool publication under the lock.
 
         Raises:
             RuntimeError: If entry import/setup fails or contributes invalid tools.
         """
         if manifest.kind != "tool":
-            return LoadedPlugin(manifest, record)
+            return _PreparedPlugin(manifest, record)
         if manifest.entry is None:
             raise RuntimeError("tool plugin is missing an entry module")
         module_name = f"angelus_plugins_{manifest.name.replace('-', '_')}"
@@ -552,14 +705,47 @@ class PluginManager:
             Path(runtime.state_path).mkdir(parents=True, exist_ok=True)
             entrypoint.setup(runtime)
             ui_actions = _validate_ui_actions(manifest, runtime.ui_actions)
-            provider_ids = self._publish(manifest, runtime.contributions)
-            return LoadedPlugin(
-                manifest, record, module_name, entrypoint, provider_ids,
-                tuple(runtime.context_contributions), ui_actions,
+            return _PreparedPlugin(
+                manifest, record, module_name, entrypoint,
+                tuple(runtime.contributions), tuple(runtime.context_contributions), ui_actions,
             )
         except Exception as exc:
             _remove_plugin_modules(module_name)
             raise RuntimeError(f"plugin setup failed: {type(exc).__name__}: {exc}") from exc
+
+    def _publish_prepared(self, prepared: _PreparedPlugin) -> LoadedPlugin:
+        """Publish one prepared plugin's tools and build its loaded record.
+
+        Runs under the manager lock so tool publication and the active-plugin
+        registration are observed as one transition.
+
+        Args:
+            prepared: Plugin produced by :meth:`_prepare_load`.
+
+        Returns:
+            Loaded in-process record ready for ``self._loaded``.
+
+        Raises:
+            RuntimeError: If published contributions violate tool rules.
+        """
+        provider_ids: tuple[str, ...] = ()
+        try:
+            if prepared.module_name:
+                provider_ids = self._publish(prepared.manifest, list(prepared.contributions))
+        except Exception as exc:
+            # Roll back the already executed package so a rejected publication
+            # leaves no import namespace behind, exactly like a setup failure.
+            _remove_plugin_modules(prepared.module_name)
+            raise RuntimeError(f"plugin setup failed: {type(exc).__name__}: {exc}") from exc
+        return LoadedPlugin(
+            prepared.manifest,
+            prepared.record,
+            prepared.module_name,
+            prepared.entrypoint,
+            provider_ids,
+            prepared.context_contributions,
+            prepared.ui_actions,
+        )
 
     def _publish(self, manifest: PluginManifest, contributions: list[PluginToolContribution]) -> tuple[str, ...]:
         """Namespace and publish setup contributions after complete validation.
@@ -680,6 +866,32 @@ def _entrypoint(module: ModuleType) -> PluginEntrypoint:
     return entrypoint
 
 
+def _disabled_record(record: PluginRecord) -> PluginRecord:
+    """Return one record with only the enabled flag cleared.
+
+    Args:
+        record: Record read inside the registry document write lock.
+
+    Returns:
+        Record keeping the latest granted permissions and settings.
+    """
+    return PluginRecord(record.id, record.name, record.package_path, False, record.permissions_granted, record.settings)
+
+
+def _settings_merge(settings: tuple[PluginSettingValue, ...]) -> Callable[[PluginRecord], PluginRecord]:
+    """Build the registry merge step that replaces only persisted settings.
+
+    Args:
+        settings: Validated settings to persist.
+
+    Returns:
+        Projection keeping the record fields read inside the write lock.
+    """
+    def merge(record: PluginRecord) -> PluginRecord:
+        return PluginRecord(record.id, record.name, record.package_path, record.enabled, record.permissions_granted, settings)
+    return merge
+
+
 def _status(manifest: PluginManifest, record: PluginRecord | None, state: str, error: str) -> dict[str, object]:
     """Build a non-secret plugin projection for browser controls.
 
@@ -743,6 +955,7 @@ def _panel_json(value: PluginPanel) -> dict[str, object]:
         "description": value.description,
         "submit_label": value.submit_label,
         "fields": [_field_json(field) for field in value.fields],
+        "icon": value.icon,
     }
 
 

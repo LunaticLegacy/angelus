@@ -32,6 +32,7 @@
 import { apiJson, apiPost } from "./api.js";
 import { pluginAssetAvailable } from "./runtime/plugin-api.js";
 import { hydrateIcons } from "./ui/icons.js?v=icon-9";
+import { t } from "./i18n.js";
 
 /* ================================================================
  * Constants
@@ -85,10 +86,49 @@ function _safeId(value) {
     .replace(/^-+|-+$/g, "");
 }
 
+/** Normalize a panel icon to a built-in name or safe asset path. */
+function _validPanelIcon(value) {
+  if (typeof value !== "string") return "";
+  const icon = value.trim();
+  if (!icon || icon.length > 256) return "";
+  if (/^[a-z][a-z0-9-]{0,31}$/.test(icon)) return icon;
+  if (!/\.(svg|png|webp)$/i.test(icon)) return "";
+  if (!/^[A-Za-z0-9][A-Za-z0-9._/-]{0,255}$/.test(icon)) return "";
+  if (icon.startsWith("/") || icon.split("/").includes("..")) return "";
+  return icon;
+}
+
+/** Paint a built-in glyph or a whitelisted plugin icon asset on one rail tab. */
+function _applyPanelIcon(button, pluginName, icon) {
+  const value = _validPanelIcon(icon);
+  button.querySelector(":scope > .icon")?.remove();
+  delete button.dataset.icon;
+  if (value && /\.(svg|png|webp)$/i.test(value)) {
+    const image = document.createElement("img");
+    image.className = "icon plugin-panel-icon";
+    image.alt = "";
+    image.decoding = "async";
+    image.style.objectFit = "contain";
+    image.src = `/plugins/${encodeURIComponent(pluginName)}/static/${value
+      .split("/")
+      .map(encodeURIComponent)
+      .join("/")}`;
+    image.addEventListener("error", () => {
+      image.remove();
+      button.dataset.icon = "plugin";
+      hydrateIcons(button);
+    });
+    button.prepend(image);
+    return;
+  }
+  button.dataset.icon = value || "plugin";
+  hydrateIcons(button);
+}
+
 /** Only plugins that are actually loaded (enabled) may register UI. */
 function _assertLoaded(plugin) {
   if (_loadedPlugins.has(plugin)) return true;
-  _warn(plugin, "拒绝注册：插件未启用或未加载（不在 /api/plugins 返回的可用集合中）");
+  _warn(plugin, t("pluginHost.rejectNotEnabled"));
   return false;
 }
 
@@ -132,7 +172,7 @@ async function _loadPluginAssets(plugin) {
     if (!(await pluginAssetAvailable(plugin.name, asset))) continue;
     const ok = await _injectScript(_pluginAssetUrl(plugin.name, asset), plugin.name);
     if (!ok) {
-      _warn(plugin.name, `前端入口 ${asset} 不在白名单或加载失败，已跳过`);
+      _warn(plugin.name, t("pluginHost.entryNotAllowed", { asset }));
     }
   }
   for (const asset of ENTRY_STYLES) {
@@ -195,16 +235,15 @@ function _renderPanel(registration) {
     const button = document.createElement("button");
     button.type = "button";
     button.dataset.inspectorPanel = panelId;
-    // The rail paints its glyph from `data-icon` and hides any text the button
-    // carries, so a plugin tab without one renders as a blank slot. Keep the
-    // title in a span: that is what the rail's tooltip reveals on hover.
-    button.dataset.icon = "plugin";
+    // The rail paints its glyph from `data-icon` or a custom icon image and
+    // hides any text the button carries. Keep the title in a span: that is
+    // what the rail's tooltip reveals on hover.
     button.setAttribute("title", registration.title);
     button.setAttribute("aria-label", registration.title);
     const label = document.createElement("span");
     label.textContent = registration.title;
     button.append(label);
-    hydrateIcons(button);
+    _applyPanelIcon(button, registration.plugin, registration.icon);
     tabs.appendChild(button);
 
     const section = document.createElement("section");
@@ -215,12 +254,9 @@ function _renderPanel(registration) {
     const heading = document.createElement("div");
     heading.className = "section-title";
     const inner = document.createElement("div");
-    const eyebrow = document.createElement("p");
-    eyebrow.className = "eyebrow";
-    eyebrow.textContent = "PLUGIN";
     const title = document.createElement("h3");
     title.textContent = registration.title;
-    inner.append(eyebrow, title);
+    inner.append(title);
     heading.appendChild(inner);
     section.appendChild(heading);
 
@@ -237,7 +273,7 @@ function _renderPanel(registration) {
     try {
       _fillPanel(body, registration.render);
     } catch (error) {
-      _warn(registration.plugin, `面板 ${registration.id} 渲染失败：${error.message}`);
+      _warn(registration.plugin, t("pluginHost.panelRenderFailed", { id: registration.id, message: error.message }));
     }
     registration._rendered = true;
   }
@@ -265,7 +301,7 @@ function _panelFieldControl(field) {
     for (const optionValue of field.enum) {
       const option = document.createElement("option");
       option.value = String(optionValue);
-      option.textContent = String(optionValue) || "全部";
+      option.textContent = String(optionValue) || t("callReader.all");
       option.selected = String(optionValue) === String(field.default ?? "");
       control.appendChild(option);
     }
@@ -297,6 +333,30 @@ function _panelFieldValue(field, control) {
   return control.value;
 }
 
+/** Evaluate one manifest-declared visible_if condition against panel values. */
+function _panelVisibilityMatch(condition, values) {
+  if (!condition || typeof condition !== "object") return true;
+  let visible = true;
+  if (Array.isArray(condition.all)) {
+    visible = visible && condition.all.every((item) => _panelVisibilityMatch(item, values));
+  }
+  if (Array.isArray(condition.any)) {
+    visible = visible && condition.any.some((item) => _panelVisibilityMatch(item, values));
+  }
+  const value = typeof condition.key === "string" ? values[condition.key] : undefined;
+  if (Object.prototype.hasOwnProperty.call(condition, "equals")) {
+    visible = visible && value === condition.equals;
+  }
+  if (Array.isArray(condition.one_of)) {
+    visible = visible && condition.one_of.includes(value);
+  }
+  if (typeof condition.not_empty === "boolean") {
+    const empty = value === "" || value === null || value === undefined;
+    visible = visible && (condition.not_empty ? !empty : empty);
+  }
+  return visible;
+}
+
 /** Register and render one backend-declared form panel without plugin DOM code. */
 function _registerDeclarativePanel(plugin, panel) {
   if (!panel || typeof panel !== "object" || typeof panel.id !== "string" || typeof panel.title !== "string") return;
@@ -304,6 +364,7 @@ function _registerDeclarativePanel(plugin, panel) {
   window.Angelus.registerPanel(plugin.name, {
     id: `form-${panel.id}`,
     title: panel.title,
+    icon: typeof panel.icon === "string" ? panel.icon : "",
     render(body) {
       const description = document.createElement("p");
       description.className = "plugin-panel-description";
@@ -311,7 +372,37 @@ function _registerDeclarativePanel(plugin, panel) {
       if (description.textContent) body.appendChild(description);
       const form = document.createElement("form");
       form.className = "plugin-panel-form";
-      for (const field of fields) form.appendChild(_panelFieldControl(field));
+      const fieldControls = new Map();
+      for (const field of fields) {
+        const wrapper = _panelFieldControl(field);
+        const control = wrapper.querySelector("[data-plugin-panel-field]");
+        if (control) fieldControls.set(field.key, { field, wrapper, control });
+        form.appendChild(wrapper);
+      }
+      const readPanelValues = () => {
+        const values = {};
+        for (const [key, entry] of fieldControls) {
+          const value = _panelFieldValue(entry.field, entry.control);
+          values[key] =
+            (entry.field.type === "integer" || entry.field.type === "number") &&
+            !Number.isFinite(value)
+              ? undefined
+              : value;
+        }
+        return values;
+      };
+      const updatePanelVisibility = () => {
+        const values = readPanelValues();
+        for (const entry of fieldControls.values()) {
+          const visible = _panelVisibilityMatch(entry.field.visible_if, values);
+          entry.wrapper.hidden = !visible;
+          entry.wrapper.style.display = visible ? "" : "none";
+          entry.control.disabled = !visible;
+        }
+      };
+      form.addEventListener("input", updatePanelVisibility);
+      form.addEventListener("change", updatePanelVisibility);
+      updatePanelVisibility();
       const submit = document.createElement("button");
       submit.type = "submit";
       submit.textContent = typeof panel.submit_label === "string" && panel.submit_label ? panel.submit_label : "Run";
@@ -322,15 +413,16 @@ function _registerDeclarativePanel(plugin, panel) {
       form.addEventListener("submit", async (event) => {
         event.preventDefault();
         if (!form.reportValidity()) return;
+        const currentValues = readPanelValues();
         const values = {};
         for (const field of fields) {
-          const control = form.querySelector(`[data-plugin-panel-field="${CSS.escape(field.key)}"]`);
-          if (!control) continue;
-          const value = _panelFieldValue(field, control);
+          const entry = fieldControls.get(field.key);
+          if (!entry || entry.wrapper.hidden) continue;
+          const value = currentValues[field.key];
           if ((field.type === "integer" || field.type === "number") && !Number.isFinite(value)) {
             result.hidden = false;
             result.dataset.tone = "error";
-            result.textContent = `${field.title || field.key} 必须是数字。`;
+            result.textContent = t("pluginHost.numberRequired", { field: field.title || field.key });
             return;
           }
           values[field.key] = value;
@@ -338,39 +430,20 @@ function _registerDeclarativePanel(plugin, panel) {
         submit.disabled = true;
         result.hidden = false;
         result.dataset.tone = "info";
-        result.textContent = "正在执行插件功能…";
+        result.textContent = t("pluginHost.actionRunning");
         try {
           const payload = await apiPost(`/api/plugins/${encodeURIComponent(plugin.id)}/panels/${encodeURIComponent(panel.id)}/invoke`, values);
           result.dataset.tone = payload.tone || "info";
           result.textContent = [payload.title, payload.content].filter(Boolean).join("\n\n");
         } catch (error) {
           result.dataset.tone = "error";
-          result.textContent = error.message || "插件功能执行失败。";
+          result.textContent = error.message || t("pluginHost.actionFailed");
         } finally {
           submit.disabled = false;
         }
       });
       body.append(form, result);
     },
-  });
-}
-
-/** Delegated tab switching so plugin-added tabs work without touching the
- *  host's own tab binding (idempotent with the host's toggle logic). */
-function _bindPanelTabs() {
-  const tabs = document.querySelector(TABS_SELECTOR);
-  if (!tabs || tabs.dataset.pluginsBound) return;
-  tabs.dataset.pluginsBound = "1";
-  tabs.addEventListener("click", (event) => {
-    const button = event.target.closest?.("[data-inspector-panel]");
-    if (!button) return;
-    const panelId = button.dataset.inspectorPanel;
-    document
-      .querySelectorAll("[data-inspector-panel]")
-      .forEach((btn) => btn.classList.toggle("active", btn === button));
-    document
-      .querySelectorAll(".inspector-panel")
-      .forEach((panel) => panel.classList.toggle("active", panel.id === panelId));
   });
 }
 
@@ -382,20 +455,21 @@ function _createBridge() {
   return Object.freeze({
     /**
      * Register a plugin inspector panel.
-     * spec: { id, title, render } — render is a function(bodyEl),
-     * an HTML string, or a DOM Element.  The DOM id is namespaced as
-     * `plugin-<name>-<id>`.
+     * spec: { id, title, render, icon? } — render is a function(bodyEl),
+     * an HTML string, or a DOM Element. `icon` may be a built-in icon name
+     * or a plugin-static `.svg`/`.png`/`.webp` asset path. The DOM id is
+     * namespaced as `plugin-<name>-<id>`.
      */
     registerPanel(plugin, spec) {
       if (!_validName(plugin) || !_assertLoaded(plugin)) return { ok: false };
       if (!spec || typeof spec !== "object") {
-        _warn(plugin, "registerPanel: spec 必须为对象");
+        _warn(plugin, t("pluginHost.panelSpecInvalid"));
         return { ok: false, error: "spec must be an object" };
       }
       const id = _safeId(spec.id);
       const title = typeof spec.title === "string" ? spec.title.trim() : "";
       if (!id || !title) {
-        _warn(plugin, "registerPanel: 需要非空 spec.id 与 spec.title");
+        _warn(plugin, t("pluginHost.panelSpecIdRequired"));
         return { ok: false, error: "spec.id and spec.title are required" };
       }
       const render = spec.render;
@@ -404,11 +478,12 @@ function _createBridge() {
         typeof render === "string" ||
         (typeof Element !== "undefined" && render instanceof Element);
       if (!renderOk) {
-        _warn(plugin, "registerPanel: spec.render 必须是函数、HTML 字符串或 Element");
+        _warn(plugin, t("pluginHost.panelSpecRenderInvalid"));
         return { ok: false, error: "spec.render must be a function, string or Element" };
       }
       const key = `${plugin}:${id}`;
-      const registration = { plugin, id, title, render, key };
+      const icon = _validPanelIcon(spec.icon);
+      const registration = { plugin, id, title, icon, render, key };
       _panels.set(key, registration);
       _renderPanel(registration);
       return { ok: true };
@@ -423,16 +498,16 @@ function _createBridge() {
     registerCommand(plugin, spec) {
       if (!_validName(plugin) || !_assertLoaded(plugin)) return { ok: false };
       if (!spec || typeof spec !== "object") {
-        _warn(plugin, "registerCommand: spec 必须为对象");
+        _warn(plugin, t("pluginHost.commandSpecInvalid"));
         return { ok: false, error: "spec must be an object" };
       }
       const id = _safeId(spec.id);
       if (!id) {
-        _warn(plugin, "registerCommand: 需要非空 spec.id");
+        _warn(plugin, t("pluginHost.commandSpecIdRequired"));
         return { ok: false, error: "spec.id is required" };
       }
       if (typeof spec.handler !== "function") {
-        _warn(plugin, "registerCommand: spec.handler 必须是函数");
+        _warn(plugin, t("pluginHost.commandSpecHandlerInvalid"));
         return { ok: false, error: "spec.handler must be a function" };
       }
       const key = `${plugin}:${id}`;
@@ -455,7 +530,7 @@ function _createBridge() {
     registerSettings(plugin, spec) {
       if (!_validName(plugin) || !_assertLoaded(plugin)) return { ok: false };
       if (!spec || typeof spec !== "object") {
-        _warn(plugin, "registerSettings: spec 必须为对象");
+        _warn(plugin, t("pluginHost.settingsSpecInvalid"));
         return { ok: false, error: "spec must be an object" };
       }
       _settings.set(plugin, { plugin, ...spec });
@@ -481,7 +556,7 @@ function _createBridge() {
       try {
         return { ok: true, result: command.handler(args, flags) };
       } catch (error) {
-        _warn(command.plugin, `命令 ${key} 执行失败：${error.message}`);
+        _warn(command.plugin, t("pluginHost.commandFailed", { command: key, message: error.message }));
         return { ok: false, error: error.message };
       }
     },
@@ -503,7 +578,7 @@ export async function loadPlugins() {
     const payload = await apiJson("/api/plugins");
     plugins = Array.isArray(payload?.plugins) ? payload.plugins : [];
   } catch (error) {
-    _warn("bridge", `GET /api/plugins 失败：${error.message}`);
+    _warn("bridge", t("pluginHost.listFetchFailed", { message: error.message }));
     return [];
   }
 
@@ -528,7 +603,7 @@ export async function loadPlugins() {
       }
       await _loadPluginAssets(plugin);
     } catch (error) {
-      _warn(plugin.name, `前端激活失败：${error.message}`);
+      _warn(plugin.name, t("pluginHost.activateFailed", { message: error.message }));
     }
   }
   return enabled;
@@ -538,10 +613,9 @@ export async function loadPlugins() {
 export async function initPlugins() {
   if (_started) return;
   _started = true;
-  _bindPanelTabs();
   try {
     await loadPlugins();
   } catch (error) {
-    _warn("bridge", `插件初始化失败：${error.message}`);
+    _warn("bridge", t("pluginHost.initFailed", { message: error.message }));
   }
 }

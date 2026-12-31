@@ -19,6 +19,19 @@ WorkerFactory = Callable[[str, str, str], Agent]
 AgentControlCallback = Callable[[str, str, str], object]
 
 
+# The compact schema cannot type a nested task object, so the field list
+# lives in the parameter description: without it the Agent could only guess
+# that a task carries a priority or an estimate.
+_TASK_ITEM_DESCRIPTION = (
+    "Complete recursive task array. Each task is an object: "
+    "id (unique string), title (string), description (optional string), "
+    "status (not_started, in_progress, completed, or blocked), "
+    "priority (low, medium, high, or critical; default medium), "
+    "estimated_minutes (optional non-negative number), "
+    "subtasks (array of tasks in the same shape)."
+)
+
+
 def _schema(*parameters: ToolParameter) -> ToolSchema:
     """Create a compact first-party tool schema.
 
@@ -140,7 +153,7 @@ class SessionConsoleTools:
             tools.append(Tool("set_task_plan", "Atomically replace this Agent's complete nested task plan.", _schema(
                 ToolParameter("goal", description="Overall outcome"),
                 ToolParameter("summary", description="Compact planning rationale", required=False, default=""),
-                ToolParameter("tasks", type="array", description="Complete recursive task array; each task may contain subtasks"),
+                ToolParameter("tasks", type="array", description=_TASK_ITEM_DESCRIPTION),
             ), self.set_task_plan))
         elif self._permissions.allows("planning", "plan_upsert"):
             tools.append(Tool("plan_upsert", "Compatibility adapter for one legacy flat plan item.", _schema(
