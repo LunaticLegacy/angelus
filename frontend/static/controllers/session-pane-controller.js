@@ -26,6 +26,8 @@ import { loadRunProfile, saveRunProfile } from "../runtime/settings-api.js";
 import { getAgents, getGraph, getGraphOptional, getWorkflow, getPlan, getTrace, getUsage, getContextBlocks, getTraceStreams, getTraceStream } from "../runtime/inspector-api.js?v=blocks-2";
 import { getRunStatus } from "../runtime/run-api.js?v=mcp-approval-1";
 import { t, translateRuntime } from "../i18n.js";
+import { createPaneContext } from "../panes/pane-context.js?v=pane-module-1";
+import { imageReferences, liveTools, terminalErrorText, terminatedCardFromEvent, terminatedCardKey, messageForChat } from "../panes/pane-view-model.js?v=pane-module-1";
 
 const MESSAGES_PAGE_SIZE =60;
 const DEFAULT_GRAPH = () => ({ kind: "angelus.run-graph", state: "idle", nodes: [], edges: [] });
@@ -43,34 +45,27 @@ export function createSessionPane({
  initialAgentId,
  shell = {},
 } = {}) {
- const lookup = shell.element || ((id) => document.getElementById(id));
- const el = (id) => lookup(id);
- const trace = (...args) => (shell.trace ? shell.trace(...args) : traceView?.append?.(...args));
- const root = shell.root || null;
- const isActivePane = () => (typeof shell.isActive === "function" ? shell.isActive() : true);
- // Elements deliberately shared by the whole shell (sidebar and Inspector).
- const SHARED_FIELDS = new Set([
- "agent-row", "agent-search", "agent-workspace-entry-summary", "inspector-agents-list",
- "load-more-trace", "open-agent-workspace", "plan-summary", "plan-target-agent", "profile-scope", "refresh-plan",
- "system-prompt", "task-plan", "trace", "usage-agents", "usage-total", "workspace",
- ]);
- // Every pane resolves its own fields first. The secondary template carries
- // data-pane-field attributes and no IDs; shared Inspector/sidebar fields
- // fall back to the document because they are outside both pane roots. A
- // secondary pane never falls back to a primary-pane element by ID.
- const query = (id) => {
- if (root?.querySelector) {
- const scoped = root.querySelector(`[data-pane-field="${CSS.escape(id)}"]`);
- if (scoped) return scoped;
- const own = root.querySelector(`#${CSS.escape(id)}`);
- if (own) return own;
- if (root.dataset?.pane === "secondary" && !SHARED_FIELDS.has(id)) return null;
- }
- return el(id);
- };
+// Pane identity and DOM scope live in panes/pane-context.js. The factory reads the
+// pane state it needs through live accessors, never a snapshot, and each pane
+// builds its own context.
+const {
+ root,
+ isActivePane,
+ isSecondaryPane,
+ composedEl,
+ setStatus,
+ setWorkspaceIndicator,
+ updatePaneIndicators,
+} = createPaneContext({
+ shell,
+ translate: t,
+ translateRuntime,
+ sessionId: () => sessionId,
+ isSwitching: () => sessionSwitching,
+ selectedAgent: () => selectedAgent,
+});
+const trace = (...args) => (shell.trace ? shell.trace(...args) : traceView?.append?.(...args));
  let destroyed = false;
-
- const isSecondaryPane = () => root?.dataset?.pane === "secondary";
  let sessionId = initialSessionId !== undefined
  ? (initialSessionId || null)
  : (isSecondaryPane() ? null : (() => { try { return localStorage.getItem("llmfetcherSession") || null; } catch { return null; } })());
@@ -110,25 +105,7 @@ export function createSessionPane({
  let steerStatusTimer = null;
  let steerHintText = t("pane.steeringHint");
 
- const composedEl = (id) => query(id);
-
- function hasSelectedSession() { return Boolean(sessionId); }
- function setStatus(text, state = "idle") {
- const target = composedEl("status");
- if (!target) return;
- target.dataset.runtimeText = String(text ?? "");
- target.textContent = translateRuntime(text);
- target.className = `status ${state}`;
- }
- function setWorkspaceIndicator(id, status) {
- if (!id) return;
- if (typeof shell.setSessionRuntimeStatus === "function") { shell.setSessionRuntimeStatus(id, status); return; }
- const items = document.querySelectorAll(`[data-session-id="${CSS.escape(id)}"]`);
- items.forEach((item) => {
- item.dataset.status = status;
- item.title = t("shell.sessionState", { state: ({ idle: t("agentEditor.state.idle"), running: t("agentEditor.state.running"), error: t("pane.statusError"), done: t("runtime.completed") })[status] || t("agentEditor.state.idle") });
- });
- }
+function hasSelectedSession() { return Boolean(sessionId); }
  function resizeComposer() {
  const input = composedEl("message");
  if (!input) return;
@@ -275,58 +252,6 @@ export function createSessionPane({
  if (node) node.textContent = planAgentLabel(planTarget());
  }
 
- /** Show pane ownership without changing either controller's Agent filter. */
- function updatePaneIndicators(views = []) {
- const paneId = root?.dataset.pane || "primary";
- const own = views.find((view) => view.id === paneId);
- const split = views.length > 1;
- const breadcrumb = composedEl("agent-location");
- if (breadcrumb) {
- const label = breadcrumb.dataset.viewLabel || "";
- breadcrumb.replaceChildren();
- if (split) {
- const position = document.createElement("span");
- position.className = "pane-position";
- position.textContent = t(paneId === "primary" ? "pane.left" : "pane.right");
- breadcrumb.append(position);
- }
- const target = document.createElement("span");
- target.className = "pane-view-target";
- target.textContent = label;
- target.title = label;
- breadcrumb.append(target);
- if (split && own?.active) {
- const focus = document.createElement("span");
- focus.className = "pane-focus-label";
- focus.textContent = t("pane.focused");
- breadcrumb.append(focus);
- }
- }
- if (!isActivePane()) return;
- const peer = views.find((view) => view.id !== paneId && view.sessionId === sessionId);
- const row = composedEl("agent-row");
- row?.querySelectorAll(".session-agent-item").forEach((item) => {
- const agentId = item.querySelector("[data-agent]")?.dataset.agent;
- const shared = split && peer?.agentId === agentId;
- item.classList.toggle("other-pane-view", Boolean(shared));
- item.querySelector(".pane-peer-marker")?.remove();
- if (!shared) return;
- const marker = document.createElement("button");
- marker.type = "button";
- marker.className = "pane-peer-marker";
- marker.dataset.focusPane = peer.id;
- marker.textContent = t(agentId === selectedAgent ? "pane.bothViews" : "pane.otherView");
- marker.title = t("pane.focusOther");
- marker.setAttribute("aria-label", t("pane.focusOther"));
- marker.addEventListener("click", (event) => {
- event.stopPropagation();
- if (!isActivePane() || sessionSwitching) return;
- shell.onFocusPane?.(peer.id);
- });
- item.querySelector("[data-agent-split]")?.before(marker);
- });
- }
-
  function renderAgentSelector(agents = []) {
  const row = composedEl("agent-row");
  const concrete = agents.filter((agent) => agent.id !== "all").map((agent) => ({ ...agent, ...(agentNode(agent.id) || {}) }));
@@ -458,9 +383,6 @@ export function createSessionPane({
  }
  if (!running) guidance?.remove();
  }
- function imageReferences(images = []) {
- return (images || []).map(({ attachment_id, media_type }) => ({ attachment_id, media_type, detail: "auto" }));
- }
  function controlTarget(target = {}) {
  const targetSession = target.sessionId || sessionId;
  const targetAgent = target.agentId || selectedAgent;
@@ -512,78 +434,6 @@ export function createSessionPane({
  return sendSteer(message, images, { sessionId: targetSession, agentId: targetAgent });
  }
 
- function liveTools(data) {
- const calls = data?.tool_calls || [];
- if (!Array.isArray(calls)) return [];
- return calls.filter((item) => item && typeof item === "object").map((item) => ({
- call_id: item.call_id,
- stream_call_id: item.stream_call_id,
- trace_tool_id: item.trace_tool_id,
- name: String(item.name || "unknown"),
- arguments: item.args ?? item.arguments ?? {},
- result: item.result ?? item.output ?? "",
- status: item.status || undefined,
- ok: item.ok,
- duration_ms: Number.isFinite(Number(item.duration_ms)) ? Number(item.duration_ms) : null,
- }));
- }
- /** Turn an error value (object, exception shape, string) into readable text. */
- function terminalErrorText(value, fallback = "") {
- if (value === undefined || value === null || value === "") return fallback;
- if (typeof value === "string") return value;
- if (typeof value === "object") {
- const inner = value.message ?? value.detail ?? value.reason ?? value.error;
- if (inner !== undefined && inner !== null && inner !== "") return terminalErrorText(inner, fallback);
- if (value.type) return String(value.type);
- try { return JSON.stringify(value); } catch { return fallback; }
- }
- return String(value);
- }
- function terminatedCardFromEvent(event) {
- const data = event.data || {};
- const agent = event.agent || "coordinator";
- return {
- role: "assistant",
- kind: "terminated_round",
- terminated: true,
- agent,
- content: String(data.assistant_content || ""),
- reasoning: String(data.reasoning_content || ""),
- tool_arguments: String(data.tool_arguments || ""),
- images: [],
- tools: liveTools(data),
- round: data.round,
- round_id: String(data.round_id || `${data.invocation_id || ""}:${data.round || ""}`),
- invocation_id: data.invocation_id || event.invocation_id,
- execution_id: event.execution_id,
- phase: data.phase || "unknown",
- outcome: data.outcome || "interrupted",
- reason: data.reason || "",
- error: data.error || null,
- stop_requested: Boolean(data.stop_requested),
- force_stopped: Boolean(data.force_stopped),
- committed: false,
- save_failed: Boolean(data.save_failed),
- save_error: data.save_error || null,
- context_timeline: data.context_timeline,
- timestamp: data.timestamp || event.timestamp,
- event_id: event.event_id,
- termination: {
- outcome: data.outcome || "interrupted",
- phase: data.phase || "unknown",
- reason: data.reason || "",
- error: data.error || null,
- stop_requested: Boolean(data.stop_requested),
- force_stopped: Boolean(data.force_stopped),
- committed: false,
- save_failed: Boolean(data.save_failed),
- save_error: data.save_error || null,
- },
- };
- }
- function terminatedCardKey(card, event = {}) {
- return String(event.event_id || card.round_id || `${card.invocation_id || ""}:${card.round || ""}`);
- }
  function hasTerminatedCard(card) {
  if (!card?.round_id) return false;
  const chat = composedEl("chat");
@@ -618,13 +468,6 @@ export function createSessionPane({
  if (!record?.id) return;
  steeringRecords.set(record.id, record);
  chatView.upsertSteer(record);
- }
- function messageForChat(message) {
- return {
- ...message,
- timestamp: message.timestamp ?? message.created_at ?? null,
- duration_ms: message.duration_ms ?? message.round_duration_ms ?? null,
- };
  }
  function renderMessagesInto(messages, assistantLabel = "coordinator") { chatView.render(messages.map(messageForChat), assistantLabel); }
  function ensureLoadMoreMessagesButton() {

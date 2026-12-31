@@ -56,6 +56,8 @@ const active = [
   "controllers/run-controller.js",
   "controllers/inspector-controller.js",
   "controllers/agent-state-controller.js",
+  "panes/pane-context.js",
+  "panes/pane-view-model.js",
 ];
 
 if ((template.match(/<script[^>]+src="\/static\/[^" ]+\.js/g) || []).length !== 2) {
