@@ -34,15 +34,15 @@ Session-owned store and owns no storage itself.
 
 | Source | Function / method | Input types | Output type | Semantics |
 |---|---|---|---|---|
-| [store.py](store.py#L41) | `ImageAttachmentStore._ensure_root` | `None` | `None` | Create the storage root only when this Session first stores an image. |
-| [store.py](store.py#L53) | `ImageAttachmentStore._reject_symlinks` | `path: Path` | `None` | Implement `ImageAttachmentStore._reject_symlinks`. |
-| [store.py](store.py#L57) | `ImageAttachmentStore._directory` | `attachment_id: str` | `Path` | Implement `ImageAttachmentStore._directory`. |
-| [store.py](store.py#L67) | `ImageAttachmentStore._read` | `path: Path, limit: int` | `bytes` | Implement `ImageAttachmentStore._read`. |
-| [store.py](store.py#L79) | `ImageAttachmentStore.put` | `data: bytes, filename: str` | `dict` | Validate actual decoded format and publish an immutable attachment. |
-| [store.py](store.py#L127) | `ImageAttachmentStore.get` | `attachment_id: str` | `dict` | Read durable metadata, failing if this Session does not own the ID. |
-| [store.py](store.py#L135) | `ImageAttachmentStore.path` | `attachment_id: str` | `Path` | Return a checked local path for the HTTP image response. |
-| [store.py](store.py#L143) | `ImageAttachmentStore.resolve` | `reference: dict` | `dict` | Resolve a durable reference only when preparing a provider request. |
-| [store.py](store.py#L154) | `ImageAttachmentStore.import_file` | `path: str \| Path, project_root: str \| Path` | `dict` | Import a regular image file confined to the granted project root. |
+| [store.py](store.py#L43) | `ImageAttachmentStore._ensure_root` | `None` | `None` | Create the storage root only when this Session first stores an image. |
+| [store.py](store.py#L57) | `ImageAttachmentStore._reject_symlinks` | `path: Path` | `None` | Implement `ImageAttachmentStore._reject_symlinks`. |
+| [store.py](store.py#L61) | `ImageAttachmentStore._directory` | `attachment_id: str` | `Path` | Implement `ImageAttachmentStore._directory`. |
+| [store.py](store.py#L71) | `ImageAttachmentStore._read` | `path: Path, limit: int` | `bytes` | Implement `ImageAttachmentStore._read`. |
+| [store.py](store.py#L83) | `ImageAttachmentStore.put` | `data: bytes, filename: str` | `dict` | Validate actual decoded format and publish an immutable attachment. |
+| [store.py](store.py#L134) | `ImageAttachmentStore.get` | `attachment_id: str` | `dict` | Read durable metadata, failing if this Session does not own the ID. |
+| [store.py](store.py#L142) | `ImageAttachmentStore.path` | `attachment_id: str` | `Path` | Return a checked local path for the HTTP image response. |
+| [store.py](store.py#L150) | `ImageAttachmentStore.resolve` | `reference: ImageReference` | `dict[str, str]` | Resolve a durable reference only when preparing a provider request. |
+| [store.py](store.py#L161) | `ImageAttachmentStore.import_file` | `path: str \| Path, project_root: str \| Path` | `dict` | Import a regular image file confined to the granted project root. |
 | [tool_provider.py](tool_provider.py#L24) | `ImageToolProvider.materialize` | `session: 'Session', policy: ToolPolicy, role: str, agent_name: str \| None` | `list[Tool]` | Implement `ImageToolProvider.materialize`. |
 | [tool_provider.py](tool_provider.py#L61) | `image_tool_registration` | `core: 'AngelusCore'` | `ToolProviderRegistration` | Implement `image_tool_registration`. |
 
@@ -50,7 +50,7 @@ Session-owned store and owns no storage itself.
 
 | Source | Class | Constructor / field input types | Base(s) | Semantics |
 |---|---|---|---|---|
-| [store.py](store.py#L23) | `ImageAttachmentStore` | `root: str \| Path` | `object` | Own one Session's validated, immutable image files. |
+| [store.py](store.py#L26) | `ImageAttachmentStore` | `root: str \| Path` | `object` | Own one Session's validated, immutable image files. |
 | [tool_provider.py](tool_provider.py#L18) | `ImageToolProvider` | `core: 'AngelusCore'` | `object` | Expose native image results without filesystem or provider leakage. |
 
 <!-- END GENERATED SYMBOL MAP -->

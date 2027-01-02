@@ -166,15 +166,15 @@ and are never allowed to dispatch remote work as part of context exchange.
 | [service.py](service.py#L194) | `ExternalAgentHubService.read_context` | `agent_id: str, context_id: str` | `ContextPackage` | Read one selected external context into a portable package. |
 | [service.py](service.py#L213) | `ExternalAgentHubService.write_context` | `agent_id: str, package: ContextPackage` | `ContextTransferResult` | Write one portable package through an audited external adapter. |
 | [service.py](service.py#L229) | `ExternalAgentHubService._validate` | `definition: ExternalAgentDefinition` | `None` | Validate bounded public configuration before persistence. |
-| [store.py](store.py#L28) | `ExternalAgentHubStore.list` | `None` | `tuple[ExternalAgentDefinition, ...]` | Return all definitions in durable document order. |
-| [store.py](store.py#L37) | `ExternalAgentHubStore.get` | `agent_id: str` | `ExternalAgentDefinition \| None` | Find one definition by stable identifier. |
-| [store.py](store.py#L48) | `ExternalAgentHubStore.put` | `definition: ExternalAgentDefinition` | `ExternalAgentDefinition` | Atomically create or replace one external Agent definition. |
-| [store.py](store.py#L63) | `ExternalAgentHubStore.remove` | `agent_id: str` | `bool` | Atomically remove one definition without touching connectors. |
-| [store.py](store.py#L80) | `ExternalAgentHubStore._read` | `None` | `tuple[ExternalAgentDefinition, ...]` | Decode the complete persisted definition document. |
-| [store.py](store.py#L98) | `_definition` | `value: object` | `ExternalAgentDefinition` | Decode a JSON object into one typed definition. |
-| [store.py](store.py#L129) | `_adapter_kind` | `value: object` | `ExternalAgentAdapterKind` | Validate one persisted adapter kind. |
-| [store.py](store.py#L146) | `_text` | `value: object` | `str` | Validate an optional bounded non-secret text field. |
-| [store.py](store.py#L163) | `_json` | `definition: ExternalAgentDefinition` | `dict[str, object]` | Serialize one typed definition without connector secrets. |
+| [store.py](store.py#L29) | `ExternalAgentHubStore.list` | `None` | `tuple[ExternalAgentDefinition, ...]` | Return all definitions in durable document order. |
+| [store.py](store.py#L38) | `ExternalAgentHubStore.get` | `agent_id: str` | `ExternalAgentDefinition \| None` | Find one definition by stable identifier. |
+| [store.py](store.py#L49) | `ExternalAgentHubStore.put` | `definition: ExternalAgentDefinition` | `ExternalAgentDefinition` | Atomically create or replace one external Agent definition. |
+| [store.py](store.py#L64) | `ExternalAgentHubStore.remove` | `agent_id: str` | `bool` | Atomically remove one definition without touching connectors. |
+| [store.py](store.py#L81) | `ExternalAgentHubStore._read` | `None` | `tuple[ExternalAgentDefinition, ...]` | Decode the complete persisted definition document. |
+| [store.py](store.py#L99) | `_definition` | `value: object` | `ExternalAgentDefinition` | Decode a JSON object into one typed definition. |
+| [store.py](store.py#L130) | `_adapter_kind` | `value: object` | `ExternalAgentAdapterKind` | Validate one persisted adapter kind. |
+| [store.py](store.py#L147) | `_text` | `value: object` | `str` | Validate an optional bounded non-secret text field. |
+| [store.py](store.py#L164) | `_json` | `definition: ExternalAgentDefinition` | `dict[str, object]` | Serialize one typed definition without connector secrets. |
 
 ## Class Map
 
@@ -219,6 +219,6 @@ and are never allowed to dispatch remote work as part of context exchange.
 | [models.py](models.py#L195) | `ExternalAgentSession` | `agent_id: str, external_id: str, title: str, status: str, updated_at: int \| None, project_path: str` | `object` | A read-only summary of a session held by an external Agent runtime. |
 | [models.py](models.py#L218) | `ExternalAgentCandidate` | `candidate_id: str, adapter_kind: ExternalAgentAdapterKind, title: str, process_id: int, command: str, working_directory: str, endpoint: str, attachable: bool, detail: str` | `object` | One locally observed external Agent process that requires user approval. |
 | [service.py](service.py#L17) | `ExternalAgentHubService` | `store: ExternalAgentHubStore, adapters: ExternalAgentAdapterRegistry, process_discovery: ExternalAgentProcessDiscovery \| None` | `object` | Validate and project phase-one external Agent configuration state. |
-| [store.py](store.py#L13) | `ExternalAgentHubStore` | `state_root: Path` | `object` | Own durable credential-free external Agent definitions. |
+| [store.py](store.py#L12) | `ExternalAgentHubStore` | `state_root: Path` | `object` | Own durable credential-free external Agent definitions. |
 
 <!-- END GENERATED SYMBOL MAP -->

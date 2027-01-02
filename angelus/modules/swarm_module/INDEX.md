@@ -31,13 +31,16 @@ order, so a new attempt cannot start between the idle check and materialization.
 
 | Source | Function / method | Input types | Output type | Semantics |
 |---|---|---|---|---|
-| [session_executor.py](session_executor.py#L49) | `SessionExecutor.idle_edit` | `None` | `Any` | Serialize configuration commits against attempt allocation. |
-| [session_executor.py](session_executor.py#L56) | `SessionExecutor.start` | `operation: Callable[[ExecutionController], ResultT], before_start: Callable[[ExecutionAttempt[ResultT]], None] \| None, start_data: dict[str, object] \| None` | `ExecutionAttempt[ResultT]` | Start one operation in its attempt's non-daemon worker thread. |
-| [session_executor.py](session_executor.py#L80) | `SessionExecutor.request_stop` | `force: bool, reason: str` | `ExecutionSnapshot` | Signal cancellation and return the immediately visible state. |
-| [session_executor.py](session_executor.py#L92) | `SessionExecutor.wait` | `timeout: float \| None` | `bool` | Wait for operation exit without joining its worker thread. |
-| [session_executor.py](session_executor.py#L108) | `SessionExecutor.snapshot` | `None` | `ExecutionSnapshot` | Return current attempt snapshot or a synthetic Session-idle snapshot. |
-| [session_executor.py](session_executor.py#L116) | `SessionExecutor.result` | `None` | `ResultT \| None` | Return only the successful worker result of the latest attempt. |
-| [session_executor.py](session_executor.py#L123) | `SessionExecutor.attempt` | `None` | `ExecutionAttempt[ResultT] \| None` | Return current/latest attempt identity without creating a new one. |
+| [session_executor.py](session_executor.py#L62) | `SessionExecutor._await_start_settled` | `None` | `None` | Block until no caller is building an attempt, without the lock. |
+| [session_executor.py](session_executor.py#L83) | `SessionExecutor._settled` | `None` | `Any` | Hold ``self._lock`` only once any in-flight reservation closed. |
+| [session_executor.py](session_executor.py#L98) | `SessionExecutor._release_start_reservation` | `None` | `None` | Close the reservation window and wake every waiting caller. |
+| [session_executor.py](session_executor.py#L109) | `SessionExecutor.idle_edit` | `None` | `Any` | Serialize configuration commits against attempt allocation. |
+| [session_executor.py](session_executor.py#L116) | `SessionExecutor.start` | `operation: Callable[[ExecutionController], ResultT], before_start: Callable[[ExecutionAttempt[ResultT]], None] \| None, start_data: dict[str, object] \| None` | `ExecutionAttempt[ResultT]` | Start one operation in its attempt's non-daemon worker thread. |
+| [session_executor.py](session_executor.py#L179) | `SessionExecutor.request_stop` | `force: bool, reason: str` | `ExecutionSnapshot` | Signal cancellation and return the immediately visible state. |
+| [session_executor.py](session_executor.py#L191) | `SessionExecutor.wait` | `timeout: float \| None` | `bool` | Wait for operation exit without joining its worker thread. |
+| [session_executor.py](session_executor.py#L207) | `SessionExecutor.snapshot` | `None` | `ExecutionSnapshot` | Return current attempt snapshot or a synthetic Session-idle snapshot. |
+| [session_executor.py](session_executor.py#L215) | `SessionExecutor.result` | `None` | `ResultT \| None` | Return only the successful worker result of the latest attempt. |
+| [session_executor.py](session_executor.py#L222) | `SessionExecutor.attempt` | `None` | `ExecutionAttempt[ResultT] \| None` | Return current/latest attempt identity without creating a new one. |
 
 ## Class Map
 

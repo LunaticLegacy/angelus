@@ -68,11 +68,14 @@ classDiagram
       +ExecutionService execution_service
       +SettingsService settings_service
       +SigintSupervisor sigint
-      +install_signal_handlers() "安装收件器并启动 drain 线程"
-      +drain_signals() bool "处理排队的 SIGINT"
-      +receive_sigint() "第一次 Ctrl+C 快照并强制停止"
-      +shutdown() "等待/持久化后恢复信号处理器"
-      -_drain_signal_loop() "低延迟轮询 SIGINT 工作"
+      +start_signal_drain() "启动 host-owned daemon 线程 angelus-signal-drain"
+      +drain_signals() bool "消费 receipt 并在 shutdown 锁内 force-stop"
+      +receive_sigint() "只 sigint.note_sigint()（Event.set，不取锁）"
+      +_apply_sigint_force_stop() "锁内：幂等门 + stderr 公告 + request_force_stop_all(sigint)"
+      +shutdown() "先 drain 未消费 receipt，再等待/持久化"
+      -_drain_signal_loop() "50ms 轮询 SIGINT receipt"
+      -_shutdown_lock "angelus.core.shutdown 状态锁"
+      -sigint :SigintSupervisor
     }
     class Session {
       +List agents "可复用 agent；coordinator 位于 0"
@@ -178,11 +181,10 @@ classDiagram
     }
     class SigintSupervisor {
       -Callable _live_attempts "Session registry 的活跃 attempt 提供者"
-      -float _deadline_seconds "关机最大等待时间"
-      -Event _requested "信号回调到 drain 的桥"
-      +install() "替换 SIGINT receipt handler"
-      +restore() "恢复旧 handler"
-      +drain() bool "消费一次排队停止"
+      -float deadline_seconds "关机最大等待时间"
+      -Event _pending "信号安全的 receipt 标志（只 set/clear）"
+      +note_sigint() "信号回调唯一动作：_pending.set()（不取锁、无 I/O）"
+      +take_pending() bool "在回调外消费一次 receipt"
       +request_force_stop_all(reason) Tuple "快照并请求强制停止"
       +wait_for_stop_all(attempts, reason) "等到截止；未退出则 interrupted"
       +force_stop_all(reason) "组合请求和等待"

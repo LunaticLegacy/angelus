@@ -38,13 +38,14 @@ into the graph-backed context handler; it does not reuse reply `max_tokens`.
 
 | Source | Function / method | Input types | Output type | Semantics |
 |---|---|---|---|---|
-| [agent_handler.py](agent_handler.py#L14) | `create_agent` | `configs: List[LLMBackendConfig], tools: List[Tool], system_prompt: str, max_concurrency: int, max_context_threshold: int, compaction_output_max_tokens: int, context_keep_recent: int, context_path: Optional[str \| Path], context_handler: Optional[ContextHandler], context_providers: tuple[ContextProvider, ...], context_handler_name: str, context_handler_settings: dict[str, Any] \| None, context_block_order: dict[str, int] \| None, default_max_rounds: int, default_max_tokens: int, default_temperature: float, enable_stop_turn: bool, default_stream: bool, output_reasoning: bool, thinking_mode: str, reasoning_effort: str, tool_result_context_limit: int, tool_result_transformer: Callable[[str, str, str], str] \| None, image_resolver: Callable[[dict[str, Any]], dict[str, str]] \| None` | `Agent` | Build one configured Agent without assigning it to a session or run. |
-| [artifact_store.py](artifact_store.py#L40) | `SessionArtifactStore.transform_tool_result` | `tool_name: str, call_id: str, raw_result: str` | `str` | Inline small results, or replace a large result with a stable ref. |
-| [artifact_store.py](artifact_store.py#L72) | `SessionArtifactStore._resolve` | `ref: object` | `tuple[Path, str] \| tuple[None, str]` | Implement `SessionArtifactStore._resolve`. |
-| [artifact_store.py](artifact_store.py#L83) | `SessionArtifactStore.info` | `**kwargs: object` | `str` | Return immutable metadata for a stored artifact. |
-| [artifact_store.py](artifact_store.py#L96) | `SessionArtifactStore.read` | `**kwargs: object` | `str` | Read one explicit inclusive line range without implicit clipping. |
-| [artifact_store.py](artifact_store.py#L117) | `SessionArtifactStore.search` | `**kwargs: object` | `str` | Search lines and return explicitly bounded surrounding context. |
-| [artifact_store.py](artifact_store.py#L154) | `SessionArtifactStore.tools` | `None` | `list[Tool]` | Create the model-visible artifact inspection tools for this Session. |
+| [agent_handler.py](agent_handler.py#L15) | `create_agent` | `configs: List[LLMBackendConfig], tools: List[Tool], system_prompt: str, max_concurrency: int, max_context_threshold: int, compaction_output_max_tokens: int, context_keep_recent: int, context_path: Optional[str \| Path], context_handler: Optional[ContextHandler], context_providers: tuple[ContextProvider, ...], context_handler_name: str, context_handler_settings: dict[str, Any] \| None, context_block_order: dict[str, int] \| None, default_max_rounds: int, default_max_tokens: int, default_temperature: float, enable_stop_turn: bool, default_stream: bool, output_reasoning: bool, thinking_mode: str, reasoning_effort: str, tool_result_context_limit: int, tool_result_transformer: Callable[[str, str, str], str] \| None, image_resolver: ImageResolver \| None` | `Agent` | Build one configured Agent without assigning it to a session or run. |
+| [artifact_store.py](artifact_store.py#L43) | `SessionArtifactStore.transform_tool_result` | `tool_name: str, call_id: str, raw_result: str` | `str` | Inline small results, or replace a large result with a stable ref. |
+| [artifact_store.py](artifact_store.py#L80) | `SessionArtifactStore._resolve` | `ref: object` | `tuple[Path, str] \| tuple[None, str]` | Implement `SessionArtifactStore._resolve`. |
+| [artifact_store.py](artifact_store.py#L97) | `SessionArtifactStore._read_bytes` | `path: Path, digest: str` | `bytes` | Return original artifact bytes from gzip or legacy plain storage. |
+| [artifact_store.py](artifact_store.py#L118) | `SessionArtifactStore.info` | `**kwargs: object` | `str` | Return immutable metadata for a stored artifact. |
+| [artifact_store.py](artifact_store.py#L131) | `SessionArtifactStore.read` | `**kwargs: object` | `str` | Read one explicit inclusive line range without implicit clipping. |
+| [artifact_store.py](artifact_store.py#L152) | `SessionArtifactStore.search` | `**kwargs: object` | `str` | Search lines and return explicitly bounded surrounding context. |
+| [artifact_store.py](artifact_store.py#L189) | `SessionArtifactStore.tools` | `None` | `list[Tool]` | Create the model-visible artifact inspection tools for this Session. |
 | [session_handler.py](session_handler.py#L26) | `validate_session_id` | `session_id: str` | `str` | Validate and return one filesystem-safe durable Session identity. |
 | [session_handler.py](session_handler.py#L92) | `Session.add_agent` | `agent: Agent` | `None` | Append one fully configured Agent to this session. |
 | [session_handler.py](session_handler.py#L100) | `Session.configure_execution` | `session_id: str, root: Path` | `None` | Attach this Session's single durable execution boundary exactly once. |
@@ -62,7 +63,7 @@ into the graph-backed context handler; it does not reuse reply `max_tokens`.
 
 | Source | Class | Constructor / field input types | Base(s) | Semantics |
 |---|---|---|---|---|
-| [artifact_store.py](artifact_store.py#L27) | `SessionArtifactStore` | `session_id: str, root: Path, execution: 'SessionExecutor[object]'` | `object` | Persist complete large tool results below one Session's state root. |
+| [artifact_store.py](artifact_store.py#L30) | `SessionArtifactStore` | `session_id: str, root: Path, execution: 'SessionExecutor[object]'` | `object` | Persist complete large tool results below one Session's state root. |
 | [session_handler.py](session_handler.py#L43) | `Session` | `None` | `object` | One logical session and all state that has Session ownership. |
 | [session_handler.py](session_handler.py#L139) | `SessionHandler` | `None` | `object` | Register and retrieve ``Session`` aggregates. |
 

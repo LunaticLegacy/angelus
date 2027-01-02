@@ -70,6 +70,20 @@ Sessions. All/Coordinator are pinned ahead of role groups; only Subagent rows
 scroll internally. Search matches name/ID across groups without changing execution
 scope; collapse preserves query and Session change clears it.
 
+Pane headings reuse each pane's `agent-location` surface for position, full
+Session/Agent identity and focus. Scroll overlays, chat and composer use pane-local
+`data-pane-field` grid placement, including the secondary template without IDs.
+
+New Session, new project group and move Session use `new-session-editor`,
+`new-project-editor` and `move-session-editor` sections in the sidebar. Their
+forms keep the existing field IDs, add disabled submission fieldsets, and remain
+outside `recent-sessions` so navigation re-renders do not erase drafts. They are
+not native dialogs; AppShell handles visibility, Escape, errors and focus.
+
+MCP uses separate `mcp-server-form` and `mcp-binding-form` tab panels. Plugin
+settings and information/permissions use mounted subpanels. Both integration pages
+include narrow-layout back navigation and scoped feedback surfaces.
+
 <!-- BEGIN GENERATED SYMBOL MAP -->
 
 ## Function Map
@@ -85,17 +99,3 @@ scope; collapse preserves query and Session change clears it.
 | — | — | `None` | `object` | 本索引范围不直接声明类；沿 Route Map 进入下级索引。 |
 
 <!-- END GENERATED SYMBOL MAP -->
-
-Pane headings reuse each pane's `agent-location` surface for position, full
-Session/Agent identity and focus. Scroll overlays, chat and composer use pane-local
-`data-pane-field` grid placement, including the secondary template without IDs.
-
-New Session, new project group and move Session use `new-session-editor`,
-`new-project-editor` and `move-session-editor` sections in the sidebar. Their
-forms keep the existing field IDs, add disabled submission fieldsets, and remain
-outside `recent-sessions` so navigation re-renders do not erase drafts. They are
-not native dialogs; AppShell handles visibility, Escape, errors and focus.
-
-MCP uses separate `mcp-server-form` and `mcp-binding-form` tab panels. Plugin
-settings and information/permissions use mounted subpanels. Both integration pages
-include narrow-layout back navigation and scoped feedback surfaces.

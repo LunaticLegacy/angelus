@@ -25,22 +25,23 @@
 
 | Source | Function / method | Input types | Output type | Semantics |
 |---|---|---|---|---|
-| [main.py](main.py#L38) | `NoRedirect.redirect_request` | `req: Any, fp: Any, code: Any, msg: Any, headers: Any, newurl: Any` | `Any` | Implement `NoRedirect.redirect_request`. |
-| [main.py](main.py#L57) | `LocalKeyStore.load` | `None` | `str \| None` | Implement `LocalKeyStore.load`. |
-| [main.py](main.py#L71) | `LocalKeyStore.save` | `value: str` | `None` | Implement `LocalKeyStore.save`. |
-| [main.py](main.py#L93) | `LocalKeyStore.clear` | `None` | `None` | Implement `LocalKeyStore.clear`. |
-| [main.py](main.py#L97) | `parse_balance` | `payload: object` | `dict[str, object]` | Implement `parse_balance`. |
-| [main.py](main.py#L126) | `query_deepseek` | `key: str` | `dict[str, object]` | Implement `query_deepseek`. |
-| [main.py](main.py#L173) | `BalanceService.configured` | `None` | `bool` | Implement `BalanceService.configured`. |
-| [main.py](main.py#L176) | `BalanceService.save_key` | `key: str` | `None` | Implement `BalanceService.save_key`. |
-| [main.py](main.py#L184) | `BalanceService.clear_key` | `None` | `None` | Implement `BalanceService.clear_key`. |
-| [main.py](main.py#L192) | `BalanceService.balance` | `force: bool` | `dict[str, object]` | Implement `BalanceService.balance`. |
-| [main.py](main.py#L225) | `DeepSeekBalancePlugin.setup` | `runtime: Any` | `None` | Implement `DeepSeekBalancePlugin.setup`. |
-| [main.py](main.py#L231) | `DeepSeekBalancePlugin.teardown` | `None` | `None` | Implement `DeepSeekBalancePlugin.teardown`. |
-| [main.py](main.py#L234) | `DeepSeekBalancePlugin._service` | `None` | `BalanceService` | Implement `DeepSeekBalancePlugin._service`. |
-| [main.py](main.py#L239) | `DeepSeekBalancePlugin._save_key` | `request: Any` | `PluginUiActionResult` | Implement `DeepSeekBalancePlugin._save_key`. |
-| [main.py](main.py#L249) | `DeepSeekBalancePlugin._clear_key` | `request: Any` | `PluginUiActionResult` | Implement `DeepSeekBalancePlugin._clear_key`. |
-| [main.py](main.py#L256) | `DeepSeekBalancePlugin._check_balance` | `request: Any` | `PluginUiActionResult` | Implement `DeepSeekBalancePlugin._check_balance`. |
+| [main.py](main.py#L41) | `NoRedirect.redirect_request` | `req: Any, fp: Any, code: Any, msg: Any, headers: Any, newurl: Any` | `Any` | Implement `NoRedirect.redirect_request`. |
+| [main.py](main.py#L60) | `LocalKeyStore.load` | `None` | `str \| None` | Implement `LocalKeyStore.load`. |
+| [main.py](main.py#L74) | `LocalKeyStore.save` | `value: str` | `None` | Implement `LocalKeyStore.save`. |
+| [main.py](main.py#L96) | `LocalKeyStore.clear` | `None` | `None` | Implement `LocalKeyStore.clear`. |
+| [main.py](main.py#L100) | `parse_balance` | `payload: object` | `dict[str, object]` | Implement `parse_balance`. |
+| [main.py](main.py#L129) | `query_deepseek` | `key: str` | `dict[str, object]` | Implement `query_deepseek`. |
+| [main.py](main.py#L188) | `BalanceService.configured` | `None` | `bool` | Implement `BalanceService.configured`. |
+| [main.py](main.py#L191) | `BalanceService.save_key` | `key: str` | `None` | Implement `BalanceService.save_key`. |
+| [main.py](main.py#L206) | `BalanceService.clear_key` | `None` | `None` | Implement `BalanceService.clear_key`. |
+| [main.py](main.py#L217) | `BalanceService.balance` | `force: bool` | `dict[str, object]` | Implement `BalanceService.balance`. |
+| [main.py](main.py#L293) | `DeepSeekBalancePlugin.setup` | `runtime: Any` | `None` | Implement `DeepSeekBalancePlugin.setup`. |
+| [main.py](main.py#L297) | `DeepSeekBalancePlugin.teardown` | `None` | `None` | Implement `DeepSeekBalancePlugin.teardown`. |
+| [main.py](main.py#L300) | `DeepSeekBalancePlugin._console` | `request: Any` | `PluginUiActionResult` | Implement `DeepSeekBalancePlugin._console`. |
+| [main.py](main.py#L310) | `DeepSeekBalancePlugin._service` | `None` | `BalanceService` | Implement `DeepSeekBalancePlugin._service`. |
+| [main.py](main.py#L315) | `DeepSeekBalancePlugin._save_key` | `request: Any` | `PluginUiActionResult` | Implement `DeepSeekBalancePlugin._save_key`. |
+| [main.py](main.py#L325) | `DeepSeekBalancePlugin._clear_key` | `request: Any` | `PluginUiActionResult` | Implement `DeepSeekBalancePlugin._clear_key`. |
+| [main.py](main.py#L332) | `DeepSeekBalancePlugin._check_balance` | `request: Any` | `PluginUiActionResult` | Implement `DeepSeekBalancePlugin._check_balance`. |
 | [plugin.js](plugin.js#L23) | `node` | `tag: unknown, className: unknown, text: unknown` | `unknown` | Perform the browser runtime operation: node. |
 | [plugin.js](plugin.js#L30) | `$` | `selector: unknown` | `unknown` | Perform the browser runtime operation: $. |
 | [plugin.js](plugin.js#L31) | `loadUI` | `None` | `unknown` | Perform the browser runtime operation: load ui. |
@@ -66,30 +67,30 @@
 | [plugin.js](plugin.js#L271) | `finish` | `None` | `unknown` | Perform the browser runtime operation: finish. |
 | [plugin.js](plugin.js#L280) | `destroy` | `None` | `unknown` | Perform the browser runtime operation: destroy. |
 | [plugin.js](plugin.js#L286) | `mount` | `None` | `unknown` | Perform the browser runtime operation: mount. |
-| [tests/test_balance.py](tests/test_balance.py#L45) | `Request.value` | `key: Any, default: Any` | `Any` | Implement `Request.value`. |
-| [tests/test_balance.py](tests/test_balance.py#L54) | `Runtime.register_ui_action` | `key: Any, callback: Any` | `Any` | Implement `Runtime.register_ui_action`. |
-| [tests/test_balance.py](tests/test_balance.py#L71) | `BalanceTests.test_manifest_strict_shape` | `None` | `Any` | Implement `BalanceTests.test_manifest_strict_shape`. |
-| [tests/test_balance.py](tests/test_balance.py#L86) | `BalanceTests.test_parse_response_keeps_precision_and_currency` | `None` | `Any` | Implement `BalanceTests.test_parse_response_keeps_precision_and_currency`. |
-| [tests/test_balance.py](tests/test_balance.py#L95) | `BalanceTests.test_reject_malformed_payload` | `None` | `Any` | Implement `BalanceTests.test_reject_malformed_payload`. |
-| [tests/test_balance.py](tests/test_balance.py#L105) | `BalanceTests.test_key_persisted_privately_and_restored` | `None` | `Any` | Implement `BalanceTests.test_key_persisted_privately_and_restored`. |
-| [tests/test_balance.py](tests/test_balance.py#L117) | `BalanceTests.test_key_rejects_newlines_and_symlinks` | `None` | `Any` | Implement `BalanceTests.test_key_rejects_newlines_and_symlinks`. |
-| [tests/test_balance.py](tests/test_balance.py#L132) | `BalanceTests.test_registered_actions_and_no_secret_echo` | `None` | `Any` | Implement `BalanceTests.test_registered_actions_and_no_secret_echo`. |
-| [tests/test_balance.py](tests/test_balance.py#L152) | `BalanceTests.test_cache_and_force_refresh` | `None` | `Any` | Implement `BalanceTests.test_cache_and_force_refresh`. |
-| [tests/test_balance.py](tests/test_balance.py#L165) | `BalanceTests.test_stale_data_on_network_failure` | `None` | `Any` | Implement `BalanceTests.test_stale_data_on_network_failure`. |
-| [tests/test_balance.py](tests/test_balance.py#L177) | `BalanceTests.test_reset_cache_when_key_rotated` | `None` | `Any` | Implement `BalanceTests.test_reset_cache_when_key_rotated`. |
+| [tests/test_balance.py](tests/test_balance.py#L51) | `Request.value` | `key: Any, default: Any` | `Any` | Implement `Request.value`. |
+| [tests/test_balance.py](tests/test_balance.py#L60) | `Runtime.register_ui_action` | `key: Any, callback: Any` | `Any` | Implement `Runtime.register_ui_action`. |
+| [tests/test_balance.py](tests/test_balance.py#L77) | `BalanceTests.test_manifest_strict_shape` | `None` | `Any` | Implement `BalanceTests.test_manifest_strict_shape`. |
+| [tests/test_balance.py](tests/test_balance.py#L93) | `BalanceTests.test_parse_response_keeps_precision_and_currency` | `None` | `Any` | Implement `BalanceTests.test_parse_response_keeps_precision_and_currency`. |
+| [tests/test_balance.py](tests/test_balance.py#L102) | `BalanceTests.test_reject_malformed_payload` | `None` | `Any` | Implement `BalanceTests.test_reject_malformed_payload`. |
+| [tests/test_balance.py](tests/test_balance.py#L112) | `BalanceTests.test_key_persisted_privately_and_restored` | `None` | `Any` | Implement `BalanceTests.test_key_persisted_privately_and_restored`. |
+| [tests/test_balance.py](tests/test_balance.py#L124) | `BalanceTests.test_key_rejects_newlines_and_symlinks` | `None` | `Any` | Implement `BalanceTests.test_key_rejects_newlines_and_symlinks`. |
+| [tests/test_balance.py](tests/test_balance.py#L139) | `BalanceTests.test_registered_actions_and_no_secret_echo` | `None` | `Any` | Implement `BalanceTests.test_registered_actions_and_no_secret_echo`. |
+| [tests/test_balance.py](tests/test_balance.py#L162) | `BalanceTests.test_cache_and_force_refresh` | `None` | `Any` | Implement `BalanceTests.test_cache_and_force_refresh`. |
+| [tests/test_balance.py](tests/test_balance.py#L175) | `BalanceTests.test_stale_data_on_network_failure` | `None` | `Any` | Implement `BalanceTests.test_stale_data_on_network_failure`. |
+| [tests/test_balance.py](tests/test_balance.py#L187) | `BalanceTests.test_reset_cache_when_key_rotated` | `None` | `Any` | Implement `BalanceTests.test_reset_cache_when_key_rotated`. |
 
 ## Class Map
 
 | Source | Class | Constructor / field input types | Base(s) | Semantics |
 |---|---|---|---|---|
-| [main.py](main.py#L31) | `BalanceError` | `None` | `RuntimeError` | A user-safe query/configuration error (never includes credentials). |
-| [main.py](main.py#L35) | `NoRedirect` | `None` | `urllib.request.HTTPRedirectHandler` | Do not forward the bearer secret to a redirected origin. |
-| [main.py](main.py#L42) | `LocalKeyStore` | `directory: Path` | `object` | Persist the configured key under the host-provided plugin state path. |
-| [main.py](main.py#L162) | `BalanceService` | `root: Path` | `object` | Backend-only balance query with a small shared cache and stale fallback. |
-| [main.py](main.py#L221) | `DeepSeekBalancePlugin` | `None` | `object` | Provide `DeepSeekBalancePlugin` behavior. |
+| [main.py](main.py#L34) | `BalanceError` | `None` | `RuntimeError` | A user-safe query/configuration error (never includes credentials). |
+| [main.py](main.py#L38) | `NoRedirect` | `None` | `urllib.request.HTTPRedirectHandler` | Do not forward the bearer secret to a redirected origin. |
+| [main.py](main.py#L45) | `LocalKeyStore` | `directory: Path` | `object` | Persist the configured key under the host-provided plugin state path. |
+| [main.py](main.py#L165) | `BalanceService` | `root: Path` | `object` | Backend-only balance query with a small shared cache and stale fallback. |
+| [main.py](main.py#L289) | `DeepSeekBalancePlugin` | `None` | `object` | Provide `DeepSeekBalancePlugin` behavior. |
 | [tests/test_balance.py](tests/test_balance.py#L22) | `FakeActionResult` | `title: str, content: str, tone: str` | `object` | Provide `FakeActionResult` behavior. |
-| [tests/test_balance.py](tests/test_balance.py#L41) | `Request` | `**values: Any` | `object` | Provide `Request` behavior. |
-| [tests/test_balance.py](tests/test_balance.py#L49) | `Runtime` | `path: Any` | `object` | Provide `Runtime` behavior. |
-| [tests/test_balance.py](tests/test_balance.py#L70) | `BalanceTests` | `None` | `unittest.TestCase` | Provide `BalanceTests` behavior. |
+| [tests/test_balance.py](tests/test_balance.py#L47) | `Request` | `**values: Any` | `object` | Provide `Request` behavior. |
+| [tests/test_balance.py](tests/test_balance.py#L55) | `Runtime` | `path: Any` | `object` | Provide `Runtime` behavior. |
+| [tests/test_balance.py](tests/test_balance.py#L76) | `BalanceTests` | `None` | `unittest.TestCase` | Provide `BalanceTests` behavior. |
 
 <!-- END GENERATED SYMBOL MAP -->

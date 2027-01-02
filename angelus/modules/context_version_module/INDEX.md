@@ -35,21 +35,27 @@ not implicit. Storage failures retain the ContextVersionError boundary.
 | [store.py](store.py#L51) | `_ArchiveToolResultStore.resolve_tool_result` | `result_id: Any` | `ToolResultRecord` | Implement `_ArchiveToolResultStore.resolve_tool_result`. |
 | [store.py](store.py#L117) | `_normalize_revision` | `value: JsonValue` | `JsonValue` | Migrate legacy revision fields before the strict decoder runs. |
 | [store.py](store.py#L152) | `_normalize_images` | `value: JsonValue` | `None` | Fill the optional image detail default omitted by older revisions. |
-| [store.py](store.py#L172) | `ContextVersionStore.inspect` | `None` | `dict[str, object]` | Implement `ContextVersionStore.inspect`. |
-| [store.py](store.py#L203) | `ContextVersionStore.search_archive` | `query: str, limit: int` | `ArchiveSearchResult` | Search this Agent's compacted-out raw records without mutation. |
-| [store.py](store.py#L241) | `ContextVersionStore.read_archive` | `timeline: int` | `ArchiveRecordResult` | Return one compacted-out raw record by its timeline identity. |
-| [store.py](store.py#L266) | `ContextVersionStore.apply` | `expected_revision_id: str \| None, operations: list[ContextEditOperation], reason: str` | `dict[str, object]` | Implement `ContextVersionStore.apply`. |
-| [store.py](store.py#L290) | `ContextVersionStore.restore` | `expected_revision_id: str \| None, revision_id: str, reason: str` | `dict[str, object]` | Implement `ContextVersionStore.restore`. |
-| [store.py](store.py#L307) | `ContextVersionStore._persist` | `None` | `None` | Implement `ContextVersionStore._persist`. |
-| [store.py](store.py#L311) | `ContextVersionStore._linear` | `None` | `Any` | Implement `ContextVersionStore._linear`. |
-| [store.py](store.py#L314) | `ContextVersionStore._archive_projection` | `None` | `tuple[list[ContextItem], dict[str, ToolResultRecord]]` | Read the archive and its tool results from the durable checkpoint. |
-| [store.py](store.py#L376) | `ContextVersionStore._pointer` | `None` | `dict[str, object]` | Implement `ContextVersionStore._pointer`. |
-| [store.py](store.py#L383) | `ContextVersionStore._metadata` | `None` | `dict[str, object]` | Implement `ContextVersionStore._metadata`. |
-| [store.py](store.py#L389) | `ContextVersionStore._current_revision_id` | `None` | `str \| None` | Implement `ContextVersionStore._current_revision_id`. |
-| [store.py](store.py#L393) | `ContextVersionStore._messages` | `None` | `list[ContextEntry]` | Implement `ContextVersionStore._messages`. |
-| [store.py](store.py#L404) | `ContextVersionStore._record` | `item: ContextMessage, ordinal: int` | `JsonObject` | Implement `ContextVersionStore._record`. |
-| [store.py](store.py#L418) | `ContextVersionStore._snapshot` | `messages: list[ContextEntry], parent: str \| None, actor: str, reason: str, operations: Sequence[ContextEditOperation], restored_from: str \| None` | `str` | Implement `ContextVersionStore._snapshot`. |
-| [store.py](store.py#L442) | `ContextVersionStore._activate` | `messages: list[ContextEntry], revision_id: str` | `None` | Implement `ContextVersionStore._activate`. |
+| [store.py](store.py#L175) | `ContextVersionStore.inspect` | `None` | `dict[str, object]` | Return the active records, revision identity and stored history. |
+| [store.py](store.py#L203) | `ContextVersionStore._revision_history` | `None` | `list[dict[str, object]]` | Decode every stored revision document as read-only history. |
+| [store.py](store.py#L230) | `ContextVersionStore.search_archive` | `query: str, limit: int` | `ArchiveSearchResult` | Search this Agent's compacted-out raw records without mutation. |
+| [store.py](store.py#L268) | `ContextVersionStore.read_archive` | `timeline: int` | `ArchiveRecordResult` | Return one compacted-out raw record by its timeline identity. |
+| [store.py](store.py#L293) | `ContextVersionStore.apply` | `expected_revision_id: str \| None, operations: list[ContextEditOperation], reason: str` | `dict[str, object]` | Implement `ContextVersionStore.apply`. |
+| [store.py](store.py#L338) | `ContextVersionStore.restore` | `expected_revision_id: str \| None, revision_id: str, reason: str` | `dict[str, object]` | Implement `ContextVersionStore.restore`. |
+| [store.py](store.py#L362) | `ContextVersionStore._decode_revision` | `revision_id: str` | `ContextRevisionDocument` | Decode one immutable stored revision document. |
+| [store.py](store.py#L383) | `ContextVersionStore._persist` | `None` | `None` | Implement `ContextVersionStore._persist`. |
+| [store.py](store.py#L387) | `ContextVersionStore._linear` | `None` | `Any` | Implement `ContextVersionStore._linear`. |
+| [store.py](store.py#L390) | `ContextVersionStore._archive_projection` | `None` | `tuple[list[ContextItem], dict[str, ToolResultRecord]]` | Read the archive and its tool results from the durable checkpoint. |
+| [store.py](store.py#L452) | `ContextVersionStore._pointer` | `None` | `dict[str, object]` | Implement `ContextVersionStore._pointer`. |
+| [store.py](store.py#L459) | `ContextVersionStore._metadata` | `None` | `dict[str, object]` | Implement `ContextVersionStore._metadata`. |
+| [store.py](store.py#L465) | `ContextVersionStore._current_revision_id` | `None` | `str \| None` | Implement `ContextVersionStore._current_revision_id`. |
+| [store.py](store.py#L469) | `ContextVersionStore._messages` | `None` | `list[ContextEntry]` | Implement `ContextVersionStore._messages`. |
+| [store.py](store.py#L480) | `ContextVersionStore._record` | `item: ContextMessage, ordinal: int` | `JsonObject` | Implement `ContextVersionStore._record`. |
+| [store.py](store.py#L494) | `ContextVersionStore._snapshot` | `messages: list[ContextEntry], parent: str \| None, actor: str, reason: str, operations: Sequence[ContextEditOperation], restored_from: str \| None` | `str` | Build and durably publish one immutable revision document. |
+| [store.py](store.py#L528) | `ContextVersionStore._activate_if_current` | `messages: list[ContextEntry], revision_id: str, expected_revision_id: str \| None` | `bool` | Activate one published revision only if its decision is still current. |
+| [store.py](store.py#L545) | `ContextVersionStore._discard_revision` | `revision_id: str` | `None` | Withdraw one revision document published by a superseded decision. |
+| [store.py](store.py#L559) | `ContextVersionStore._withdraw_revision_documents` | `published: Sequence[str], revision_id: str` | `None` | Withdraw documents a rejected activation never made current. |
+| [store.py](store.py#L582) | `ContextVersionStore._activate` | `messages: list[ContextEntry], revision_id: str` | `None` | Implement `ContextVersionStore._activate`. |
+| [store.py](store.py#L652) | `_context_lock` | `path: Path` | `PooledLock` | Return the handle for the process-local lock shared by one Agent context. |
 | [tool_provider.py](tool_provider.py#L20) | `ContextVersionToolProvider.materialize` | `session: Any, policy: ToolPolicy, role: str, agent_name: str \| None` | `list[Tool]` | Implement `ContextVersionToolProvider.materialize`. |
 | [tool_provider.py](tool_provider.py#L51) | `context_version_tool_registration` | `core: 'AngelusCore'` | `ToolProviderRegistration` | Implement `context_version_tool_registration`. |
 

@@ -107,16 +107,16 @@ Session ownership is enforced before reading; these routes never create executio
 | Source | Function / method | Input types | Output type | Semantics |
 |---|---|---|---|---|
 | [__init__.py](__init__.py#L29) | `include_api_routes` | `app: FastAPI, core: AngelusCore` | `None` | Install API routes and the local workbench assets on one host. |
-| [attachments.py](attachments.py#L31) | `_manifest_lock` | `root: Path` | `threading.RLock` | Return the per-artifact-root lock protecting manifest read-modify-write. |
-| [attachments.py](attachments.py#L47) | `attachment_capabilities` | `None` | `dict[str, object]` | Publish the attachment limits used by both UI validation and storage. |
-| [attachments.py](attachments.py#L67) | `_store` | `request: Request, session_id: str` | `Any` | Implement `_store`. |
-| [attachments.py](attachments.py#L78) | `upload_image` | `session_id: str, request: Request, filename: str` | `dict` | Accept bounded raw image bytes without requiring a multipart parser. |
-| [attachments.py](attachments.py#L94) | `download_image` | `session_id: str, attachment_id: str, request: Request` | `FileResponse` | Serve an existing validated image only within its owning Session. |
-| [attachments.py](attachments.py#L107) | `_artifact_root` | `request: Request, session_id: str, create: bool` | `Path` | Implement `_artifact_root`. |
-| [attachments.py](attachments.py#L122) | `_safe_filename` | `value: str` | `str` | Implement `_safe_filename`. |
-| [attachments.py](attachments.py#L132) | `_read_manifest` | `path: Path` | `dict` | Implement `_read_manifest`. |
-| [attachments.py](attachments.py#L143) | `upload_artifact` | `session_id: str, payload: ArtifactUpload, request: Request` | `dict` | Register a bounded user file for the Session memory/artifact tools. |
-| [attachments.py](attachments.py#L180) | `download_artifact` | `session_id: str, artifact_id: str, request: Request` | `FileResponse` | Download one user artifact by its content hash. |
+| [attachments.py](attachments.py#L33) | `_manifest_lock` | `root: Path` | `PooledLock` | Return the handle for the per-artifact-root manifest lock. |
+| [attachments.py](attachments.py#L56) | `attachment_capabilities` | `None` | `dict[str, object]` | Publish the attachment limits used by both UI validation and storage. |
+| [attachments.py](attachments.py#L76) | `_store` | `request: Request, session_id: str` | `Any` | Implement `_store`. |
+| [attachments.py](attachments.py#L87) | `upload_image` | `session_id: str, request: Request, filename: str` | `dict` | Accept bounded raw image bytes without requiring a multipart parser. |
+| [attachments.py](attachments.py#L103) | `download_image` | `session_id: str, attachment_id: str, request: Request` | `FileResponse` | Serve an existing validated image only within its owning Session. |
+| [attachments.py](attachments.py#L116) | `_artifact_root` | `request: Request, session_id: str, create: bool` | `Path` | Implement `_artifact_root`. |
+| [attachments.py](attachments.py#L131) | `_safe_filename` | `value: str` | `str` | Implement `_safe_filename`. |
+| [attachments.py](attachments.py#L141) | `_read_manifest` | `path: Path` | `dict` | Implement `_read_manifest`. |
+| [attachments.py](attachments.py#L152) | `upload_artifact` | `session_id: str, payload: ArtifactUpload, request: Request` | `dict` | Register a bounded user file for the Session memory/artifact tools. |
+| [attachments.py](attachments.py#L189) | `download_artifact` | `session_id: str, artifact_id: str, request: Request` | `FileResponse` | Download one user artifact by its content hash. |
 | [compact.py](compact.py#L65) | `_AbstractText.characters` | `None` | `int` | Number of characters already returned by :meth:`feed`. |
 | [compact.py](compact.py#L69) | `_AbstractText.feed` | `chunk: str` | `str` | Return the text made displayable by ``chunk`` (empty when nothing yet). |
 | [compact.py](compact.py#L107) | `_core` | `request: Request` | `AngelusCore` | Implement `_core`. |
@@ -180,11 +180,11 @@ Session ownership is enforced before reading; these routes never create executio
 | [mcp.py](mcp.py#L60) | `probe_server` | `server_id: str, request: Request` | `Any` | Implement `probe_server`. |
 | [mcp.py](mcp.py#L63) | `capabilities` | `server_id: str, request: Request` | `Any` | Implement `capabilities`. |
 | [mcp.py](mcp.py#L67) | `get_bindings` | `session_id: str, request: Request` | `Any` | Implement `get_bindings`. |
-| [mcp.py](mcp.py#L70) | `put_bindings` | `session_id: str, request: Request, payload: dict[str, Any]` | `Any` | Implement `put_bindings`. |
-| [mcp.py](mcp.py#L78) | `oauth_connect` | `server_id: str, request: Request, payload: dict[str, Any]` | `Any` | Implement `oauth_connect`. |
-| [mcp.py](mcp.py#L88) | `oauth_callback` | `state: str, code: str, request: Request` | `Any` | Implement `oauth_callback`. |
-| [mcp.py](mcp.py#L103) | `oauth_disconnect` | `server_id: str, request: Request` | `Any` | Implement `oauth_disconnect`. |
-| [mcp.py](mcp.py#L107) | `oauth_refresh` | `server_id: str, request: Request` | `Any` | Implement `oauth_refresh`. |
+| [mcp.py](mcp.py#L75) | `put_bindings` | `session_id: str, request: Request, payload: dict[str, Any]` | `Any` | Implement `put_bindings`. |
+| [mcp.py](mcp.py#L83) | `oauth_connect` | `server_id: str, request: Request, payload: dict[str, Any]` | `Any` | Implement `oauth_connect`. |
+| [mcp.py](mcp.py#L93) | `oauth_callback` | `state: str, code: str, request: Request` | `Any` | Implement `oauth_callback`. |
+| [mcp.py](mcp.py#L108) | `oauth_disconnect` | `server_id: str, request: Request` | `Any` | Implement `oauth_disconnect`. |
+| [mcp.py](mcp.py#L112) | `oauth_refresh` | `server_id: str, request: Request` | `Any` | Implement `oauth_refresh`. |
 | [memory.py](memory.py#L17) | `_store` | `request: Request` | `SessionMemoryStore` | Implement `_store`. |
 | [memory.py](memory.py#L23) | `_known` | `request: Request, session_id: str` | `None` | Implement `_known`. |
 | [memory.py](memory.py#L30) | `memory_capabilities` | `session_id: str, request: Request` | `dict[str, object]` | Implement `memory_capabilities`. |
@@ -209,11 +209,11 @@ Session ownership is enforced before reading; these routes never create executio
 | [plugins.py](plugins.py#L91) | `register_plugin` | `name: str, payload: PluginConfirmation, request: Request` | `dict[str, object]` | Register one validated discovered package without importing it. |
 | [plugins.py](plugins.py#L111) | `load_plugin` | `plugin_id: str, payload: PluginConfirmation, request: Request` | `dict[str, object]` | Load one registered plugin after confirmation and permission approval. |
 | [plugins.py](plugins.py#L135) | `unload_plugin` | `plugin_id: str, payload: PluginConfirmation, request: Request` | `dict[str, object]` | Unload one plugin while retaining its package, grants, and settings. |
-| [plugins.py](plugins.py#L177) | `get_plugin_settings` | `plugin_id: str, request: Request` | `dict[str, object]` | Read typed non-secret settings and schema for one plugin. |
-| [plugins.py](plugins.py#L194) | `put_plugin_settings` | `plugin_id: str, request: Request, values: object` | `dict[str, object]` | Validate and persist one plugin's non-secret scalar settings. |
-| [plugins.py](plugins.py#L216) | `invoke_plugin_panel` | `plugin_id: str, panel_id: str, request: Request, values: object` | `dict[str, object]` | Submit transient user input to one active declarative plugin panel. |
-| [plugins.py](plugins.py#L250) | `_action_result_json` | `result: PluginUiActionResult` | `dict[str, str]` | Serialize one typed plugin action result for the browser. |
-| [plugins.py](plugins.py#L263) | `plugin_static` | `name: str, asset: str, request: Request` | `FileResponse` | Serve one active plugin's manifest-whitelisted static asset. |
+| [plugins.py](plugins.py#L169) | `get_plugin_settings` | `plugin_id: str, request: Request` | `dict[str, object]` | Read typed non-secret settings and schema for one plugin. |
+| [plugins.py](plugins.py#L186) | `put_plugin_settings` | `plugin_id: str, request: Request, values: object` | `dict[str, object]` | Validate and persist one plugin's non-secret scalar settings. |
+| [plugins.py](plugins.py#L208) | `invoke_plugin_panel` | `plugin_id: str, panel_id: str, request: Request, values: object` | `dict[str, object]` | Submit transient user input to one active declarative plugin panel. |
+| [plugins.py](plugins.py#L242) | `_action_result_json` | `result: PluginUiActionResult` | `dict[str, str]` | Serialize one typed plugin action result for the browser. |
+| [plugins.py](plugins.py#L255) | `plugin_static` | `name: str, asset: str, request: Request` | `FileResponse` | Serve one active plugin's manifest-whitelisted static asset. |
 | [projects.py](projects.py#L77) | `_call` | `operation: Callable[[], T]` | `T` | Translate domain failures into stable HTTP status codes. |
 | [projects.py](projects.py#L91) | `_project` | `project: Project` | `dict[str, Any]` | Project one durable project record into the public response shape. |
 | [projects.py](projects.py#L104) | `_pin` | `pin: NavigationPin` | `dict[str, Any]` | Project one navigation pin reference. |
@@ -235,21 +235,22 @@ Session ownership is enforced before reading; these routes never create executio
 | [providers.py](providers.py#L24) | `list_providers` | `request: Request` | `dict[str, list[str]]` | Return providers available from the installed LLMFetcher handlers. |
 | [runs.py](runs.py#L22) | `_status_wire` | `snapshot: Any` | `dict[str, Any]` | Expose the stable React run projection from the kernel snapshot. |
 | [runs.py](runs.py#L55) | `RunRequest.require_input` | `None` | `'RunRequest'` | Implement `RunRequest.require_input`. |
-| [runs.py](runs.py#L98) | `_core` | `request: Request` | `AngelusCore` | Resolve the app-owned core without constructing a fallback instance. |
-| [runs.py](runs.py#L104) | `start_run` | `payload: RunRequest, request: Request` | `dict[str, Any]` | Start one attempt against the Session's configured coordinator. |
-| [runs.py](runs.py#L124) | `run_status` | `session_id: str, request: Request` | `dict[str, Any]` | Return current process state; manifest is the restart source. |
-| [runs.py](runs.py#L133) | `_stop` | `session_id: str, payload: StopRequest, request: Request, force: bool` | `dict[str, Any]` | Implement `_stop`. |
-| [runs.py](runs.py#L147) | `stop_run` | `session_id: str, payload: StopRequest, request: Request` | `dict[str, Any]` | Request graceful stop through the attempt's only controller. |
-| [runs.py](runs.py#L153) | `force_stop_run` | `session_id: str, payload: StopRequest, request: Request` | `dict[str, Any]` | Escalate the same request and close every registered live resource. |
-| [runs.py](runs.py#L158) | `_resolve_mcp_approval` | `request: Request, session_id: str, approval_id: str, payload: McpApprovalRequest` | `dict[str, Any]` | Validate and route one MCP approval decision to the live attempt. |
-| [runs.py](runs.py#L186) | `resolve_mcp_approval` | `session_id: str, payload: McpApprovalRequest, request: Request` | `dict[str, Any]` | Resolve one pending MCP approval for this Session's live attempt. |
-| [runs.py](runs.py#L194) | `resolve_mcp_approval_by_path` | `session_id: str, approval_id: str, payload: McpApprovalRequest, request: Request` | `dict[str, Any]` | Resolve one pending MCP approval addressed by path identifier. |
-| [runs.py](runs.py#L205) | `control_run` | `session_id: str, payload: AgentControlRequest, request: Request` | `dict[str, object]` | Apply one control command to every Agent or one selected Agent. |
-| [session_archive.py](session_archive.py#L28) | `_cleanup` | `path: Path` | `None` | Implement `_cleanup`. |
-| [session_archive.py](session_archive.py#L36) | `export_session_archive` | `session_id: str, request: Request` | `Response` | Download one portable ``.angelus-session`` archive. |
-| [session_archive.py](session_archive.py#L60) | `preview_session_import` | `request: Request` | `dict` | Accept a raw archive upload, validate it, and return import preview. |
-| [session_archive.py](session_archive.py#L98) | `commit_session_import` | `import_id: str, request: Request, payload: ImportCommitRequest \| None` | `dict` | Create one idle, unassigned local Session from a previewed archive. |
-| [session_archive.py](session_archive.py#L119) | `discard_session_import` | `import_id: str, request: Request` | `dict[str, bool]` | Discard an uncommitted staged archive. |
+| [runs.py](runs.py#L99) | `_core` | `request: Request` | `AngelusCore` | Resolve the app-owned core without constructing a fallback instance. |
+| [runs.py](runs.py#L105) | `start_run` | `payload: RunRequest, request: Request` | `dict[str, Any]` | Start one attempt against the Session's configured coordinator. |
+| [runs.py](runs.py#L125) | `run_status` | `session_id: str, request: Request` | `dict[str, Any]` | Return current process state; manifest is the restart source. |
+| [runs.py](runs.py#L134) | `_stop` | `session_id: str, payload: StopRequest, request: Request, force: bool` | `dict[str, Any]` | Implement `_stop`. |
+| [runs.py](runs.py#L148) | `stop_run` | `session_id: str, payload: StopRequest, request: Request` | `dict[str, Any]` | Request graceful stop through the attempt's only controller. |
+| [runs.py](runs.py#L154) | `force_stop_run` | `session_id: str, payload: StopRequest, request: Request` | `dict[str, Any]` | Escalate the same request and close every registered live resource. |
+| [runs.py](runs.py#L159) | `_resolve_mcp_approval` | `request: Request, session_id: str, approval_id: str, payload: McpApprovalRequest` | `dict[str, Any]` | Validate and route one MCP approval decision to the live attempt. |
+| [runs.py](runs.py#L187) | `resolve_mcp_approval` | `session_id: str, payload: McpApprovalRequest, request: Request` | `dict[str, Any]` | Resolve one pending MCP approval for this Session's live attempt. |
+| [runs.py](runs.py#L195) | `resolve_mcp_approval_by_path` | `session_id: str, approval_id: str, payload: McpApprovalRequest, request: Request` | `dict[str, Any]` | Resolve one pending MCP approval addressed by path identifier. |
+| [runs.py](runs.py#L206) | `control_run` | `session_id: str, payload: AgentControlRequest, request: Request` | `dict[str, object]` | Apply one control command to every Agent or one selected Agent. |
+| [session_archive.py](session_archive.py#L32) | `_archive_content_disposition` | `filename: str` | `str` | Build an ASCII-safe Content-Disposition with an RFC 5987 UTF-8 name. |
+| [session_archive.py](session_archive.py#L42) | `_cleanup` | `path: Path` | `None` | Implement `_cleanup`. |
+| [session_archive.py](session_archive.py#L50) | `export_session_archive` | `session_id: str, request: Request` | `Response` | Download one portable ``.angelus-session`` archive. |
+| [session_archive.py](session_archive.py#L74) | `preview_session_import` | `request: Request` | `dict` | Accept a raw archive upload, validate it, and return import preview. |
+| [session_archive.py](session_archive.py#L112) | `commit_session_import` | `import_id: str, request: Request, payload: ImportCommitRequest \| None` | `dict` | Create one idle, unassigned local Session from a previewed archive. |
+| [session_archive.py](session_archive.py#L133) | `discard_session_import` | `import_id: str, request: Request` | `dict[str, bool]` | Discard an uncommitted staged archive. |
 | [session_console.py](session_console.py#L18) | `_tracked_stream` | `request: Request, session_id: str, generator: Iterator[str]` | `Iterator[str]` | Attach one SSE response to the current attempt for MCP approvals. |
 | [session_console.py](session_console.py#L136) | `_service` | `request: Request` | `Any` | Resolve the installed console projection service. |
 | [session_console.py](session_console.py#L149) | `_call` | `fn: Any` | `Any` | Map console-domain failures raised by one deferred route action. |
@@ -286,16 +287,17 @@ Session ownership is enforced before reading; these routes never create executio
 | [session_console.py](session_console.py#L622) | `import_context` | `session_id: str, agent: str, request: Request, payload: object` | `Any` | Append a selected portable package to one idle Session Agent. |
 | [session_console.py](session_console.py#L649) | `context_graph` | `session_id: str, agent: str, request: Request` | `Any` | Implement `context_graph`. |
 | [session_console.py](session_console.py#L651) | `request_preview` | `session_id: str, agent: str, body: RequestPreviewInput, request: Request` | `Any` | Compose the next dispatch-ready model request without sending it. |
-| [session_console.py](session_console.py#L666) | `compaction_input` | `session_id: str, agent: str, request: Request` | `Any` | Implement `compaction_input`. |
-| [session_console.py](session_console.py#L669) | `agent_calls` | `session_id: str, agent: str, request: Request, limit: int, execution_id: str \| None` | `Any` | Return the journal-derived LLM call ledger for one Agent. |
-| [session_console.py](session_console.py#L688) | `_core_context_exchange` | `request: Request` | `Any` | Resolve the application-owned portable context exchange service. |
-| [session_console.py](session_console.py#L703) | `_package` | `value: ContextPackage` | `dict[str, object]` | Serialize one portable package without exposing executable tool data. |
-| [session_console.py](session_console.py#L718) | `compaction_history` | `session_id: str, agent: str, request: Request, before: int \| None, limit: int` | `Any` | Implement `compaction_history`. |
-| [session_console.py](session_console.py#L723) | `compaction_record` | `session_id: str, agent: str, compaction_id: str, request: Request` | `Any` | Implement `compaction_record`. |
-| [session_console.py](session_console.py#L727) | `trace_call` | `session_id: str, call_id: str, request: Request` | `Any` | Implement `trace_call`. |
-| [session_console.py](session_console.py#L731) | `trace_request` | `session_id: str, attempt_id: str, request: Request` | `Any` | Implement `trace_request`. |
-| [session_console.py](session_console.py#L735) | `trace_streams` | `session_id: str, request: Request, execution_id: str \| None` | `Any` | Implement `trace_streams`. |
-| [session_console.py](session_console.py#L739) | `trace_stream` | `session_id: str, stream_id: str, request: Request, after_byte: int, max_bytes: int` | `Any` | Implement `trace_stream`. |
+| [session_console.py](session_console.py#L666) | `context_blocks` | `session_id: str, agent: str, request: Request, context_handler: str, fresh: bool` | `Any` | Return the context block order rows without composing a request body. |
+| [session_console.py](session_console.py#L688) | `compaction_input` | `session_id: str, agent: str, request: Request` | `Any` | Implement `compaction_input`. |
+| [session_console.py](session_console.py#L691) | `agent_calls` | `session_id: str, agent: str, request: Request, limit: int, execution_id: str \| None` | `Any` | Return the journal-derived LLM call ledger for one Agent. |
+| [session_console.py](session_console.py#L710) | `_core_context_exchange` | `request: Request` | `Any` | Resolve the application-owned portable context exchange service. |
+| [session_console.py](session_console.py#L725) | `_package` | `value: ContextPackage` | `dict[str, object]` | Serialize one portable package without exposing executable tool data. |
+| [session_console.py](session_console.py#L740) | `compaction_history` | `session_id: str, agent: str, request: Request, before: int \| None, limit: int` | `Any` | Implement `compaction_history`. |
+| [session_console.py](session_console.py#L745) | `compaction_record` | `session_id: str, agent: str, compaction_id: str, request: Request` | `Any` | Implement `compaction_record`. |
+| [session_console.py](session_console.py#L749) | `trace_call` | `session_id: str, call_id: str, request: Request` | `Any` | Implement `trace_call`. |
+| [session_console.py](session_console.py#L753) | `trace_request` | `session_id: str, attempt_id: str, request: Request` | `Any` | Implement `trace_request`. |
+| [session_console.py](session_console.py#L757) | `trace_streams` | `session_id: str, request: Request, execution_id: str \| None` | `Any` | Implement `trace_streams`. |
+| [session_console.py](session_console.py#L761) | `trace_stream` | `session_id: str, stream_id: str, request: Request, after_byte: int, max_bytes: int` | `Any` | Implement `trace_stream`. |
 | [sessions.py](sessions.py#L29) | `_session_status` | `snapshot: Any` | `str` | Implement `_session_status`. |
 | [sessions.py](sessions.py#L68) | `_core` | `request: Request` | `AngelusCore` | Resolve the app-owned core without manufacturing application state. |
 | [sessions.py](sessions.py#L73) | `_open_directory` | `path: Path` | `None` | Ask the host desktop to open an existing directory. |
@@ -333,7 +335,7 @@ Session ownership is enforced before reading; these routes never create executio
 
 | Source | Class | Constructor / field input types | Base(s) | Semantics |
 |---|---|---|---|---|
-| [attachments.py](attachments.py#L38) | `ArtifactUpload` | `data_base64: str, logical_name: str, mime_type: str` | `BaseModel` | JSON upload contract for non-image Session artifacts. |
+| [attachments.py](attachments.py#L47) | `ArtifactUpload` | `data_base64: str, logical_name: str, mime_type: str` | `BaseModel` | JSON upload contract for non-image Session artifacts. |
 | [compact.py](compact.py#L43) | `CompactRequest` | `agent: str` | `BaseModel` | Provide `CompactRequest` behavior. |
 | [compact.py](compact.py#L47) | `_AbstractText` | `None` | `object` | Turn the streamed compaction response into clean, incremental text. |
 | [external_agent_hub.py](external_agent_hub.py#L20) | `ExternalAgentInput` | `id: str, title: str, adapter_kind: str, endpoint: str, connector_id: str, enabled: bool, description: str` | `object` | Validated HTTP body fields for a complete external Agent definition. |
@@ -350,7 +352,7 @@ Session ownership is enforced before reading; these routes never create executio
 | [runs.py](runs.py#L61) | `StopRequest` | `reason: str` | `BaseModel` | HTTP input for either graceful or forced stop. |
 | [runs.py](runs.py#L67) | `McpApprovalRequest` | `approval_id: str \| None, decision: Literal['allow', 'reject'], remember: bool, content: dict[str, str] \| None` | `BaseModel` | HTTP input resolving one pending MCP sampling/elicitation approval. |
 | [runs.py](runs.py#L78) | `AgentControlRequest` | `agent_id: str, action: str, message: str, reason: str, images: list[RunImageReference]` | `object` | Typed input for an all-Agent or targeted runtime command. |
-| [session_archive.py](session_archive.py#L22) | `ImportCommitRequest` | `name: str \| None` | `BaseModel` | Optional display-name override when committing a previewed archive. |
+| [session_archive.py](session_archive.py#L26) | `ImportCommitRequest` | `name: str \| None` | `BaseModel` | Optional display-name override when committing a previewed archive. |
 | [session_console.py](session_console.py#L38) | `AgentEdit` | `name: str, system_prompt: str` | `object` | Typed input for an idle graph worker edit. |
 | [session_console.py](session_console.py#L49) | `ConnectionEdit` | `source: str, target: str` | `object` | Typed input for a directed dependency mutation. |
 | [session_console.py](session_console.py#L60) | `MapperEdit` | `agent: str, mode: str` | `object` | Typed input for a declarative input mapper. |

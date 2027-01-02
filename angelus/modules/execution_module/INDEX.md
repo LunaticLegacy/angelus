@@ -65,30 +65,33 @@ SQL/哈希/请求链和失败恢复验证见 test_trace_store.py；字节流并�
 
 | Source | Function / method | Input types | Output type | Semantics |
 |---|---|---|---|---|
-| [checkpoint_store.py](checkpoint_store.py#L16) | `_json_bytes` | `payload: dict[str, Any], compact: bool` | `bytes` | Encode one JSON document with the checkpoint writer's canonical shape. |
-| [checkpoint_store.py](checkpoint_store.py#L23) | `_write_json_atomically` | `path: Path, payload: dict[str, Any], compact: bool` | `str` | Durably replace one JSON document and return its SHA-256 digest. |
-| [checkpoint_store.py](checkpoint_store.py#L55) | `_prune_run_graphs` | `attempt_root: Path, keep: set[Path \| None]` | `None` | Delete superseded run-graph generations after a manifest commit. |
-| [checkpoint_store.py](checkpoint_store.py#L105) | `CheckpointStore.commit` | `generation: str, reason: str, run_graph: dict[str, Any] \| None, recovery: dict[str, Any] \| None` | `dict[str, Any]` | Write a complete generation and make it recoverable exactly once. |
-| [execution_attempt.py](execution_attempt.py#L118) | `ExecutionAttempt.publish_ephemeral` | `event_type: str, data: dict[str, Any], agent: str, message: str, usage: dict[str, Any] \| None, persist: bool` | `None` | Publish one live transport event and optionally its trace copy. |
-| [execution_attempt.py](execution_attempt.py#L134) | `ExecutionAttempt.warn` | `code: str, message: str, source: str, details: dict[str, Any] \| None, agent: str, event_id: str \| None` | `dict[str, Any]` | Persist one non-terminal runtime warning without changing run state. |
-| [execution_attempt.py](execution_attempt.py#L173) | `ExecutionAttempt.flush_trace` | `None` | `None` | Implement `ExecutionAttempt.flush_trace`. |
-| [execution_attempt.py](execution_attempt.py#L176) | `ExecutionAttempt.ephemeral_cursor` | `None` | `int` | Implement `ExecutionAttempt.ephemeral_cursor`. |
-| [execution_attempt.py](execution_attempt.py#L180) | `ExecutionAttempt.ephemeral_events` | `after: int` | `list[dict[str, Any]]` | Implement `ExecutionAttempt.ephemeral_events`. |
-| [execution_attempt.py](execution_attempt.py#L184) | `ExecutionAttempt.start` | `operation: Callable[[ExecutionController], ResultT], start_data: dict[str, object] \| None` | `None` | Schedule exactly one operation under this attempt's controller. |
-| [execution_attempt.py](execution_attempt.py#L201) | `ExecutionAttempt.transition` | `state: ExecutionState, data: dict[str, object] \| None` | `None` | Publish a non-terminal preparation or execution lifecycle state. |
-| [execution_attempt.py](execution_attempt.py#L209) | `ExecutionAttempt.request_mcp_approval` | `server: str, agent: str, capability: str, details: dict[str, Any]` | `dict[str, Any]` | Block one MCP capability request until a browser or stop resolves it. |
-| [execution_attempt.py](execution_attempt.py#L251) | `ExecutionAttempt.resolve_mcp_approval` | `approval_id: str, response: dict[str, Any]` | `dict[str, Any]` | Resolve one pending MCP approval and optionally remember it. |
-| [execution_attempt.py](execution_attempt.py#L299) | `ExecutionAttempt.attach_sse` | `None` | `None` | Register one live browser SSE consumer for approval reachability. |
-| [execution_attempt.py](execution_attempt.py#L304) | `ExecutionAttempt.detach_sse` | `None` | `None` | Drop one SSE consumer; reject pending approvals when nobody remains. |
-| [execution_attempt.py](execution_attempt.py#L312) | `ExecutionAttempt._reject_pending_approvals` | `reason: str` | `None` | Reject every unresolved MCP approval so blocked tool threads exit. |
-| [execution_attempt.py](execution_attempt.py#L323) | `ExecutionAttempt.request_stop` | `force: bool, reason: str` | `ExecutionSnapshot` | Record one stop request and propagate it to every resource owner. |
-| [execution_attempt.py](execution_attempt.py#L344) | `ExecutionAttempt.wait` | `timeout: float \| None` | `bool` | Wait for worker terminal cleanup without attempting to join it. |
-| [execution_attempt.py](execution_attempt.py#L348) | `ExecutionAttempt.snapshot` | `None` | `ExecutionSnapshot` | Return a consistent process-local state projection. |
-| [execution_attempt.py](execution_attempt.py#L354) | `ExecutionAttempt.result` | `None` | `ResultT \| None` | Return a successful result only after the worker has supplied one. |
-| [execution_attempt.py](execution_attempt.py#L359) | `ExecutionAttempt.commit_checkpoint` | `generation: str, reason: str, run_graph: dict[str, object] \| None, recovery: dict[str, object] \| None` | `dict[str, object]` | Commit one complete generation through this attempt. |
-| [execution_attempt.py](execution_attempt.py#L375) | `ExecutionAttempt.mark_interrupted` | `reason: str` | `None` | Persist an unconfirmed terminal when host shutdown exceeds deadline. |
-| [execution_attempt.py](execution_attempt.py#L395) | `ExecutionAttempt._run` | `operation: Callable[[ExecutionController], ResultT]` | `None` | Run operation and publish one mutually exclusive terminal outcome. |
-| [execution_attempt.py](execution_attempt.py#L443) | `ExecutionAttempt._write_manifest` | `None` | `None` | Atomically project current lifecycle and latest checkpoint to manifest. |
+| [checkpoint_store.py](checkpoint_store.py#L17) | `_json_bytes` | `payload: dict[str, Any], compact: bool` | `bytes` | Encode one JSON document with the checkpoint writer's canonical shape. |
+| [checkpoint_store.py](checkpoint_store.py#L24) | `_write_json_atomically` | `path: Path, payload: dict[str, Any], compact: bool` | `str` | Durably replace one JSON document and return its SHA-256 digest. |
+| [checkpoint_store.py](checkpoint_store.py#L62) | `manifest_lock` | `path: Path` | `PooledLock` | Return the handle for the leaf lock of one manifest's writers. |
+| [checkpoint_store.py](checkpoint_store.py#L82) | `_prune_run_graphs` | `attempt_root: Path, keep: set[Path \| None]` | `None` | Delete superseded run-graph generations after a manifest commit. |
+| [checkpoint_store.py](checkpoint_store.py#L132) | `CheckpointStore.commit` | `generation: str, reason: str, run_graph: dict[str, Any] \| None, recovery: dict[str, Any] \| None` | `dict[str, Any]` | Write a complete generation and make it recoverable exactly once. |
+| [execution_attempt.py](execution_attempt.py#L138) | `ExecutionAttempt.publish_ephemeral` | `event_type: str, data: dict[str, Any], agent: str, message: str, usage: dict[str, Any] \| None, persist: bool` | `None` | Publish one live transport event and optionally its trace copy. |
+| [execution_attempt.py](execution_attempt.py#L154) | `ExecutionAttempt.warn` | `code: str, message: str, source: str, details: dict[str, Any] \| None, agent: str, event_id: str \| None` | `dict[str, Any]` | Persist one non-terminal runtime warning without changing run state. |
+| [execution_attempt.py](execution_attempt.py#L193) | `ExecutionAttempt.flush_trace` | `None` | `None` | Implement `ExecutionAttempt.flush_trace`. |
+| [execution_attempt.py](execution_attempt.py#L196) | `ExecutionAttempt.ephemeral_cursor` | `None` | `int` | Implement `ExecutionAttempt.ephemeral_cursor`. |
+| [execution_attempt.py](execution_attempt.py#L200) | `ExecutionAttempt.ephemeral_events` | `after: int` | `list[dict[str, Any]]` | Implement `ExecutionAttempt.ephemeral_events`. |
+| [execution_attempt.py](execution_attempt.py#L204) | `ExecutionAttempt.start` | `operation: Callable[[ExecutionController], ResultT], start_data: dict[str, object] \| None` | `None` | Schedule exactly one operation under this attempt's controller. |
+| [execution_attempt.py](execution_attempt.py#L227) | `ExecutionAttempt.transition` | `state: ExecutionState, data: dict[str, object] \| None` | `None` | Publish a non-terminal preparation or execution lifecycle state. |
+| [execution_attempt.py](execution_attempt.py#L238) | `ExecutionAttempt.request_mcp_approval` | `server: str, agent: str, capability: str, details: dict[str, Any]` | `dict[str, Any]` | Block one MCP capability request until a browser or stop resolves it. |
+| [execution_attempt.py](execution_attempt.py#L280) | `ExecutionAttempt.resolve_mcp_approval` | `approval_id: str, response: dict[str, Any]` | `dict[str, Any]` | Resolve one pending MCP approval and optionally remember it. |
+| [execution_attempt.py](execution_attempt.py#L328) | `ExecutionAttempt.attach_sse` | `None` | `None` | Register one live browser SSE consumer for approval reachability. |
+| [execution_attempt.py](execution_attempt.py#L333) | `ExecutionAttempt.detach_sse` | `None` | `None` | Drop one SSE consumer; reject pending approvals when nobody remains. |
+| [execution_attempt.py](execution_attempt.py#L341) | `ExecutionAttempt._reject_pending_approvals` | `reason: str` | `None` | Reject every unresolved MCP approval so blocked tool threads exit. |
+| [execution_attempt.py](execution_attempt.py#L352) | `ExecutionAttempt.request_stop` | `force: bool, reason: str` | `ExecutionSnapshot` | Record one stop request and propagate it to every resource owner. |
+| [execution_attempt.py](execution_attempt.py#L383) | `ExecutionAttempt.wait` | `timeout: float \| None` | `bool` | Wait for worker terminal cleanup without attempting to join it. |
+| [execution_attempt.py](execution_attempt.py#L387) | `ExecutionAttempt.snapshot` | `None` | `ExecutionSnapshot` | Return a consistent process-local state projection. |
+| [execution_attempt.py](execution_attempt.py#L393) | `ExecutionAttempt.result` | `None` | `ResultT \| None` | Return a successful result only after the worker has supplied one. |
+| [execution_attempt.py](execution_attempt.py#L398) | `ExecutionAttempt.commit_checkpoint` | `generation: str, reason: str, run_graph: dict[str, object] \| None, recovery: dict[str, object] \| None` | `dict[str, object]` | Commit one complete generation through this attempt. |
+| [execution_attempt.py](execution_attempt.py#L414) | `ExecutionAttempt._commit_terminal_event` | `event_type: str, payload: dict[str, Any], state_on_failure: ExecutionState \| None` | `bool` | Append the terminal lifecycle fact, keeping it pending on failure. |
+| [execution_attempt.py](execution_attempt.py#L452) | `ExecutionAttempt._record_terminal_failure` | `label: str, exc: BaseException` | `None` | Keep one failed terminal persistence step visible without raising. |
+| [execution_attempt.py](execution_attempt.py#L464) | `ExecutionAttempt.mark_interrupted` | `reason: str` | `None` | Persist an unconfirmed terminal when host shutdown exceeds deadline. |
+| [execution_attempt.py](execution_attempt.py#L500) | `ExecutionAttempt._run` | `operation: Callable[[ExecutionController], ResultT]` | `None` | Run operation and publish one mutually exclusive terminal outcome. |
+| [execution_attempt.py](execution_attempt.py#L570) | `ExecutionAttempt._write_manifest` | `None` | `None` | Atomically project current lifecycle and latest checkpoint to manifest. |
 | [journal.py](journal.py#L17) | `ExecutionJournal.append` | `event_type: Any, data: Any, agent: Any, message: Any, usage: Any, duration_ms: Any, sync: Any, event_id: Any` | `Any` | Implement `ExecutionJournal.append`. |
 | [journal.py](journal.py#L22) | `ExecutionJournal.events` | `after: Any, hydrate: Any` | `Any` | Implement `ExecutionJournal.events`. |
 | [journal.py](journal.py#L30) | `ExecutionJournal.cursor` | `None` | `Any` | Implement `ExecutionJournal.cursor`. |
@@ -96,24 +99,31 @@ SQL/哈希/请求链和失败恢复验证见 test_trace_store.py；字节流并�
 | [notice.py](notice.py#L40) | `RuntimeNotice.__post_init__` | `None` | `None` | Implement `RuntimeNotice.__post_init__`. |
 | [notice.py](notice.py#L54) | `RuntimeNotice.as_data` | `None` | `dict[str, Any]` | Return the durable event payload for this notice. |
 | [reconcile.py](reconcile.py#L45) | `_warning` | `subject: str, exc: BaseException` | `None` | Emit a visible per-Session diagnostic without aborting host startup. |
-| [reconcile.py](reconcile.py#L56) | `_validate_checkpoint` | `attempt_root: Path, manifest: dict[str, Any]` | `None` | Reject an unusable manifest checkpoint pointer before rewriting it. |
-| [reconcile.py](reconcile.py#L99) | `_repair_manifest` | `manifest: dict[str, Any], status: dict[str, Any], previous_state: Any` | `dict[str, Any]` | Project authoritative TraceStore lifecycle facts onto one manifest. |
-| [reconcile.py](reconcile.py#L125) | `_reconcile_manifest` | `manifest_path: Path, manifest: dict[str, Any]` | `tuple[str, bool, bool]` | Reconcile one manifest and return ``(execution_id, changed, interrupted)``. |
-| [reconcile.py](reconcile.py#L191) | `reconcile_startup_attempts` | `state_root: Path` | `ReconciliationReport` | Reconcile manifests against each Session's authoritative TraceStore. |
-| [reconcile.py](reconcile.py#L249) | `reconcile_interrupted_attempts` | `state_root: Path` | `tuple[str, ...]` | Return execution ids whose manifests were reconciled during this pass. |
-| [sigint_supervisor.py](sigint_supervisor.py#L38) | `SigintSupervisor.install` | `None` | `None` | Install minimal receipt handler from host main thread. |
-| [sigint_supervisor.py](sigint_supervisor.py#L47) | `SigintSupervisor.restore` | `None` | `None` | Restore prior host handler once, leaving no Angelus signal residue. |
-| [sigint_supervisor.py](sigint_supervisor.py#L53) | `SigintSupervisor.drain` | `None` | `bool` | Consume one pending SIGINT and perform its durable shutdown work. |
-| [sigint_supervisor.py](sigint_supervisor.py#L65) | `SigintSupervisor.request_force_stop_all` | `reason: str` | `tuple[ExecutionAttempt[object], ...]` | Immediately request force-stop on a stable snapshot of live attempts. |
-| [sigint_supervisor.py](sigint_supervisor.py#L78) | `SigintSupervisor.wait_for_stop_all` | `attempts: Iterable[ExecutionAttempt[object]], reason: str` | `None` | Wait boundedly and persist interruption for each unfinished worker. |
-| [sigint_supervisor.py](sigint_supervisor.py#L89) | `SigintSupervisor.force_stop_all` | `reason: str` | `None` | Request and then boundedly await every live attempt before exit. |
-| [sigint_supervisor.py](sigint_supervisor.py#L99) | `SigintSupervisor._receive` | `_signum: int, _frame: object` | `None` | Mark SIGINT pending without performing locks, joins, or disk I/O. |
+| [reconcile.py](reconcile.py#L56) | `_notice` | `subject: str, exc: BaseException` | `None` | Report one repaired inconsistency without claiming isolation. |
+| [reconcile.py](reconcile.py#L67) | `_validate_checkpoint` | `attempt_root: Path, manifest: dict[str, Any]` | `None` | Reject an unusable manifest checkpoint pointer before rewriting it. |
+| [reconcile.py](reconcile.py#L110) | `_repair_manifest` | `manifest: dict[str, Any], status: dict[str, Any], previous_state: Any` | `dict[str, Any]` | Project authoritative TraceStore lifecycle facts onto one manifest. |
+| [reconcile.py](reconcile.py#L136) | `_reconcile_manifest` | `manifest_path: Path, manifest: dict[str, Any]` | `tuple[str, bool, bool]` | Reconcile one manifest and return ``(execution_id, changed, interrupted)``. |
+| [reconcile.py](reconcile.py#L227) | `reconcile_startup_attempts` | `state_root: Path` | `ReconciliationReport` | Reconcile manifests against each Session's authoritative TraceStore. |
+| [reconcile.py](reconcile.py#L285) | `reconcile_interrupted_attempts` | `state_root: Path` | `tuple[str, ...]` | Return execution ids whose manifests were reconciled during this pass. |
+| [sigint_supervisor.py](sigint_supervisor.py#L37) | `SigintSupervisor.note_sigint` | `None` | `None` | Mark SIGINT pending without performing locks, joins, or disk I/O. |
+| [sigint_supervisor.py](sigint_supervisor.py#L41) | `SigintSupervisor.take_pending` | `None` | `bool` | Consume one pending SIGINT receipt outside the signal callback. |
+| [sigint_supervisor.py](sigint_supervisor.py#L52) | `SigintSupervisor.request_force_stop_all` | `reason: str` | `tuple[ExecutionAttempt[object], ...]` | Immediately request force-stop on a stable snapshot of live attempts. |
+| [sigint_supervisor.py](sigint_supervisor.py#L65) | `SigintSupervisor.wait_for_stop_all` | `attempts: Iterable[ExecutionAttempt[object]], reason: str` | `None` | Wait boundedly and persist interruption for each unfinished worker. |
+| [sigint_supervisor.py](sigint_supervisor.py#L76) | `SigintSupervisor.force_stop_all` | `reason: str` | `None` | Request and then boundedly await every live attempt before exit. |
 | [state.py](state.py#L54) | `is_active_state` | `state: ExecutionState \| str` | `bool` | Return whether ``state`` still represents live work. |
-| [trace_buffer.py](trace_buffer.py#L79) | `TraceBuffer.append` | `record: Mapping[str, object]` | `None` | Accept a delta and annotate its nested data with stream/byte cursors. |
-| [trace_buffer.py](trace_buffer.py#L143) | `TraceBuffer._flush_locked` | `None` | `None` | Commit pending batches while holding _lock, clearing only successes. |
-| [trace_buffer.py](trace_buffer.py#L160) | `TraceBuffer.flush` | `None` | `None` | Commit every pending byte or raise the retained/store write failure. |
-| [trace_buffer.py](trace_buffer.py#L171) | `TraceBuffer.close` | `None` | `None` | Flush the tail and stop the timer; repeated successful closes are safe. |
-| [trace_buffer.py](trace_buffer.py#L188) | `TraceBuffer._run` | `None` | `None` | Flush on the timer until stopped or the first store error is retained. |
+| [trace_buffer.py](trace_buffer.py#L160) | `TraceBuffer.append` | `record: Mapping[str, object]` | `None` | Accept a delta and annotate its nested data with stream/byte cursors. |
+| [trace_buffer.py](trace_buffer.py#L236) | `TraceBuffer._drop_locked` | `key: StreamKey, data: JsonObject, size: int` | `None` | Annotate a delta whose stream the store can no longer accept. |
+| [trace_buffer.py](trace_buffer.py#L251) | `TraceBuffer._fits_locked` | `size: int` | `bool` | Report whether ``size`` fits without waiting for a flush to drain. |
+| [trace_buffer.py](trace_buffer.py#L265) | `TraceBuffer._reserve_locked` | `size: int` | `None` | Wait for capacity, releasing ``_lock``, before accepting ``size``. |
+| [trace_buffer.py](trace_buffer.py#L304) | `TraceBuffer._require_writable_locked` | `None` | `None` | Reject new deltas once the buffer is closing or closed. |
+| [trace_buffer.py](trace_buffer.py#L314) | `TraceBuffer._open_stream_once` | `key: StreamKey, attempt: str, channel: str, tool: str \| None` | `None` | Commit this stream's durable header exactly once, outside _lock. |
+| [trace_buffer.py](trace_buffer.py#L355) | `TraceBuffer._start_writer` | `None` | `None` | Start the single timer thread outside _lock, at most once. |
+| [trace_buffer.py](trace_buffer.py#L373) | `TraceBuffer._flush_pending` | `None` | `None` | Commit pending batches while holding ``_write_lock`` alone. |
+| [trace_buffer.py](trace_buffer.py#L405) | `TraceBuffer._commit_pending_locked` | `None` | `None` | Commit every pending batch in revision order. |
+| [trace_buffer.py](trace_buffer.py#L442) | `TraceBuffer._discard_rejected` | `key: StreamKey, size: int, exc: BaseException` | `None` | Drop one refused batch, release its bytes and mark the stream dead. |
+| [trace_buffer.py](trace_buffer.py#L459) | `TraceBuffer.flush` | `None` | `None` | Commit every pending byte or raise the store write failure. |
+| [trace_buffer.py](trace_buffer.py#L469) | `TraceBuffer.close` | `None` | `None` | Flush the tail and stop the timer; repeated successful closes are safe. |
+| [trace_buffer.py](trace_buffer.py#L511) | `TraceBuffer._run` | `None` | `None` | Flush on the timer until stopped, retrying after store errors. |
 | [trace_codec.py](trace_codec.py#L13) | `request_node_id` | `section: str, parent_id: str \| None, content_id: str` | `str` | Return the content-addressed identity of one request-prefix node. |
 | [trace_codec.py](trace_codec.py#L26) | `canonical` | `value: object` | `bytes` | Encode compact UTF-8 JSON with ordered arrays and sorted object keys. |
 | [trace_ingest.py](trace_ingest.py#L26) | `TraceWriter.put` | `db: sqlite3.Connection, value: object, media_type: str` | `str` | Store immutable content and return its media-aware hash identity. |
@@ -125,7 +135,7 @@ SQL/哈希/请求链和失败恢复验证见 test_trace_store.py；字节流并�
 | [trace_ingest.py](trace_ingest.py#L73) | `_short_scalar` | `value: JsonValue` | `bool` | Return whether a JSON scalar fits the 256-byte metadata budget. |
 | [trace_ingest.py](trace_ingest.py#L84) | `_request_chain` | `db: sqlite3.Connection, store: TraceWriter, section: str, items: list[JsonObject]` | `tuple[str \| None, int]` | Persist one prefix-sharing request chain and return its head and length. |
 | [trace_ingest.py](trace_ingest.py#L106) | `ingest` | `store: TraceWriter, db: sqlite3.Connection, execution: str, etype: str, data: JsonObject \| None, agent: str, usage: dict[str, int] \| None, duration: float \| None` | `tuple[TraceLinks, JsonObject, JsonObject]` | Apply an observed fact and split its event index from large content. |
-| [trace_ingest.py](trace_ingest.py#L326) | `finish_attempt` | `store: TraceWriter, db: sqlite3.Connection, attempt: str, state: AttemptTerminalState, data: JsonObject` | `None` | Settle one dispatch and its streams inside the current write transaction. |
+| [trace_ingest.py](trace_ingest.py#L330) | `finish_attempt` | `store: TraceWriter, db: sqlite3.Connection, attempt: str, state: AttemptTerminalState, data: JsonObject` | `None` | Settle one dispatch and its streams inside the current write transaction. |
 | [trace_store.py](trace_store.py#L76) | `TraceStore.connection` | `write: bool` | `Iterator[sqlite3.Connection]` | Open a short read snapshot or serialized write transaction; always close it. |
 | [trace_store.py](trace_store.py#L93) | `TraceStore.put` | `db: sqlite3.Connection, value: object, media_type: str` | `str` | Deduplicate canonical content without mutating existing blocks; return its hash. |
 | [trace_store.py](trace_store.py#L113) | `TraceStore._raw` | `row: sqlite3.Row` | `bytes` | Decode bounded content and verify codec length and media-aware SHA-256. |
@@ -153,18 +163,19 @@ SQL/哈希/请求链和失败恢复验证见 test_trace_store.py；字节流并�
 
 | Source | Class | Constructor / field input types | Base(s) | Semantics |
 |---|---|---|---|---|
-| [checkpoint_store.py](checkpoint_store.py#L83) | `CheckpointStore` | `attempt_root: Path, journal: ExecutionJournal` | `object` | Commit one generation payload through one journal event. |
-| [execution_attempt.py](execution_attempt.py#L27) | `ExecutionAttempt` | `session_id: str, attempt: int, root: Path` | `Generic[ResultT]` | Own the complete lifecycle of one concrete execution attempt. |
+| [checkpoint_store.py](checkpoint_store.py#L110) | `CheckpointStore` | `attempt_root: Path, journal: ExecutionJournal` | `object` | Commit one generation payload through one journal event. |
+| [execution_attempt.py](execution_attempt.py#L28) | `ExecutionAttempt` | `session_id: str, attempt: int, root: Path` | `Generic[ResultT]` | Own the complete lifecycle of one concrete execution attempt. |
 | [journal.py](journal.py#L6) | `ExecutionJournal` | `path: Path, execution_id: str, store: Any, create: Any` | `object` | Provide `ExecutionJournal` behavior. |
 | [journal_tail.py](journal_tail.py#L7) | `JournalPage` | `events: tuple[dict[str, object], ...], next_before: int \| None, has_more: bool` | `object` | Provide `JournalPage` behavior. |
 | [notice.py](notice.py#L13) | `RuntimeSeverity` | `None` | `StrEnum` | User-visible severity carried by a runtime notice. |
 | [notice.py](notice.py#L21) | `RuntimeNotice` | `severity: RuntimeSeverity, code: str, source: str, message: str, agent: str, details: dict[str, Any]` | `object` | One structured, non-terminal notice persisted in an attempt journal. |
 | [reconcile.py](reconcile.py#L31) | `ReconciliationReport` | `reconciled: tuple[str, ...], interrupted: tuple[str, ...]` | `object` | Outcome of one startup reconciliation pass. |
-| [sigint_supervisor.py](sigint_supervisor.py#L12) | `SigintSupervisor` | `live_attempts: Callable[[], Iterable[ExecutionAttempt[object]]], deadline_seconds: float` | `object` | Translate Ctrl+C into a bounded forced shutdown of Session attempts. |
+| [sigint_supervisor.py](sigint_supervisor.py#L11) | `SigintSupervisor` | `live_attempts: Callable[[], Iterable[ExecutionAttempt[object]]], deadline_seconds: float` | `object` | Translate Ctrl+C into a bounded forced shutdown of Session attempts. |
 | [state.py](state.py#L9) | `ExecutionState` | `None` | `StrEnum` | Canonical lifecycle states written by an execution attempt. |
 | [state.py](state.py#L68) | `ExecutionSnapshot` | `session_id: str, execution_id: str \| None, attempt: int, state: ExecutionState, started_at: float \| None, finished_at: float \| None, error: str \| None` | `object` | Immutable process-local projection of one attempt lifecycle. |
-| [trace_buffer.py](trace_buffer.py#L25) | `_StreamHead` | `stream_id: str, live_bytes: int, revision: int` | `object` | Local stream identity, published byte position and committed revision. |
-| [trace_buffer.py](trace_buffer.py#L37) | `TraceBuffer` | `store: TraceStore, execution_id: str, flush_interval: float, flush_at: int` | `object` | Serialize per-stream batches with timer flushes and synchronous backpressure. |
+| [trace_buffer.py](trace_buffer.py#L29) | `_StreamHead` | `stream_id: str, live_bytes: int, revision: int, rejected: bool` | `object` | Local stream identity, published byte position and committed revision. |
+| [trace_buffer.py](trace_buffer.py#L45) | `_StreamOpen` | `None` | `object` | Reservation for one in-flight stream header. |
+| [trace_buffer.py](trace_buffer.py#L61) | `TraceBuffer` | `store: TraceStore, execution_id: str, flush_interval: float, flush_at: int, max_pending: int \| None, reserve_timeout: float` | `object` | Serialize per-stream batches with timer flushes and synchronous backpressure. |
 | [trace_ingest.py](trace_ingest.py#L19) | `TraceWriter` | `None` | `Protocol` | Storage operations used inside ingestion's caller-owned transaction. |
 | [trace_ingest.py](trace_ingest.py#L44) | `TraceLinks` | `invocation_id: str, call_id: str, attempt_id: str, tool_id: str` | `TypedDict` | Canonical entity identities attached to one durable event row. |
 | [trace_store.py](trace_store.py#L25) | `TraceStore` | `root: Path, session_id: str \| None, create: bool` | `object` | One Session's trace; opening a reader never creates or migrates data. |

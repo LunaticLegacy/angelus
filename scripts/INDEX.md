@@ -202,6 +202,7 @@ python scripts/check_sidebar_navigation_browser.py
 | [benchmark_trace_store.py](benchmark_trace_store.py#L14) | `main` | `None` | `Any` | Implement `main`. |
 | [build_backend.py](build_backend.py#L19) | `add_data` | `source: Path, destination: str` | `str` | Return PyInstaller's platform-native source/destination argument. |
 | [build_backend.py](build_backend.py#L24) | `main` | `None` | `None` | Package the backend and install the resulting sidecar for Tauri. |
+| [check-frontend-syntax.mjs](check-frontend-syntax.mjs#L17) | `collect` | `directory: unknown` | `unknown` | Perform the browser runtime operation: collect. |
 | [check-model-picker.mjs](check-model-picker.mjs#L7) | `element` | `None` | `unknown` | Perform the browser runtime operation: element. |
 | [check_agent_workspace_browser.py](check_agent_workspace_browser.py#L15) | `freeport` | `None` | `Any` | Implement `freeport`. |
 | [check_agent_workspace_browser.py](check_agent_workspace_browser.py#L20) | `req` | `url: Any, data: Any, method: Any` | `Any` | Implement `req`. |
@@ -213,22 +214,22 @@ python scripts/check_sidebar_navigation_browser.py
 | [check_context_reader_browser.py](check_context_reader_browser.py#L26) | `req` | `url: Any, data: Any, method: Any` | `Any` | Implement `req`. |
 | [check_dual_pane_browser.py](check_dual_pane_browser.py#L21) | `freeport` | `None` | `Any` | Implement `freeport`. |
 | [check_dual_pane_browser.py](check_dual_pane_browser.py#L27) | `req` | `url: Any, data: Any, method: Any` | `Any` | Implement `req`. |
-| [check_i18n_coverage.py](check_i18n_coverage.py#L40) | `read_locales` | `None` | `Any` | Implement `read_locales`. |
-| [check_i18n_coverage.py](check_i18n_coverage.py#L61) | `i18n_runtime_ids` | `None` | `Any` | Implement `i18n_runtime_ids`. |
-| [check_i18n_coverage.py](check_i18n_coverage.py#L79) | `TemplateScanner.inside_skipped` | `None` | `Any` | Implement `TemplateScanner.inside_skipped`. |
-| [check_i18n_coverage.py](check_i18n_coverage.py#L82) | `TemplateScanner.inside_language_select` | `None` | `Any` | Implement `TemplateScanner.inside_language_select`. |
-| [check_i18n_coverage.py](check_i18n_coverage.py#L85) | `TemplateScanner.record` | `kind: Any, text: Any` | `Any` | Implement `TemplateScanner.record`. |
-| [check_i18n_coverage.py](check_i18n_coverage.py#L93) | `TemplateScanner.scan_attrs` | `values: Any, node: Any` | `Any` | Implement `TemplateScanner.scan_attrs`. |
-| [check_i18n_coverage.py](check_i18n_coverage.py#L107) | `TemplateScanner.handle_starttag` | `tag: Any, attrs: Any` | `Any` | Implement `TemplateScanner.handle_starttag`. |
-| [check_i18n_coverage.py](check_i18n_coverage.py#L122) | `TemplateScanner.handle_startendtag` | `tag: Any, attrs: Any` | `Any` | Implement `TemplateScanner.handle_startendtag`. |
-| [check_i18n_coverage.py](check_i18n_coverage.py#L127) | `TemplateScanner.handle_endtag` | `tag: Any` | `Any` | Implement `TemplateScanner.handle_endtag`. |
-| [check_i18n_coverage.py](check_i18n_coverage.py#L133) | `TemplateScanner.handle_data` | `data: Any` | `Any` | Implement `TemplateScanner.handle_data`. |
-| [check_i18n_coverage.py](check_i18n_coverage.py#L146) | `extract_js_literals` | `source: Any` | `Any` | Return (line, decoded_literal) for every JS string/template literal. |
-| [check_i18n_coverage.py](check_i18n_coverage.py#L274) | `runtime_js_files` | `None` | `Any` | Implement `runtime_js_files`. |
-| [check_i18n_coverage.py](check_i18n_coverage.py#L284) | `area_for` | `relative: Any` | `Any` | Implement `area_for`. |
-| [check_i18n_coverage.py](check_i18n_coverage.py#L316) | `build_report` | `None` | `Any` | Implement `build_report`. |
-| [check_i18n_coverage.py](check_i18n_coverage.py#L445) | `render_module` | `report: Any` | `Any` | Implement `render_module`. |
-| [check_i18n_coverage.py](check_i18n_coverage.py#L452) | `main` | `argv: Any` | `Any` | Implement `main`. |
+| [check_i18n_coverage.py](check_i18n_coverage.py#L44) | `read_locales` | `None` | `Any` | Implement `read_locales`. |
+| [check_i18n_coverage.py](check_i18n_coverage.py#L65) | `i18n_runtime_ids` | `None` | `Any` | Implement `i18n_runtime_ids`. |
+| [check_i18n_coverage.py](check_i18n_coverage.py#L84) | `TemplateScanner.inside_skipped` | `None` | `Any` | Implement `TemplateScanner.inside_skipped`. |
+| [check_i18n_coverage.py](check_i18n_coverage.py#L87) | `TemplateScanner.inside_language_select` | `None` | `Any` | Implement `TemplateScanner.inside_language_select`. |
+| [check_i18n_coverage.py](check_i18n_coverage.py#L90) | `TemplateScanner.record` | `kind: Any, text: Any` | `Any` | Implement `TemplateScanner.record`. |
+| [check_i18n_coverage.py](check_i18n_coverage.py#L99) | `TemplateScanner.scan_attrs` | `values: Any, node: Any` | `Any` | Implement `TemplateScanner.scan_attrs`. |
+| [check_i18n_coverage.py](check_i18n_coverage.py#L113) | `TemplateScanner.handle_starttag` | `tag: Any, attrs: Any` | `Any` | Implement `TemplateScanner.handle_starttag`. |
+| [check_i18n_coverage.py](check_i18n_coverage.py#L128) | `TemplateScanner.handle_startendtag` | `tag: Any, attrs: Any` | `Any` | Implement `TemplateScanner.handle_startendtag`. |
+| [check_i18n_coverage.py](check_i18n_coverage.py#L133) | `TemplateScanner.handle_endtag` | `tag: Any` | `Any` | Implement `TemplateScanner.handle_endtag`. |
+| [check_i18n_coverage.py](check_i18n_coverage.py#L139) | `TemplateScanner.handle_data` | `data: Any` | `Any` | Implement `TemplateScanner.handle_data`. |
+| [check_i18n_coverage.py](check_i18n_coverage.py#L152) | `extract_js_literals` | `source: Any` | `Any` | Return (line, decoded_literal) for every JS string/template literal. |
+| [check_i18n_coverage.py](check_i18n_coverage.py#L280) | `runtime_js_files` | `None` | `Any` | Implement `runtime_js_files`. |
+| [check_i18n_coverage.py](check_i18n_coverage.py#L290) | `area_for` | `relative: Any` | `Any` | Implement `area_for`. |
+| [check_i18n_coverage.py](check_i18n_coverage.py#L322) | `build_report` | `None` | `Any` | Implement `build_report`. |
+| [check_i18n_coverage.py](check_i18n_coverage.py#L465) | `render_module` | `report: Any` | `Any` | Implement `render_module`. |
+| [check_i18n_coverage.py](check_i18n_coverage.py#L472) | `main` | `argv: Any` | `Any` | Implement `main`. |
 | [check_integrations_settings_browser.py](check_integrations_settings_browser.py#L21) | `freeport` | `None` | `Any` | Implement `freeport`. |
 | [check_integrations_settings_browser.py](check_integrations_settings_browser.py#L27) | `req` | `url: Any, data: Any, method: Any` | `Any` | Implement `req`. |
 | [check_project_membership_browser.py](check_project_membership_browser.py#L21) | `freeport` | `None` | `Any` | Implement `freeport`. |
@@ -337,7 +338,7 @@ python scripts/check_sidebar_navigation_browser.py
 
 | Source | Class | Constructor / field input types | Base(s) | Semantics |
 |---|---|---|---|---|
-| [check_i18n_coverage.py](check_i18n_coverage.py#L70) | `TemplateScanner` | `runtime_ids: Any` | `HTMLParser` | Provide `TemplateScanner` behavior. |
+| [check_i18n_coverage.py](check_i18n_coverage.py#L74) | `TemplateScanner` | `runtime_ids: Any, file: Any` | `HTMLParser` | Provide `TemplateScanner` behavior. |
 | [check_sql_binding.py](check_sql_binding.py#L117) | `Violation` | `path: str, line: int, rule: int, message: str` | `object` | One rule breach, located by file and line. |
 | [check_sql_binding.py](check_sql_binding.py#L130) | `_Scope` | `assignments: dict[str, list[tuple[int, ast.expr]]] \| None, parent: '_Scope \| None'` | `object` | Name bindings visible at a line, chained to the enclosing scope. |
 | [check_sql_binding.py](check_sql_binding.py#L197) | `_FileChecker` | `path: Path, tree: ast.Module` | `object` | Walk one module and apply the four rules to every SQL call site. |
