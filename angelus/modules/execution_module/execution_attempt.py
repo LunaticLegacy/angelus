@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 import threading
 import time
 import uuid
@@ -73,6 +74,9 @@ class ExecutionAttempt(Generic[ResultT]):
             _terminal_committed: Gate that lets exactly one of the worker
                 terminal section and ``mark_interrupted`` decide the terminal
                 lifecycle fact; the winner persists outside ``_lock``.
+            _pending_terminal_event: Terminal journal fact that could not be
+                committed yet; retried by the worker terminal section and
+                converged by startup reconciliation if the process exits.
             _lifecycle_lock: Re-entrant lock that orders one lifecycle fact's
                 state transition against its journal append, so the durable
                 event order still matches the in-memory state order while
@@ -110,6 +114,8 @@ class ExecutionAttempt(Generic[ResultT]):
         self._done = threading.Event()
         # Single-winner gate for the terminal lifecycle fact; set under _lock.
         self._terminal_committed = False
+        # Terminal fact whose append failed; retried, never silently dropped.
+        self._pending_terminal_event: tuple[str, dict[str, Any]] | None = None
         # Token deltas are live transport events, not durable replay facts.
         self._ephemeral_events: list[dict[str, Any]] = []
         self._ephemeral_sequence = 0
@@ -405,6 +411,56 @@ class ExecutionAttempt(Generic[ResultT]):
         with self._lock:
             return self.checkpoints.commit(generation, reason=reason, run_graph=run_graph, recovery=recovery)
 
+    def _commit_terminal_event(
+        self,
+        event_type: str,
+        payload: dict[str, Any],
+        *,
+        state_on_failure: ExecutionState | None = None,
+    ) -> bool:
+        """Append the terminal lifecycle fact, keeping it pending on failure.
+
+        A terminal fact must never be dropped by one failed append: the
+        pending copy is retried by the worker terminal section when the host
+        interrupted the attempt first, and startup reconciliation converges
+        the still-active trace row if the process exits before any retry.
+        The caller must hold ``_lifecycle_lock`` so the fact stays ordered
+        after any earlier lifecycle event.
+
+        Args:
+            event_type: Terminal journal event type, e.g. ``execution_failed``.
+            payload: Event payload recorded in the journal.
+            state_on_failure: Lifecycle state projected when the append fails,
+                or ``None`` to keep the already committed in-memory state.
+
+        Returns:
+            ``True`` only when the fact is durably committed.
+        """
+        try:
+            self.journal.append(event_type, payload)
+        except Exception as exc:
+            with self._lock:
+                self._pending_terminal_event = (event_type, payload)
+                if state_on_failure is not None:
+                    self._state = state_on_failure
+            self._record_terminal_failure("TraceCommitError", exc)
+            return False
+        with self._lock:
+            self._pending_terminal_event = None
+        return True
+
+    def _record_terminal_failure(self, label: str, exc: BaseException) -> None:
+        """Keep one failed terminal persistence step visible without raising."""
+        detail = str(exc).strip() or type(exc).__name__
+        with self._lock:
+            self._error = f"{self._error or ''}; {label}: {detail}".lstrip("; ")
+        print(
+            f"Angelus: execution {self.execution_id} {label}: "
+            f"{type(exc).__name__}: {detail}",
+            file=sys.stderr,
+            flush=True,
+        )
+
     def mark_interrupted(self, reason: str) -> None:
         """Persist an unconfirmed terminal when host shutdown exceeds deadline.
 
@@ -430,8 +486,16 @@ class ExecutionAttempt(Generic[ResultT]):
                 self._error = f"{reason}; TraceFlushError: {exc}"
         with self._lifecycle_lock:
             # Ordered with the other lifecycle facts, with _lock released.
-            self.journal.append("execution_interrupted", {"reason": reason})
-        self._write_manifest()
+            # A failed append neither escapes into host shutdown nor drops
+            # the terminal fact: it stays pending for the worker terminal
+            # section and for startup reconciliation. The manifest is
+            # projected regardless, so it never keeps claiming an active
+            # state while the in-memory attempt is already interrupted.
+            self._commit_terminal_event("execution_interrupted", {"reason": reason})
+        try:
+            self._write_manifest()
+        except Exception as exc:
+            self._record_terminal_failure("ManifestWriteError", exc)
 
     def _run(self, operation: Callable[[ExecutionController], ResultT]) -> None:
         """Run operation and publish one mutually exclusive terminal outcome.
@@ -472,17 +536,24 @@ class ExecutionAttempt(Generic[ResultT]):
                                       ExecutionState.FAILED:'execution_failed'}[self._state]
                         terminal_error = self._error
                 if event_type is not None:
-                    try:
-                        # _lock released: the terminal fact is appended under
-                        # _lifecycle_lock so an earlier stop_requested cannot be
-                        # overtaken by this terminal event.
-                        self.journal.append(event_type, {'error':terminal_error} if terminal_error else {})
-                    except Exception as commit_error:
-                        # A failed trace commit must never leave a successful
-                        # status in the independently readable manifest.
-                        with self._lock:
-                            self._state = ExecutionState.FAILED
-                            self._error = f'{self._error or ""}; TraceCommitError: {commit_error}'.lstrip('; ')
+                    # _lock released: the terminal fact is appended under
+                    # _lifecycle_lock so an earlier stop_requested cannot be
+                    # overtaken by this terminal event. A failed trace commit
+                    # must never leave a successful status in the independently
+                    # readable manifest, so it downgrades the state and keeps
+                    # the fact pending instead of dropping it.
+                    self._commit_terminal_event(
+                        event_type,
+                        {'error':terminal_error} if terminal_error else {},
+                        state_on_failure=ExecutionState.FAILED,
+                    )
+                else:
+                    with self._lock:
+                        pending = self._pending_terminal_event
+                    if pending is not None:
+                        # An interruption whose append failed before the worker
+                        # returned gets its second commit attempt here.
+                        self._commit_terminal_event(*pending)
             try:
                 self._stream.close()
             except Exception as close_error:

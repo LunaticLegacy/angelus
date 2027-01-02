@@ -60,6 +60,8 @@ MAX_COMMAND_CHARS = 32_000
 STREAM_CHUNK_BYTES = 65_536
 MAX_INPUT_CHARS = 16_000
 INPUT_WRITE_TIMEOUT_SECONDS = 1.0
+# Windows ``select`` accepts sockets only, so a blocked stdin pipe is polled.
+WRITE_POLL_SECONDS = 0.01
 PTY_COLS = 120
 PTY_ROWS = 32
 INPUT_MODES = ("none", "pipe", "pty")
@@ -1216,6 +1218,9 @@ class TaskService:
     def _write_fd(fd: int, data: bytes) -> int | None:
         """Write bytes to a non-blocking descriptor, waiting for writability.
 
+        Windows ``select`` accepts sockets only, so waiting for a pipe to
+        become writable falls back to polling there.
+
         Args:
             fd: Non-blocking write descriptor.
             data: Encoded payload.
@@ -1231,12 +1236,18 @@ class TaskService:
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 break
-            try:
-                _, ready, _ = select.select([], [fd], [], remaining)
-            except (OSError, ValueError):
-                break
-            if not ready:
-                continue
+            if os.name == "nt":
+                # ``select`` on Windows accepts sockets only, so a task
+                # stdin pipe can never report writability there. Sleep
+                # briefly and retry the write instead.
+                time.sleep(min(WRITE_POLL_SECONDS, remaining))
+            else:
+                try:
+                    _, ready, _ = select.select([], [fd], [], remaining)
+                except (OSError, ValueError):
+                    break
+                if not ready:
+                    continue
             try:
                 count = os.write(fd, view)
             except BlockingIOError:
@@ -1634,7 +1645,9 @@ class TaskService:
                     handle, chunk, written, limit
                 )
                 truncated = truncated or extra
-        except OSError:
+        except (OSError, ValueError):
+            # ``ValueError`` means the worker closed the capture file after a
+            # join timeout; the task is already finished, so drop the rest.
             pass
         finally:
             try:
@@ -1687,6 +1700,8 @@ class TaskService:
                     handle, chunk, written, limit
                 )
                 truncated = truncated or extra
+        except (OSError, ValueError):
+            pass
         finally:
             try:
                 handle.close()
@@ -1704,9 +1719,13 @@ class TaskService:
         if process.poll() is not None:
             return
         if os.name == "nt":
+            # Windows console children have no graceful stop: ``taskkill``
+            # without ``/F`` only posts WM_CLOSE to GUI windows, and
+            # ``Popen.terminate`` stops the shell while the real command keeps
+            # running with its pipes open. Kill the whole tree instead.
             try:
                 subprocess.run(
-                    ["taskkill", "/PID", str(process.pid), "/T"],
+                    ["taskkill", "/PID", str(process.pid), "/T", "/F"],
                     stdout=subprocess.DEVNULL,
                     stderr=subprocess.DEVNULL,
                     timeout=2,
@@ -1715,7 +1734,7 @@ class TaskService:
             except (OSError, subprocess.SubprocessError):
                 pass
             try:
-                process.terminate()
+                process.kill()
             except OSError:
                 pass
             return

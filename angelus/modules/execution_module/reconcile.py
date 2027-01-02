@@ -53,6 +53,17 @@ def _warning(subject: str, exc: BaseException) -> None:
     )
 
 
+def _notice(subject: str, exc: BaseException) -> None:
+    """Report one repaired inconsistency without claiming isolation."""
+    detail = str(exc).strip() or type(exc).__name__
+    print(
+        f"Angelus: startup reconciliation repaired {subject}: "
+        f"{type(exc).__name__}: {detail}",
+        file=sys.stderr,
+        flush=True,
+    )
+
+
 def _validate_checkpoint(attempt_root: Path, manifest: dict[str, Any]) -> None:
     """Reject an unusable manifest checkpoint pointer before rewriting it."""
     if "checkpoint" not in manifest:
@@ -147,11 +158,21 @@ def _reconcile_manifest(manifest_path: Path, manifest: dict[str, Any]) -> tuple[
     status = store.execution_status(execution_id)
     if status is None:
         raise ValueError("trace execution row is missing")
+    previous = manifest.get("state")
+    # A manifest that already claims a completed/stopped/failed lifecycle while
+    # the authoritative trace row is still active is what a failed terminal
+    # commit leaves behind; it must never be skipped silently.
+    terminal_claim = (
+        isinstance(previous, str) and previous in TERMINAL and previous != "interrupted"
+    )
     trace_state = status.get("state")
     if trace_state in TERMINAL:
-        pass
+        if terminal_claim:
+            # Already-terminal manifests are never rewritten from a terminal
+            # trace (fixtures and old stores may have projected terminal
+            # state independently); only an active trace contradicts them.
+            return execution_id, False, trace_state == "interrupted"
     elif trace_state in _TRACE_ACTIVE_STATES:
-        previous = manifest.get("state")
         journal = ExecutionJournal(
             attempt_root / "execution.events.ndjson",
             execution_id,
@@ -161,10 +182,18 @@ def _reconcile_manifest(manifest_path: Path, manifest: dict[str, Any]) -> tuple[
         journal.append(
             "execution_interrupted",
             {
-                "reason": "host_restart",
+                "reason": "trace_commit_failed" if terminal_claim else "host_restart",
                 "previous_state": previous if previous in _ACTIVE_STATES else trace_state,
             },
         )
+        if terminal_claim:
+            _notice(
+                f"session {session_id!r} execution {execution_id!r}",
+                ValueError(
+                    f"manifest claimed {previous!r} while the trace row was "
+                    f"{trace_state!r}; converged to interrupted"
+                ),
+            )
         status = store.execution_status(execution_id)
         if status is None or status.get("state") != "interrupted":
             raise ValueError("trace execution did not become interrupted")
@@ -181,6 +210,13 @@ def _reconcile_manifest(manifest_path: Path, manifest: dict[str, Any]) -> tuple[
     interrupted = trace_state == "interrupted"
     if changed:
         try:
+            # Startup reconciliation is the only production caller
+            # (``AngelusCore.__init__``) and it runs before this process can own
+            # an attempt, so no writer of this manifest exists yet: the repair
+            # is published without ``manifest_lock`` on purpose.  Taking the
+            # lock here alone would not buy a read-modify-write guarantee
+            # anyway, because the manifest was read before this point; a
+            # mid-run caller would have to re-read it inside the lock first.
             _write_json_atomically(manifest_path, updated)
         except Exception as exc:
             _warning(f"session {session_id!r} execution {execution_id!r}", exc)
@@ -193,7 +229,9 @@ def reconcile_startup_attempts(state_root: Path) -> ReconciliationReport:
 
     Active manifests whose trace is already terminal only repair the compact
     manifest, preserving any valid checkpoint and appending no duplicate
-    event. Active trace rows are interrupted once. Already interrupted
+    event. Active trace rows are interrupted once, including a trace row
+    left active by a terminal manifest whose commit never landed (that
+    inconsistency is repaired and reported). Already interrupted
     executions are included in ``interrupted`` on every pass so durable
     context reconciliation can finish after a crash between separate writes.
 
@@ -222,12 +260,10 @@ def reconcile_startup_attempts(state_root: Path) -> ReconciliationReport:
         if not isinstance(manifest, dict):
             _warning(label, ValueError("execution manifest must be an object"))
             continue
-        previous = manifest.get("state")
-        if previous != "interrupted" and previous not in _ACTIVE_STATES:
-            # Already-terminal completed/stopped/failed manifests are never
-            # rewritten from an active trace (fixtures and old stores may
-            # have projected terminal state independently).
-            continue
+        # A manifest that claims a terminal state while its trace row is
+        # still active is exactly what a failed terminal commit leaves
+        # behind, so every manifest is reconciled against its TraceStore and
+        # an already-consistent one simply needs no write.
         try:
             execution_id, changed, interrupted = _reconcile_manifest(
                 manifest_path, manifest

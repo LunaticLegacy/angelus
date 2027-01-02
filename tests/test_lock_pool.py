@@ -458,15 +458,16 @@ class RealPoolMigrationTests(unittest.TestCase):
         from angelus.modules.context_version_module import store as context_store
         from angelus.modules.execution_module import checkpoint_store
         from angelus.modules.file_module import file_service
-        from angelus.modules.session_memory_module import store as session_memory_store
 
+        # ``session_memory_module`` keeps no state-lock pool any more: its
+        # manifest and handoff writes serialize on the ``json_store`` writer
+        # leaf locks of the documents they publish.
         pools = (
             attachments._MANIFEST_LOCKS,
             console_state._CONSOLE_LOCKS,
             context_store._CONTEXT_LOCKS,
             checkpoint_store._MANIFEST_LOCKS,
             file_service._FILE_LOCKS,
-            session_memory_store._SESSION_LOCKS,
         )
         for pool in pools:
             self.assertIsInstance(pool, LockPool)

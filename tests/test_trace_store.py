@@ -188,8 +188,11 @@ class TraceStoreTests(unittest.TestCase):
         def run(_controller):
             attempt.journal.append('agent:remote_request',{**self.ids,'request_snapshot':self.request},agent='agent')
             attempt.publish_ephemeral('agent:stream_delta',self.delta()['data'],agent='agent')
-            attempt._stream._error=OSError('disk full')
-        attempt.start(run);self.assertTrue(attempt.wait(3))
+        # The store refuses the stream batch the delta belongs to: the failure is
+        # retryable in TraceBuffer, so it must still reach this attempt instead of
+        # being swallowed by a background flush.
+        with patch.object(attempt.trace,'append_chunk',side_effect=OSError('disk full')):
+            attempt.start(run);self.assertTrue(attempt.wait(3))
         self.assertEqual('failed',attempt.snapshot().state)
         self.assertIn('TraceFlushError',attempt.snapshot().error)
         self.assertEqual('execution_failed',list(attempt.journal.events())[-1]['type'])
@@ -260,8 +263,10 @@ class TraceFailureBoundaryTests(unittest.TestCase):
 
     def test_deadline_interruption_survives_background_flush_failure(self):
         with TemporaryDirectory() as directory:
-            attempt=ExecutionAttempt('s',1,Path(directory));attempt._stream._error=OSError('disk full')
-            attempt.mark_interrupted('deadline')
+            attempt=ExecutionAttempt('s',1,Path(directory))
+            # A failing tail flush must not stop the interruption from landing.
+            with patch.object(attempt._stream,'flush',side_effect=OSError('disk full')):
+                attempt.mark_interrupted('deadline')
             self.assertEqual('interrupted',attempt.snapshot().state)
             self.assertEqual('execution_interrupted',list(attempt.journal.events())[-1]['type'])
             self.assertIn('TraceFlushError',attempt.snapshot().error)

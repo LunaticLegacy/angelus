@@ -328,8 +328,14 @@ function _panelFieldControl(field) {
 /** Convert one host-owned input control to its manifest scalar type. */
 function _panelFieldValue(field, control) {
   if (field.type === "boolean") return control.checked;
-  if (field.type === "integer") return Number.parseInt(control.value, 10);
-  if (field.type === "number") return Number(control.value);
+  if (field.type === "integer" || field.type === "number") {
+    const raw = String(control.value ?? "").trim();
+    // A blank input stays blank: `Number("")` silently became 0 and
+    // `parseInt("")` became NaN, which made an optional numeric field either
+    // report 0 or permanently block submission.
+    if (!raw) return undefined;
+    return field.type === "integer" ? Number.parseInt(raw, 10) : Number(raw);
+  }
   return control.value;
 }
 
@@ -419,7 +425,20 @@ function _registerDeclarativePanel(plugin, panel) {
           const entry = fieldControls.get(field.key);
           if (!entry || entry.wrapper.hidden) continue;
           const value = currentValues[field.key];
-          if ((field.type === "integer" || field.type === "number") && !Number.isFinite(value)) {
+          const numeric = field.type === "integer" || field.type === "number";
+          if (numeric && value === undefined) {
+            // Blank input: an error only when the manifest says it is required
+            // (the browser already reports that through reportValidity), so an
+            // optional blank numeric field is omitted instead of blocking.
+            if (field.required === true) {
+              result.hidden = false;
+              result.dataset.tone = "error";
+              result.textContent = t("pluginHost.numberRequired", { field: field.title || field.key });
+              return;
+            }
+            continue;
+          }
+          if (numeric && !Number.isFinite(value)) {
             result.hidden = false;
             result.dataset.tone = "error";
             result.textContent = t("pluginHost.numberRequired", { field: field.title || field.key });

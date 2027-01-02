@@ -131,6 +131,7 @@ class SessionConsoleTests(unittest.TestCase):
             state = core.sessions.get("demo").console
             state.add_worker("first")
             state.add_worker("second")
+            state.add_connection("first", "second")
             state.router("first", ["second"])
             state.remove_worker("second")
             self.assertEqual(state.blueprint().routers["first"], [])

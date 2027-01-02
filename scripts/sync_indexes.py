@@ -153,7 +153,7 @@ def _python_symbols(path: Path, relative: Path) -> tuple[list[FunctionSymbol], l
     Returns:
         Function/method rows followed by class rows.
     """
-    tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+    tree = ast.parse(path.read_text(encoding="utf-8-sig"), filename=str(path))
     functions: list[FunctionSymbol] = []
     classes: list[ClassSymbol] = []
     for node in tree.body:

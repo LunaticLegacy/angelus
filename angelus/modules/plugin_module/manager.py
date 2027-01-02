@@ -11,6 +11,7 @@ import threading
 from types import ModuleType
 from typing import TYPE_CHECKING, Protocol
 
+from ..knowledge_module.retrieval import RetrievalService
 from ..tool_module import ToolCategory, ToolDefinition, ToolProviderRegistration, ToolRegistry
 from .manifest import ManifestError, load_manifest
 from .models import (
@@ -150,6 +151,7 @@ class PluginManager:
         tool_registry: ToolRegistry,
         development_root: Path | None = None,
         managed_root: Path | None = None,
+        retrieval: RetrievalService | None = None,
     ) -> None:
         """Create an initially unloaded plugin manager.
 
@@ -163,6 +165,8 @@ class PluginManager:
                 ``<state_root>/plugins``. Packages are scanned from its
                 ``package/`` subdirectory; registration records and plugin
                 runtime data stay beside that subdirectory, inside the home.
+            retrieval: Optional host retrieval service shared with Session
+                knowledge; a private service is created when omitted.
         """
         self.store = PluginStore(state_root, managed_root)
         self._tool_registry = tool_registry
@@ -176,6 +180,9 @@ class PluginManager:
         self._lock = threading.RLock()
         self._pending: dict[str, _PluginJob] = {}
         self._revision = 0
+        # One host retrieval service backs every plugin-visible index; each
+        # executing plugin receives a view scoped to ``plugin.<name>.``.
+        self._retrieval = retrieval if retrieval is not None else RetrievalService()
 
     @property
     def revision(self) -> int:
@@ -701,7 +708,12 @@ class PluginManager:
         try:
             spec.loader.exec_module(module)
             entrypoint = _entrypoint(module)
-            runtime = PluginRuntime(manifest, record.settings, str(self.store.data_root / record.id))
+            runtime = PluginRuntime(
+                manifest,
+                record.settings,
+                str(self.store.data_root / record.id),
+                retrieval=self._retrieval.scoped(f"plugin.{manifest.name}."),
+            )
             Path(runtime.state_path).mkdir(parents=True, exist_ok=True)
             entrypoint.setup(runtime)
             ui_actions = _validate_ui_actions(manifest, runtime.ui_actions)

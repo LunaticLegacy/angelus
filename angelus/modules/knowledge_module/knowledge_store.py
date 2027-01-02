@@ -1,7 +1,6 @@
 ﻿"""Small durable, session-local lexical knowledge base."""
 from __future__ import annotations
 
-from collections import Counter
 from dataclasses import dataclass
 import json
 from pathlib import Path
@@ -15,12 +14,12 @@ from ..settings_module.json_store import (
     read_json,
     write_json,
 )
+from .retrieval import Embedder, HashingEmbedder, RetrievalIndex, tokenize
 
 
 _MAX_DOCUMENT_BYTES = 256 * 1024
 _MAX_RESULT_BYTES = 24 * 1024
 _ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,119}$")
-_WORD_PATTERN = re.compile(r"[A-Za-z0-9_]+|[\u3400-\u9fff]")
 _SCHEMA_VERSION = 1
 
 
@@ -43,26 +42,26 @@ class KnowledgeBase:
 
 
 class KnowledgeStore:
-    """Own one session's explicit knowledge documents and lexical retrieval.
+    """Own one session's explicit knowledge documents and hybrid retrieval.
 
     Documents are deliberately stored separately from Agent context and task
     plans.  A model sees document text only after a successful explicit search
-    or read Tool invocation.
+    or read Tool invocation.  Ranking is BM25 over the tokenized title, tags,
+    and body plus a cosine term from the configured embedder.
     """
 
-    def __init__(self, root: Path) -> None:
+    def __init__(self, root: Path, embedder: Embedder | None = None) -> None:
         self._path = root / "knowledge" / "documents.json"
         # Leaf write lock shared by every owner of this document; it covers the
         # read-modify-write cycle only, so no state lock spans the fsync.
         self._write_lock = document_write_lock(self._path)
-
-    @staticmethod
-    def _terms(value: str) -> list[str]:
-        """Produce robust tokens for mixed Latin/CJK text without dependencies."""
-        tokens = [part.casefold() for part in _WORD_PATTERN.findall(value)]
-        cjk = [part for part in tokens if len(part) == 1 and "\u3400" <= part <= "\u9fff"]
-        tokens.extend("".join(cjk[index:index + 2]) for index in range(len(cjk) - 1))
-        return tokens
+        # Vectors come from the configured embedder; the hashing default needs
+        # no model download, so the hybrid path works offline.
+        self._embedder = embedder if embedder is not None else HashingEmbedder()
+        # Reusable hybrid index keyed by the document generation it was built
+        # from.  Rebuilding is a pure function of the durable document, so a
+        # racing rebuild is harmless and needs no lock of its own.
+        self._index: tuple[tuple[tuple[str, float], ...], RetrievalIndex] | None = None
 
     def _document(self) -> dict[str, KnowledgeDocument]:
         """Decode the knowledge document or reject an unsupported shape."""
@@ -126,6 +125,27 @@ class KnowledgeStore:
         except (TypeError, ValueError) as exc:
             raise ValueError(f"{field} must be an integer") from exc
 
+    def _retrieval_index(self, documents: dict[str, KnowledgeDocument]) -> RetrievalIndex:
+        """Return the hybrid index for one durable document generation.
+
+        Args:
+            documents: Current durable documents keyed by identifier.
+
+        Returns:
+            A cached index reused until any document generation changes.
+        """
+        generation = tuple((identifier, item.updated_at) for identifier, item in sorted(documents.items()))
+        cached = self._index
+        if cached is not None and cached[0] == generation:
+            return cached[1]
+        index = RetrievalIndex(embedder=self._embedder)
+        index.upsert(
+            (identifier, " ".join([item.title, " ".join(item.tags), item.content]))
+            for identifier, item in documents.items()
+        )
+        self._index = (generation, index)
+        return index
+
     def search(self, query: object, limit: object = 5) -> list[dict[str, object]]:
         """Return bounded ranked excerpts, never the entire corpus."""
         if not isinstance(query, str) or not query.strip():
@@ -133,34 +153,22 @@ class KnowledgeStore:
         limit = self._integer(limit, "limit")
         if not 1 <= limit <= 20:
             raise ValueError("limit must be between 1 and 20")
-        terms = self._terms(query)
-        if not terms:
+        if not tokenize(query):
             raise ValueError("query has no searchable terms")
         # Lock-free durable read: the document is published by an atomic
         # rename, and ranking never mutates it.
         documents = self._document()
-        ranked: list[tuple[float, str, KnowledgeDocument]] = []
-        required = Counter(terms)
-        for identifier, item in documents.items():
-            haystack = " ".join([item.title, " ".join(item.tags), item.content])
-            counts = Counter(self._terms(haystack))
-            matched = sum(min(counts[term], amount) for term, amount in required.items())
-            if not matched:
-                continue
-            score = matched / len(terms) + sum(min(counts[term], 4) for term in required) * 0.08
-            if query.casefold() in haystack.casefold():
-                score += 1.0
-            ranked.append((score, identifier, item))
-        ranked.sort(key=lambda value: (-value[0], value[1]))
+        hits = self._retrieval_index(documents).search(query, limit)
         results: list[dict[str, object]] = []
         used = 0
-        for score, identifier, item in ranked[:limit]:
+        for hit in hits:
+            item = documents[hit.id]
             excerpt = self._excerpt(item.content, query)
             candidate = {
-                "id": identifier,
+                "id": hit.id,
                 "title": item.title,
                 "tags": list(item.tags),
-                "score": round(score, 3),
+                "score": hit.score,
                 "excerpt": excerpt,
             }
             size = len(json.dumps(candidate, ensure_ascii=False).encode("utf-8"))

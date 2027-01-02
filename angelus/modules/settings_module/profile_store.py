@@ -124,6 +124,84 @@ class RunProfileStore:
         publish_json(self._session_path(session_id), {"schema_version": 2, "settings": override})
         return {"scope": "session", "inherits_default": False, "effective": override}
 
+    def remove_tool_grant_prefix(self, session_id: str, prefix: str) -> bool:
+        """Sparsely delete every tool/category grant inside one dotted namespace.
+
+        Only the Session's own override document is edited: ``effective()``
+        defaults are never materialized into it, so a Session that inherited
+        global defaults keeps inheriting, and a Session whose override held
+        nothing but the removed grants falls back to inheritance instead of
+        pinning a stale copy.  Sessions without an override, without
+        ``tool_permissions``, or without a matching grant are left untouched
+        and issue no write at all, so cleaning up one plugin costs one ``stat``
+        per Session rather than one durable write.
+
+        Args:
+            session_id: Session whose override may hold the grants.
+            prefix: Dotted tool namespace, e.g. ``plugin.<id>.``; the namespace
+                name without the trailing dot matches exactly as well.
+
+        Returns:
+            True when the Session override was changed (rewritten or removed),
+            False when nothing matched.
+
+        Raises:
+            ValueError: If the namespace, the Session id, or the stored
+                document is invalid.
+        """
+        namespace = prefix.rstrip(".")
+        if not namespace:
+            raise ValueError("prefix must be a non-empty tool namespace")
+        path = self._session_path(session_id)
+        # Read-modify-write shares the per-path writer lock with
+        # ``replace_session`` and ``clear_session``, so a concurrent full
+        # override is never partially overwritten by this sparse edit.
+        with document_write_lock(path):
+            if not path.exists():
+                # No override: the Session already inherits, nothing to clean.
+                return False
+            settings = dict(self._read(path))
+            permissions = settings.get("tool_permissions")
+            if not isinstance(permissions, dict):
+                return False
+            removed = False
+            for section in ("categories", "tools"):
+                grants = permissions.get(section)
+                if not isinstance(grants, dict):
+                    continue
+                kept = {
+                    key: value
+                    for key, value in grants.items()
+                    if key != namespace and not key.startswith(prefix)
+                }
+                if len(kept) == len(grants):
+                    continue
+                removed = True
+                if kept:
+                    permissions[section] = kept
+                else:
+                    permissions.pop(section, None)
+            if not removed:
+                return False
+            if permissions:
+                settings["tool_permissions"] = permissions
+            else:
+                # No other grant survived, so the whole section leaves the
+                # sparse override instead of being pinned as an empty object.
+                settings.pop("tool_permissions", None)
+            if not settings:
+                # Only the removed grants were overridden, so removing the
+                # document equals an empty override and additionally restores
+                # global-default inheritance.
+                path.unlink()
+                return True
+            # Validate the sparse remainder before it reaches the disk; the
+            # normalized copy is discarded because writing it would expand the
+            # override back into a complete profile.
+            self._validated(settings, partial=True)
+            publish_json(path, {"schema_version": 2, "settings": settings})
+            return True
+
     def clear_session(self, session_id: str) -> dict[str, Any]:
         """Remove override file so the Session again resolves global defaults.
 

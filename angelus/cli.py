@@ -59,15 +59,18 @@ def _cmd_web(args: argparse.Namespace, core: AngelusCore) -> NoReturn:
     app = FastAPI(title="Angelus")
     include_api_routes(app, core)
     class AngelusServer(uvicorn.Server):
-        """Keep Uvicorn's exit policy while notifying the Angelus core first."""
+        """Keep Uvicorn's exit policy while noting Ctrl+C for the core."""
 
         def handle_exit(self, sig: int, frame: object) -> None:
-            """Force-stop active executions before Uvicorn begins ASGI exit."""
+            """Record Ctrl+C receipt; the drain worker force-stops off-handler."""
             if sig == signal.SIGINT:
                 core.receive_sigint()
             super().handle_exit(sig, frame)
 
     config = uvicorn.Config(app, host=args.host, port=args.port)
+    # The host owns SIGINT (Uvicorn's capture_signals); this worker applies the
+    # durable force-stop that the signal-safe receipt cannot do inline.
+    core.start_signal_drain()
     try:
         AngelusServer(config).run()
     except KeyboardInterrupt:

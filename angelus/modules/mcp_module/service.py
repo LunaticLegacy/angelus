@@ -448,9 +448,16 @@ class MCPService:
         valid_servers, warnings = self._prepare_servers(servers)
         key = (session_id, fingerprint)
         bridge: MCPToolBridge | None = None
+        runtime: MCPRuntime | None = None
         if valid_servers:
             bridge = self._obtain_bridge(key, valid_servers, warnings)
         if bridge is not None:
+            runtime = self._runtimes.lookup(MCPRuntimeKey(key[0], key[1]))
+            if runtime is not None and runtime.bridge is not bridge:
+                # Only the generation that owns this bridge may be leased for
+                # its tool calls; a foreign instance is ignored and the call
+                # takes the plain path the closed bridge already rejects.
+                runtime = None
             warnings.extend(getattr(bridge, "warnings", ()))
         with self._warning_lock:
             if warnings:
@@ -506,7 +513,13 @@ class MCPService:
                             lambda _request: bridge.cancel_agent(agent_name)
                         )
                     try:
-                        return _handler(**arguments)
+                        if runtime is None:
+                            return _handler(**arguments)
+                        # The lease keeps a concurrent invalidation's drain
+                        # waiting for this call instead of cancelling it when
+                        # the transport closes.
+                        with runtime.lease():
+                            return _handler(**arguments)
                     finally:
                         unregister()
 
@@ -736,17 +749,24 @@ class MCPService:
     def _release_bridges(
         self, detached: _DetachedTransports, *, timeout: float = 5.0
     ) -> None:
-        """Close detached transports and drain detached runtimes outside every lock.
+        """Drain detached runtimes, then close detached transports, outside every lock.
+
+        Draining comes first because ``bridge.close`` cancels every in-flight
+        call of the transport, while ``runtime.drain`` waits for the tool-call
+        leases a running Agent holds.  Closing first would cancel the very call
+        the drain is supposed to let finish.
 
         Only the instances ``_detach_bridges`` returned are touched; the runtime
         registry is never scanned here, so a runtime that another attempt
         registers while this close is still joining the MCP event-loop thread
-        keeps running.
+        keeps running.  ``drain`` closes the bridge of its own runtime and
+        ``bridge.close`` is idempotent, so the second loop only closes bridges
+        that carried no runtime entry.
         """
-        for bridge in detached.bridges:
-            bridge.close(timeout=timeout)
         for runtime in detached.runtimes:
             runtime.drain(timeout=timeout)
+        for bridge in detached.bridges:
+            bridge.close(timeout=timeout)
 
     def invalidate(
         self,
@@ -788,7 +808,19 @@ class MCPToolProvider:
         role: str,
         agent_name: str | None = None,
     ) -> list[Tool]:
-        """Return the MCP tools bound to this Session and Agent."""
+        """Return the MCP tools bound to this Session and Agent.
+
+        The Session profile owns external-MCP authorization: a Session whose
+        ``mcp`` category is not granted receives no MCP tool at all, whatever
+        its bindings say.  Discovered MCP tool names are
+        ``mcp.<server>.<tool>`` and are therefore neither enumerable in a
+        persisted profile nor expressible as individual Tool grants, so the
+        category switch is the profile-level grant and per-tool narrowing stays
+        on the Session binding's own ``tools`` allowlist, which is a different
+        layer than the profile.
+        """
+        if "mcp" not in policy.categories:
+            return []
         return self._service.tools(
             session,
             role,

@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Callable, Literal, Protocol
+from typing import TYPE_CHECKING, Callable, Literal, Protocol
 
 from llmfetcher import Tool
 from llmfetcher.context_handlers import ContextProvider
 
 from ..tool_module import ToolPolicy
+
+if TYPE_CHECKING:
+    from ..knowledge_module.retrieval import RetrievalScope
 
 
 PluginKind = Literal["tool", "ui", "theme_pack"]
@@ -359,6 +362,8 @@ class PluginRuntime:
             than the source or managed package directory.
         contributions: Tool providers accumulated before the host publishes them.
         ui_actions: Transient UI action handlers accumulated before activation.
+        retrieval: Host-owned hybrid retrieval view scoped to this plugin's
+            index namespace, or ``None`` when the host runs without one.
     """
 
     plugin: PluginManifest
@@ -367,6 +372,7 @@ class PluginRuntime:
     contributions: list[PluginToolContribution] = field(default_factory=list)
     context_contributions: list[PluginContextContribution] = field(default_factory=list)
     ui_actions: list[PluginUiActionRegistration] = field(default_factory=list)
+    retrieval: "RetrievalScope | None" = None
 
     def register_tool_provider(self, contribution: PluginToolContribution) -> None:
         """Stage one Tool contribution for atomic publication after setup.

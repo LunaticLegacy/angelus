@@ -42,6 +42,19 @@ class _FakeStore:
             return sum(size for _, _, size in self.commits)
 
 
+class _SealingStore(_FakeStore):
+    """Fake store that can refuse one stream the way TraceStore seals bodies."""
+
+    def __init__(self, **options):
+        super().__init__(**options)
+        self.sealed = set()
+
+    def append_chunk(self, stream_id, raw, *, expected_revision):
+        if stream_id in self.sealed:
+            raise ValueError("stream is closed or revision changed")
+        super().append_chunk(stream_id, raw, expected_revision=expected_revision)
+
+
 def _record(attempt, text):
     return {"data": {"trace_attempt_id": attempt, "channel": "content", "delta": text}}
 
@@ -66,6 +79,8 @@ class TraceBufferBackpressureTests(unittest.TestCase):
         self.assertEqual(4000, TraceBuffer(_FakeStore(), "e", flush_at=1000)._max_pending)
         with self.assertRaises(ValueError):
             TraceBuffer(_FakeStore(), "e", max_pending=0)
+        with self.assertRaises(ValueError):
+            TraceBuffer(_FakeStore(), "e", reserve_timeout=0)
 
     def test_hard_ceiling_blocks_a_producer_queued_behind_a_slow_commit(self):
         gate = threading.Event()
@@ -120,6 +135,29 @@ class TraceBufferBackpressureTests(unittest.TestCase):
         self.assertEqual(5120, store.committed_bytes())
         buffer.close()
 
+    def test_oversized_fragment_never_admits_a_second_fragment(self):
+        gate = threading.Event()
+        store = _FakeStore(block=gate)
+        buffer = TraceBuffer(store, "e", flush_interval=60, flush_at=1024, max_pending=1024)
+        owner = threading.Thread(target=buffer.append, args=(_record("a", "x" * 4096),))
+        owner.start()
+        self.assertTrue(store.entered.wait(5), "owner never reached the store commit")
+
+        # Another oversized fragment must not ride along: the ceiling covers the
+        # one unsplittable fragment only, and everything else waits for a drain.
+        oversized = threading.Thread(target=buffer.append, args=(_record("b", "y" * 4096),))
+        oversized.start()
+        oversized.join(0.5)
+        self.assertTrue(oversized.is_alive(), "a second oversized fragment must wait")
+        self.assertEqual(4096, _pending_bytes(buffer))
+
+        gate.set()
+        for thread in (owner, oversized):
+            thread.join(10)
+            self.assertFalse(thread.is_alive())
+        self.assertEqual(8192, store.committed_bytes())
+        buffer.close()
+
     def test_concurrent_producers_never_exceed_the_hard_ceiling(self):
         store = _FakeStore(delay=0.002)
         buffer = TraceBuffer(store, "e", flush_interval=60, flush_at=1024, max_pending=2048)
@@ -156,8 +194,7 @@ class TraceBufferBackpressureTests(unittest.TestCase):
     def test_close_wakes_a_producer_waiting_for_capacity(self):
         store = _FakeStore(fail_times=1)
         buffer = TraceBuffer(store, "e", flush_interval=60, flush_at=1024, max_pending=1024)
-        # The first commit fails in the caller's stack, leaving the ceiling full
-        # while no background failure has been retained yet.
+        # The first commit fails in the caller's stack, leaving the ceiling full.
         with self.assertRaises(OSError):
             buffer.append(_record("a", "x" * 1024))
         self.assertEqual(1024, _pending_bytes(buffer))
@@ -200,9 +237,131 @@ class TraceBufferBackpressureTests(unittest.TestCase):
         waiter = threading.Thread(target=wait_for_capacity)
         waiter.start()
         waiter.join(10)
-        self.assertFalse(waiter.is_alive(), "a retained failure must wake a parked producer")
+        self.assertFalse(waiter.is_alive(), "a flush failure must wake a parked producer")
         self.assertEqual(1, len(errors))
         self.assertIsInstance(errors[0], RuntimeError)
         self.assertEqual("trace flush failed", str(errors[0]))
-        with self.assertRaises(RuntimeError):
+        # close() reports the store failure itself: the batch is still pending
+        # and retryable, so nothing was saved and nothing was poisoned.
+        with self.assertRaises(OSError):
             buffer.close()
+
+    def test_caller_flush_failure_is_retryable_and_never_poisons(self):
+        store = _FakeStore(fail_times=1)
+        buffer = TraceBuffer(store, "e", flush_interval=60, flush_at=1024, max_pending=1024)
+        with self.assertRaises(OSError):
+            buffer.append(_record("a", "x" * 1024))
+        # The failed batch stays pending instead of latching the buffer shut.
+        self.assertEqual(1024, _pending_bytes(buffer))
+        self.assertIsNotNone(buffer._error)
+
+        # The next flush retries the same bytes and clears the retained failure.
+        buffer.flush()
+        self.assertEqual(1024, store.committed_bytes())
+        self.assertEqual(0, _pending_bytes(buffer))
+        self.assertIsNone(buffer._error)
+
+        # Later deltas are accepted and made durable as well.
+        buffer.append(_record("a", "y" * 100))
+        buffer.flush()
+        self.assertEqual(1124, store.committed_bytes())
+        buffer.close()
+
+    def test_background_flush_failure_recovers_when_the_store_heals(self):
+        store = _FakeStore(fail_times=2)
+        buffer = TraceBuffer(store, "e", flush_interval=0.01, flush_at=1024, max_pending=1024)
+        # Below the soft threshold: only the background timer commits it.
+        buffer.append(_record("a", "x" * 100))
+        self.assertEqual(100, _pending_bytes(buffer))
+        self.assertTrue(
+            _wait_until(lambda: store.committed_bytes() == 100, timeout=5),
+            "the timer must retry a failed flush instead of poisoning the buffer",
+        )
+        self.assertEqual(0, _pending_bytes(buffer))
+        self.assertIsNone(buffer._error)
+
+        buffer.append(_record("a", "y" * 100))
+        buffer.flush()
+        self.assertEqual(200, store.committed_bytes())
+        buffer.close()
+
+    def test_sealed_stream_is_dropped_per_key_without_poisoning_the_buffer(self):
+        store = _SealingStore()
+        buffer = TraceBuffer(store, "e", flush_interval=60, flush_at=1024, max_pending=1024)
+        buffer.append(_record("a", "x" * 1024))
+        self.assertEqual(1024, store.committed_bytes())
+
+        # The store seals that stream body; a late delta for it can never commit.
+        store.sealed.add("e:a:content:None")
+        buffer.append(_record("a", "y" * 512))
+        buffer.flush()
+        self.assertEqual(0, _pending_bytes(buffer))
+        self.assertEqual(512, buffer._dropped_bytes)
+        self.assertIsNone(buffer._error)
+        self.assertIn(("a", "content", None), buffer._rejected)
+
+        # The dead stream is annotated but neither charged nor retried.
+        buffer.append(_record("a", "z" * 2048))
+        self.assertEqual(0, _pending_bytes(buffer))
+        self.assertEqual(2560, buffer._dropped_bytes)
+
+        # Unrelated streams keep using the same buffer.
+        buffer.append(_record("b", "w" * 1024))
+        buffer.flush()
+        self.assertEqual(2048, store.committed_bytes())
+        buffer.close()
+        self.assertIsNone(buffer._error)
+
+    def test_stopped_buffer_never_grows_past_the_ceiling(self):
+        store = _FakeStore(fail_times=None)
+        buffer = TraceBuffer(store, "e", flush_interval=60, flush_at=1024, max_pending=1024)
+        with self.assertRaises(OSError):
+            buffer.append(_record("a", "x" * 1024))
+        with self.assertRaises(OSError):
+            buffer.close()  # the tail cannot be flushed, so the timer stops
+
+        # No timer can free capacity any more: further deltas are refused rather
+        # than accepted without bound, and nothing is parked on a dead flusher.
+        for size in (512, 4096, 512):
+            with self.assertRaises(RuntimeError):
+                buffer.append(_record("b", "y" * size))
+            self.assertEqual(1024, _pending_bytes(buffer))
+
+        # The retained batch stays retryable once the store heals.
+        store.fail_times = 0
+        buffer.close()
+        self.assertEqual(1024, store.committed_bytes())
+        self.assertEqual(0, _pending_bytes(buffer))
+
+    def test_capacity_wait_is_bounded_when_no_flush_can_drain(self):
+        gate = threading.Event()
+        store = _FakeStore(block=gate)
+        buffer = TraceBuffer(
+            store, "e", flush_interval=60, flush_at=1024, max_pending=1024, reserve_timeout=0.2
+        )
+        owner = threading.Thread(target=buffer.append, args=(_record("a", "x" * 1024),))
+        owner.start()
+        self.assertTrue(store.entered.wait(5), "owner never reached the store commit")
+
+        errors = []
+
+        def wait_for_capacity():
+            try:
+                buffer.append(_record("b", "y" * 1024))
+            except BaseException as exc:
+                errors.append(exc)
+
+        waiter = threading.Thread(target=wait_for_capacity)
+        waiter.start()
+        waiter.join(5)
+        self.assertFalse(waiter.is_alive(), "a stalled flush must not park a producer forever")
+        self.assertEqual(1, len(errors))
+        self.assertIsInstance(errors[0], RuntimeError)
+        self.assertIn("timed out", str(errors[0]))
+        self.assertEqual(1024, _pending_bytes(buffer))
+
+        gate.set()
+        owner.join(10)
+        self.assertFalse(owner.is_alive())
+        buffer.close()
+        self.assertEqual(1024, store.committed_bytes())

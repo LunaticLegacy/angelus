@@ -109,16 +109,26 @@ export function createRunStreamController({
  return { ...next, data };
  }
 
- function enqueueDispatch(channel, event) {
+ function enqueueDispatch(channel, event, cursor) {
  if (dispatchSource !== combinedSource) dropDispatchQueue();
  dispatchSource = combinedSource;
  const last = dispatchQueue[dispatchQueue.length -1];
  if (channel === "lifecycle" && last && last.channel === "lifecycle" && mergeableDelta(last.event, event)) {
  last.event = mergeDelta(last.event, event);
+ if (Number.isSafeInteger(cursor) && cursor >=0) last.cursor = cursor;
  } else {
- dispatchQueue.push({ channel, event });
+ dispatchQueue.push({ channel, event, cursor: Number.isSafeInteger(cursor) ? cursor : null });
  }
  scheduleDispatchTick();
+ }
+
+ /** Advance the transport cursor of one frame that was actually dispatched. */
+ function commitDispatchCursor(item) {
+ const cursor = item.cursor;
+ if (!Number.isSafeInteger(cursor) || cursor <0) return;
+ if (item.channel === "graph") graphCursor = cursor;
+ else if (item.event?.ephemeral) ephemeralCursor = cursor;
+ else lifecycleCursor = cursor;
  }
 
  function flushDispatch() {
@@ -127,12 +137,21 @@ export function createRunStreamController({
  const source = dispatchSource;
  dispatchQueue = [];
  dispatchSource = null;
- for (const item of queue) {
+ for (let index =0; index < queue.length; index +=1) {
+ const item = queue[index];
  // A handler may close or replace the stream mid-flush; the frames behind it
- // then belong to a closed connection and are dropped, as they were before.
+ // belong to a closed connection. Their cursors were never committed, so the
+ // reconnect replays them instead of losing them.
  if (destroyed || !source || source !== combinedSource || getSessionId() !== combinedSessionId) return;
+ try {
  if (item.channel === "graph") onGraphEvent(item.event);
  else onLifecycleEvent(item.event);
+ } catch (error) {
+ // One malformed frame must not discard the rest of the batch; the cursor
+ // still advances so a reconnect cannot loop on the same broken frame.
+ onTrace(t("pane.invalidRunEvent"), error.message);
+ }
+ commitDispatchCursor(item);
  }
  }
 
@@ -215,21 +234,17 @@ export function createRunStreamController({
  if (!frame || typeof frame !== "object") return;
  if (frame.channel === "graph") {
  const event = frame.event || {};
- const cursor = Number(frame.cursor ?? event.sequence);
- if (Number.isSafeInteger(cursor) && cursor >=0) graphCursor = cursor;
- enqueueDispatch("graph", event);
+ // The cursor travels with the frame and is committed only once the event
+ // was dispatched, so a dropped batch is replayed instead of lost.
+ enqueueDispatch("graph", event, Number(frame.cursor ?? event.sequence));
  return;
  }
  if (frame.channel === "lifecycle") {
  const event = frame.event || {};
- if (event.ephemeral) {
- const cursor = Number(frame.cursor ?? event.ephemeral_sequence);
- if (Number.isSafeInteger(cursor) && cursor >=0) ephemeralCursor = cursor;
- } else {
- const cursor = Number(frame.cursor ?? event.seq);
- if (Number.isSafeInteger(cursor) && cursor >=0) lifecycleCursor = cursor;
- }
- enqueueDispatch("lifecycle", event);
+ const cursor = event.ephemeral
+ ? Number(frame.cursor ?? event.ephemeral_sequence)
+ : Number(frame.cursor ?? event.seq);
+ enqueueDispatch("lifecycle", event, cursor);
  return;
  }
  if (frame.channel === "control") {
@@ -405,6 +420,25 @@ export function createRunStreamController({
  lifecycleStatusCheckPending = false;
  }
 
+ /**
+  * Resume after events a restored transcript already shows.
+  *
+  * Reconnecting at cursor 0 replays the whole live attempt on top of the
+  * transcript that was just rebuilt from the durable context store: duplicate
+  * assistant cards, duplicate error blocks and ghost streaming cards. Seeding
+  * only ever moves a cursor forward, so a later restore cannot rewind a live
+  * stream.
+  */
+ function seedCursors({ graph, event } = {}) {
+ const nextGraph = Number(graph);
+ if (Number.isSafeInteger(nextGraph) && nextGraph > graphCursor) graphCursor = nextGraph;
+ const nextEvent = Number(event);
+ if (Number.isSafeInteger(nextEvent) && nextEvent > lifecycleCursor) {
+ lifecycleCursor = nextEvent;
+ lifecycleLegacyCursor = nextEvent;
+ }
+ }
+
  function connectGraph() {
  if (combinedUrl) connectCombined();
  else connectGraphLegacy();
@@ -432,6 +466,7 @@ export function createRunStreamController({
  closeAll,
  reset,
  destroy,
+ seedCursors,
  getCursors: () => ({ graph: graphCursor, event: lifecycleCursor, ephemeral: ephemeralCursor }),
  };
 }

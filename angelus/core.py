@@ -31,6 +31,7 @@ from .modules.knowledge_module import (
     knowledge_context_registration,
     knowledge_tool_registration,
 )
+from .modules.knowledge_module.retrieval import HashingEmbedder, RetrievalService
 from .modules.mcp_module import MCPService, mcp_tool_registration
 from .modules.context_version_module import context_version_tool_registration
 from .modules.session_memory_module import session_memory_tool_registration
@@ -165,6 +166,10 @@ class AngelusCore:
         # Sole process-wide directory of capability definitions and runtime
         # materializers. Domain modules register providers once at startup.
         self.knowledge_injection = KnowledgeInjectionService(self.state_root)
+        # One host retrieval service owns every named BM25 + vector index;
+        # plugins receive a scoped view of it through PluginRuntime. The
+        # hashing embedder keeps the vector half available offline.
+        self.retrieval = RetrievalService(HashingEmbedder())
         self.tool_registry = ToolRegistry()
         self.tool_registry.register(console_tool_registration(self))
         self.tool_registry.register(runtime_tool_registration(self))
@@ -190,6 +195,7 @@ class AngelusCore:
             self.tool_registry,
             _development_plugin_root(),
             _managed_plugin_root(self.state_root),
+            retrieval=self.retrieval,
         )
         self.plugin_manager.restore_enabled()
         # External Agent definitions are global durable metadata. Phase-two
@@ -226,7 +232,7 @@ class AngelusCore:
         self.sigint = SigintSupervisor(self.sessions.live_attempts)
         # Event used to stop the helper thread that drains signal requests.
         self._signal_loop_stop = threading.Event()
-        # Daemon helper; created only after handlers are installed.
+        # Daemon helper; started only by a host through start_signal_drain().
         self._signal_loop: threading.Thread | None = None
         # Serializes first Ctrl+C receipt with orderly host shutdown.
         self._shutdown_lock = threading.RLock()
@@ -238,38 +244,56 @@ class AngelusCore:
         self._shutdown_reported = False
         self._shutdown_complete = False
 
-    def install_signal_handlers(self) -> None:
-        """Install SIGINT receipt and start a non-blocking drain helper.
+    def start_signal_drain(self) -> None:
+        """Start the host-owned daemon that applies queued Ctrl+C work.
 
-        This must be invoked by the host main thread because Python signal
-        registration is main-thread-only.  The helper only drains queued work;
-        it never replaces Uvicorn's own lifecycle handling.
+        The host calls this before entering its signal-owning server loop
+        (``angelus.cli`` does so for Uvicorn).  The worker only applies work
+        noted by :meth:`receive_sigint`; Angelus never installs, replaces, or
+        restores a process signal handler of its own.
         """
-        self.sigint.install()
-        if self._signal_loop is None or not self._signal_loop.is_alive():
-            self._signal_loop_stop.clear()
-            self._signal_loop = threading.Thread(
-                target=self._drain_signal_loop,
-                name="angelus-signal-drain",
-                daemon=True,
-            )
-            self._signal_loop.start()
+        if self._signal_loop is not None and self._signal_loop.is_alive():
+            return
+        self._signal_loop_stop.clear()
+        self._signal_loop = threading.Thread(
+            target=self._drain_signal_loop,
+            name="angelus-signal-drain",
+            daemon=True,
+        )
+        self._signal_loop.start()
 
     def drain_signals(self) -> bool:
         """Force-stop pending attempts outside the Python signal handler.
 
+        Receipt consumption and the request share the shutdown critical
+        section, so :meth:`shutdown` can never observe a consumed receipt
+        whose force-stop request is still missing.
+
         Returns:
             ``True`` when a queued signal request was consumed.
         """
-        return self.sigint.drain()
+        with self._shutdown_lock:
+            if not self.sigint.take_pending():
+                return False
+            self._apply_sigint_force_stop()
+            return True
 
     def receive_sigint(self) -> None:
-        """Announce Ctrl+C and immediately force-stop every current attempt.
+        """Record Ctrl+C receipt from the host's signal handler.
 
-        The ASGI host calls this from its own SIGINT handler before it begins
-        shutdown.  It intentionally does not wait there: Uvicorn must first
-        transition into its shutdown lifecycle, whose ``shutdown`` hook calls
-        :meth:`shutdown` to await completion and persist any interruption.
+        Uvicorn calls this inside its SIGINT callback, where Python permits
+        only signal-safe work: no lock acquisition, no stderr write, no
+        SQLite/manifest I/O.  Only a receipt event is set here; the durable
+        force-stop runs in :meth:`drain_signals` (host-started worker thread)
+        or in :meth:`shutdown`, never inside the handler.
+        """
+        self.sigint.note_sigint()
+
+    def _apply_sigint_force_stop(self) -> None:
+        """Announce Ctrl+C and request force-stop on every current attempt.
+
+        Callers run outside the Python signal handler: the shutdown lock,
+        stderr announcement and attempt request_stop I/O are unsafe there.
         """
         with self._shutdown_lock:
             if self._sigint_received:
@@ -293,6 +317,9 @@ class AngelusCore:
         with self._shutdown_lock:
             if self._shutdown_complete:
                 return
+            # A Ctrl+C noted by the host handler but not yet applied by a drain
+            # worker still selects the sigint reason and its pre-shutdown snapshot.
+            self.drain_signals()
             started = time.monotonic()
             if self._sigint_received:
                 attempts = self._sigint_attempts
@@ -317,7 +344,6 @@ class AngelusCore:
         self._signal_loop_stop.set()
         if self._signal_loop is not None:
             self._signal_loop.join(timeout=1)
-        self.sigint.restore()
         try:
             self.mcp_service.close(timeout=5.0)
         except Exception as exc:
@@ -336,11 +362,12 @@ class AngelusCore:
             )
 
     def _drain_signal_loop(self) -> None:
-        """Poll the signal supervisor until shutdown requests this daemon exit.
+        """Poll for a noted Ctrl+C until shutdown requests this worker exit.
 
-        The short wait bounds CTRL+C-to-force-stop latency while avoiding a
-        busy loop.  Actual checkpoint and journal writes remain in the
-        supervisor, outside the interpreter's signal callback.
+        Started only by :meth:`start_signal_drain`.  The short wait bounds
+        Ctrl+C-to-force-stop latency while avoiding a busy loop; the lock,
+        announcement and journal/manifest writes stay outside the interpreter's
+        signal callback.
         """
         while not self._signal_loop_stop.wait(0.05):
             self.drain_signals()

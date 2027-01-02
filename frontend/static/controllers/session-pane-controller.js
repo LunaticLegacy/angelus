@@ -21,7 +21,8 @@ import { createRunStreamController } from "./run-stream-controller.js?v=frame-ba
 import { createRunController } from "./run-controller.js?v=split-routing-2";
 import { createAgentStateController } from "./agent-state-controller.js";
 import { createEventStream, EVENT_STREAM_CLOSED } from "../runtime/backend-bridge.js";
-import { listMessages, uploadSessionImage, uploadSessionArtifact } from "../runtime/session-api.js?v=session-archive-2";
+import { listMessages, sessionResource, uploadSessionImage, uploadSessionArtifact } from "../runtime/session-api.js?v=session-archive-2";
+import { apiJson } from "../api.js";
 import { loadRunProfile, saveRunProfile } from "../runtime/settings-api.js";
 import { getAgents, getGraph, getGraphOptional, getWorkflow, getPlan, getTrace, getUsage, getContextBlocks, getTraceStreams, getTraceStream } from "../runtime/inspector-api.js?v=blocks-2";
 import { getRunStatus } from "../runtime/run-api.js?v=mcp-approval-1";
@@ -88,6 +89,9 @@ const trace = (...args) => (shell.trace ? shell.trace(...args) : traceView?.appe
  let traceEventIndex = new Map();
  let durableEventCount =0;
  let durableEventOffset =0;
+ // Journal position observed before the newest transcript snapshot; the live
+ // stream resumes after it instead of replaying the whole live attempt.
+ let durableHistoryCursor =0;
  let steeringRecords = new Map();
  let renderedRoundEvents = new Set();
  let renderedTerminatedRounds = new Set();
@@ -177,6 +181,21 @@ function hasSelectedSession() { return Boolean(sessionId); }
  if (cursors.ephemeral !== null && cursors.ephemeral !== undefined) params.set("ephemeral_cursor", String(cursors.ephemeral));
  const query = params.toString();
  return `${sessionApi("/events/combined")}${query ? `?${query}` : ""}`;
+ }
+ /**
+  * Journal position of the newest attempt.
+  *
+  * `durable_offset` is the committed event sequence of that attempt, which is
+  * exactly the cursor the lifecycle channel pages from, so a restore that just
+  * painted the transcript can resume after the facts that produced it.
+  */
+ async function durableResumeCursor(targetSession) {
+ if (!targetSession) return 0;
+ try {
+ const page = await apiJson(sessionResource(targetSession, "/events?limit=1"));
+ const offset = Number(page?.durable_offset ?? 0);
+ return Number.isSafeInteger(offset) && offset >0 ? offset : 0;
+ } catch { return 0; }
  }
  function traceUrl(cursor = null) {
  const params = new URLSearchParams({ limit: "200" });
@@ -867,8 +886,11 @@ function hasSelectedSession() { return Boolean(sessionId); }
  }
  async function rehydrateSelectedView({ reloadAgents = false } = {}) {
  if (reloadAgents) await loadAgents();
+ // Read the journal position before the transcript snapshot so the reconnect
+ // resumes after the facts that snapshot already shows.
+ const resumeCursor = durableResumeCursor(sessionId);
  await loadHistory();
- await restoreRunState();
+ await restoreRunState(resumeCursor);
  }
 
  function applySelectedSession(value) {
@@ -935,6 +957,7 @@ function hasSelectedSession() { return Boolean(sessionId); }
  renderedWarningEvents.clear();
  durableEventCount =0;
  durableEventOffset =0;
+ durableHistoryCursor =0;
  await loadWorkspaces(selected);
  if (ticket !== switchTicket) return false;
  if (selected && sessionId !== selected) {
@@ -942,6 +965,9 @@ function hasSelectedSession() { return Boolean(sessionId); }
  return false;
  }
  selectedAgent = pendingAgent || "all";
+ // Read the journal position before the transcript snapshot so the reconnect
+ // below resumes after the facts that snapshot already shows.
+ const resumeCursor = durableResumeCursor(selected);
  let history = loadHistory();
  await Promise.all([
  settingsShell.restoreSettings(paneScope, { targetSessionId: selected }).catch((error) => trace(t("pane.profileLoadFailed"), error.message))
@@ -959,7 +985,7 @@ function hasSelectedSession() { return Boolean(sessionId); }
  if (pendingAgent) shell.onAgentChange?.(selectedAgent);
  await history;
  if (ticket !== switchTicket) return false;
- await restoreRunState();
+ await restoreRunState(resumeCursor);
  if (ticket !== switchTicket) return false;
  refreshActiveInspector();
  if (!runActive) setStatus(t("status.ready"));
@@ -989,7 +1015,7 @@ function hasSelectedSession() { return Boolean(sessionId); }
  }
  const submittedAgent = targetAgent || selectedAgent || "all";
  const requestAgent = submittedAgent === "all" ? null : submittedAgent;
- runStreamController.reset(); runRetryCount =0; setStatus(t("pane.submitting"), "running");
+ runStreamController.reset(); durableHistoryCursor =0; runRetryCount =0; setStatus(t("pane.submitting"), "running");
  try {
  const references = [];
  for (const file of files) {
@@ -1425,7 +1451,7 @@ function hasSelectedSession() { return Boolean(sessionId); }
  }
  function connectRunGraphEvents() { runStreamController.connectGraph(); }
  function connectLifecycleEvents() { runStreamController.connectLifecycle(); }
- async function restoreRunState() {
+ async function restoreRunState(resumeCursor = null) {
  if (!hasSelectedSession()) return;
  const requestedSession = sessionId;
  try {
@@ -1435,6 +1461,13 @@ function hasSelectedSession() { return Boolean(sessionId); }
  const runState = String(status?.status || currentRunGraph.state || "idle");
  const active = Boolean(status?.active) || ["queued", "preparing", "materializing_tools", "connecting_mcp", "materializing_swarm", "loading_context", "running", "stopping", "force_stopping"].includes(runState);
  if (active) {
+ // The transcript was just rebuilt from the durable context store, so the
+ // live stream resumes after the journal facts that produced it. Connecting
+ // at cursor 0 replayed the whole attempt on top of that transcript:
+ // duplicate assistant cards, duplicate error blocks, ghost streaming cards.
+ const cursor = resumeCursor === null ? durableHistoryCursor : await Promise.resolve(resumeCursor).catch(() => 0);
+ if (requestedSession !== sessionId) return;
+ runStreamController.seedCursors({ event: cursor });
  setWorkspaceIndicator(requestedSession, "running");
  setRunning(true); setStatus(t("pane.runningNow"), "running");
  connectRunGraphEvents(); connectLifecycleEvents();

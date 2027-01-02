@@ -154,18 +154,10 @@ def unload_plugin(plugin_id: str, payload: PluginConfirmation, request: Request)
         prefix = f"plugin.{plugin_id}."
         for workspace in core.session_service.list():
             try:
-                profile = core.run_profiles.effective(workspace.session_id)
-                permissions = profile.get("tool_permissions")
-                if not isinstance(permissions, dict):
-                    continue
-                categories = permissions.get("categories", {})
-                tools = permissions.get("tools", {})
-                if isinstance(categories, dict):
-                    permissions["categories"] = {key: value for key, value in categories.items() if key != prefix.rstrip(".") and not key.startswith(prefix)}
-                if isinstance(tools, dict):
-                    permissions["tools"] = {key: value for key, value in tools.items() if not key.startswith(prefix)}
-                profile["tool_permissions"] = permissions
-                core.settings_service.replace_session_profile(workspace.session_id, profile)
+                # Sparse delete of this plugin's keys inside each Session's own
+                # override: global-default inheritance survives, and Sessions
+                # with no matching grant are not rewritten at all.
+                core.settings_service.remove_session_tool_grants(workspace.session_id, prefix)
             except (KeyError, ValueError):
                 continue
         return {"plugin": result}

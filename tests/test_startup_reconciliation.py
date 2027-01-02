@@ -335,5 +335,52 @@ class StartupReconciliationTests(unittest.TestCase):
             self.assertEqual(0, restarted.execution_service.status("bad-context").attempt)
 
 
+    def test_terminal_manifest_with_active_trace_row_is_converged_not_skipped(self) -> None:
+        """A terminal manifest whose commit never landed must be repaired."""
+        with TemporaryDirectory() as directory:
+            state = Path(directory) / "state"
+            session_root, attempt_root, journal = _seed_execution(
+                state,
+                "demo",
+                "exec1",
+                manifest_state="failed",
+                trace_event="execution_started",
+            )
+            store = TraceStore(session_root, "demo", create=False)
+            before = store.execution_status("exec1")
+            assert before is not None
+            self.assertEqual("preparing", before["state"])
+
+            with redirect_stderr(io.StringIO()) as diagnostics:
+                report = reconcile_startup_attempts(state)
+
+            self.assertIn("startup reconciliation repaired", diagnostics.getvalue())
+            self.assertEqual(("exec1",), report.reconciled)
+            self.assertEqual(("exec1",), report.interrupted)
+            updated = json.loads(
+                (attempt_root / "execution-manifest.json").read_text(encoding="utf-8")
+            )
+            self.assertEqual("interrupted", updated["state"])
+            self.assertEqual("trace_commit_failed", updated["error"])
+            events = list(journal.events())
+            self.assertEqual(
+                ["execution_started", "execution_interrupted"],
+                [event["type"] for event in events],
+            )
+            self.assertEqual("trace_commit_failed", events[-1]["data"]["reason"])
+            after = store.execution_status("exec1")
+            assert after is not None
+            self.assertEqual("interrupted", after["state"])
+            self.assertIsNotNone(after["finished_at"])
+
+            second = reconcile_startup_attempts(state)
+            self.assertEqual((), second.reconciled)
+            self.assertEqual(("exec1",), second.interrupted)
+            self.assertEqual(
+                ["execution_started", "execution_interrupted"],
+                [event["type"] for event in journal.events()],
+            )
+
+
 if __name__ == "__main__":
     unittest.main()

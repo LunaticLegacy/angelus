@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 from dataclasses import fields
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from angelus.core import AngelusCore
+from angelus.modules.settings_module import profile_store
 
 
 class SettingsServiceTests(unittest.TestCase):
@@ -152,6 +154,194 @@ class SettingsServiceTests(unittest.TestCase):
                 candidate = {**saved, "context_block_order": invalid}
                 with self.assertRaisesRegex(ValueError, "context_block_order"):
                     core.settings_service.replace_global_profile(candidate)
+
+
+    def test_plugin_grant_cleanup_preserves_global_inheritance(self) -> None:
+        """Removing one plugin's grants must not pin the merged profile as override."""
+        with TemporaryDirectory() as directory:
+            root = Path(directory) / "state"
+            project = Path(directory) / "project"
+            project.mkdir()
+            core = AngelusCore(state_root=root)
+            core.session_service.create("alpha", "Alpha", project)
+            core.session_service.create("beta", "Beta", project)
+            global_profile = core.settings_service.global_profile()["effective"]
+            global_profile["tool_permissions"] = {
+                "categories": {"plugin.echo.utility": True, "plugin.echo": True, "shell": True},
+                "tools": {"plugin.echo.echo": True, "shell": True},
+            }
+            core.settings_service.replace_global_profile(global_profile)
+            beta = core.settings_service.session_profile("beta")["effective"]
+            beta["model"] = "beta-model"
+            beta["tool_permissions"] = {
+                "categories": {"plugin.echo.utility": True, "plugin.other.utility": True},
+                "tools": {"plugin.echo.echo": True, "plugin.other.echo": True},
+            }
+            core.settings_service.replace_session_profile("beta", beta)
+
+            with patch.object(profile_store, "publish_json", wraps=profile_store.publish_json) as publish:
+                self.assertTrue(core.settings_service.remove_session_tool_grants("beta", "plugin.echo."))
+            self.assertEqual(1, publish.call_count)
+
+            # The inheriting Session stays inheriting and never gains an override.
+            alpha = core.settings_service.session_profile("alpha")
+            self.assertTrue(alpha["inherits_default"])
+            self.assertFalse((root / "sessions" / "alpha" / "run-profile.json").exists())
+
+            # A later global default change still reaches that Session.
+            global_profile["tool_permissions"]["tools"]["shell"] = False
+            core.settings_service.replace_global_profile(global_profile)
+            self.assertFalse(
+                core.settings_service.session_profile("alpha")["effective"]["tool_permissions"]["tools"]["shell"]
+            )
+
+            # The overriding Session keeps its own values, minus only the grants
+            # of the removed plugin namespace (with and without the trailing dot).
+            beta_after = core.settings_service.session_profile("beta")
+            self.assertFalse(beta_after["inherits_default"])
+            self.assertEqual("beta-model", beta_after["effective"]["model"])
+            categories = beta_after["effective"]["tool_permissions"]["categories"]
+            tools = beta_after["effective"]["tool_permissions"]["tools"]
+            self.assertNotIn("plugin.echo", categories)
+            self.assertNotIn("plugin.echo.utility", categories)
+            self.assertNotIn("plugin.echo.echo", tools)
+            self.assertIn("plugin.other.utility", categories)
+            self.assertIn("plugin.other.echo", tools)
+
+    def test_plugin_grant_cleanup_skips_sessions_without_matching_grants(self) -> None:
+        """Sessions with no override or no matching grant are never rewritten."""
+        with TemporaryDirectory() as directory:
+            root = Path(directory) / "state"
+            project = Path(directory) / "project"
+            project.mkdir()
+            core = AngelusCore(state_root=root)
+            core.session_service.create("alpha", "Alpha", project)
+            core.session_service.create("beta", "Beta", project)
+            override_path = root / "sessions" / "beta" / "run-profile.json"
+            override_path.parent.mkdir(parents=True, exist_ok=True)
+            override_path.write_text(json.dumps({
+                "schema_version": 2,
+                "settings": {
+                    "tool_permissions": {
+                        "categories": {"plugin.other.utility": True},
+                        "tools": {"plugin.other.echo": True},
+                    },
+                },
+            }), encoding="utf-8")
+            before = override_path.read_bytes()
+
+            with patch.object(profile_store, "publish_json", wraps=profile_store.publish_json) as publish:
+                for session_id in ("alpha", "beta"):
+                    self.assertFalse(
+                        core.settings_service.remove_session_tool_grants(session_id, "plugin.echo.")
+                    )
+
+            self.assertEqual(0, publish.call_count)
+            self.assertEqual(before, override_path.read_bytes())
+            self.assertTrue(core.settings_service.session_profile("alpha")["inherits_default"])
+            self.assertIn(
+                "plugin.other.echo",
+                core.settings_service.session_profile("beta")["effective"]["tool_permissions"]["tools"],
+            )
+
+    def test_plugin_grant_cleanup_keeps_remaining_override_sparse(self) -> None:
+        """Cleanup writes back only what the override had, never default fields."""
+        with TemporaryDirectory() as directory:
+            root = Path(directory) / "state"
+            project = Path(directory) / "project"
+            project.mkdir()
+            core = AngelusCore(state_root=root)
+            core.session_service.create("delta", "Delta", project)
+            override_path = root / "sessions" / "delta" / "run-profile.json"
+            override_path.parent.mkdir(parents=True, exist_ok=True)
+            override_path.write_text(json.dumps({
+                "schema_version": 2,
+                "settings": {
+                    "temperature": 0.9,
+                    "tool_permissions": {
+                        "categories": {"plugin.echo.utility": True, "plugin.other.utility": False},
+                        "tools": {"plugin.echo.echo": True, "plugin.other.echo": True},
+                    },
+                },
+            }), encoding="utf-8")
+
+            self.assertTrue(core.settings_service.remove_session_tool_grants("delta", "plugin.echo."))
+            stored = json.loads(override_path.read_text(encoding="utf-8"))
+            self.assertEqual(
+                {
+                    "schema_version": 2,
+                    "settings": {
+                        "temperature": 0.9,
+                        "tool_permissions": {
+                            "categories": {"plugin.other.utility": False},
+                            "tools": {"plugin.other.echo": True},
+                        },
+                    },
+                },
+                stored,
+            )
+            profile = core.settings_service.session_profile("delta")
+            self.assertFalse(profile["inherits_default"])
+            self.assertEqual(0.9, profile["effective"]["temperature"])
+
+    def test_override_of_only_removed_grants_returns_to_inheritance(self) -> None:
+        """An override holding nothing but the removed grants is deleted."""
+        with TemporaryDirectory() as directory:
+            root = Path(directory) / "state"
+            project = Path(directory) / "project"
+            project.mkdir()
+            core = AngelusCore(state_root=root)
+            core.session_service.create("gamma", "Gamma", project)
+            override_path = root / "sessions" / "gamma" / "run-profile.json"
+            override_path.parent.mkdir(parents=True, exist_ok=True)
+            override_path.write_text(json.dumps({
+                "schema_version": 2,
+                "settings": {
+                    "tool_permissions": {
+                        "categories": {"plugin.echo.utility": True},
+                        "tools": {"plugin.echo.echo": True},
+                    },
+                },
+            }), encoding="utf-8")
+
+            self.assertTrue(core.settings_service.remove_session_tool_grants("gamma", "plugin.echo."))
+            self.assertFalse(override_path.exists())
+            self.assertTrue(core.settings_service.session_profile("gamma")["inherits_default"])
+
+    def test_cleanup_of_last_grant_keeps_other_override_fields(self) -> None:
+        """Removing the last grant must not discard the rest of the override."""
+        with TemporaryDirectory() as directory:
+            root = Path(directory) / "state"
+            project = Path(directory) / "project"
+            project.mkdir()
+            core = AngelusCore(state_root=root)
+            core.session_service.create("epsilon", "Epsilon", project)
+            override_path = root / "sessions" / "epsilon" / "run-profile.json"
+            override_path.parent.mkdir(parents=True, exist_ok=True)
+            override_path.write_text(json.dumps({
+                "schema_version": 2,
+                "settings": {
+                    "temperature": 0.7,
+                    "tool_permissions": {
+                        "categories": {"plugin.echo.utility": True},
+                        "tools": {"plugin.echo.echo": True},
+                    },
+                },
+            }), encoding="utf-8")
+
+            self.assertTrue(
+                core.settings_service.remove_session_tool_grants("epsilon", "plugin.echo.")
+            )
+            stored = json.loads(override_path.read_text(encoding="utf-8"))
+            self.assertEqual(
+                {"schema_version": 2, "settings": {"temperature": 0.7}}, stored
+            )
+            profile = core.settings_service.session_profile("epsilon")
+            self.assertFalse(profile["inherits_default"])
+            self.assertEqual(0.7, profile["effective"]["temperature"])
+            self.assertNotIn(
+                "plugin.echo.echo", profile["effective"]["tool_permissions"]["tools"]
+            )
 
 
 if __name__ == "__main__":

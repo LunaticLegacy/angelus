@@ -12,6 +12,8 @@ import os
 from pathlib import Path
 import sys
 import tempfile
+import threading
+import time
 import types
 import unittest
 
@@ -266,6 +268,76 @@ class InterruptDescriptorReuseTests(unittest.TestCase):
         written = self.service._write_leased(self.task_id, "pty", lease, b"\x03")
         self.assertIsNone(written)
         self.assertEqual(_try_read(self.read_fd), b"")
+
+
+class WriteDescriptorTests(unittest.TestCase):
+    """``_write_fd`` must deliver bytes on plain pipe descriptors on every OS."""
+
+    def test_write_fd_writes_into_a_pipe(self):
+        read_fd, write_fd = os.pipe()
+        self.addCleanup(_close_quietly, read_fd)
+        self.addCleanup(_close_quietly, write_fd)
+        os.set_blocking(write_fd, False)
+        written = module.TaskService._write_fd(write_fd, b"hello\n")
+        self.assertEqual(written, 6)
+        self.assertEqual(_try_read(read_fd), b"hello\n")
+
+    def test_write_fd_loops_until_a_full_pipe_is_drained(self):
+        read_fd, write_fd = os.pipe()
+        self.addCleanup(_close_quietly, read_fd)
+        self.addCleanup(_close_quietly, write_fd)
+        os.set_blocking(write_fd, False)
+        os.set_blocking(read_fd, False)
+        previous_timeout = module.INPUT_WRITE_TIMEOUT_SECONDS
+        module.INPUT_WRITE_TIMEOUT_SECONDS = 5.0
+        self.addCleanup(
+            setattr, module, "INPUT_WRITE_TIMEOUT_SECONDS", previous_timeout
+        )
+        payload = b"z" * 100_000
+        received = bytearray()
+
+        def drain() -> None:
+            deadline = time.monotonic() + 5.0
+            while len(received) < len(payload) and time.monotonic() < deadline:
+                try:
+                    chunk = os.read(read_fd, 65_536)
+                except BlockingIOError:
+                    time.sleep(0.0005)
+                    continue
+                if not chunk:
+                    break
+                received.extend(chunk)
+
+        reader = threading.Thread(target=drain, daemon=True)
+        reader.start()
+        written = module.TaskService._write_fd(write_fd, payload)
+        reader.join(timeout=5.0)
+        self.assertEqual(written, len(payload))
+        self.assertEqual(bytes(received), payload)
+
+    def test_write_fd_reports_closed_descriptor(self):
+        read_fd, write_fd = os.pipe()
+        self.addCleanup(_close_quietly, read_fd)
+        os.close(write_fd)
+        self.assertIsNone(module.TaskService._write_fd(write_fd, b"x"))
+
+
+class DrainStreamHandleTests(unittest.TestCase):
+    """Drain threads must not fail when the worker closed the capture file."""
+
+    def test_drain_stream_ignores_a_closed_capture_handle(self):
+        read_fd, write_fd = os.pipe()
+        self.addCleanup(_close_quietly, write_fd)
+        stream = os.fdopen(read_fd, "rb", buffering=0)
+        self.addCleanup(stream.close)
+        os.write(write_fd, b"late output\n")
+        os.close(write_fd)
+        with tempfile.TemporaryDirectory() as tmp:
+            handle = (Path(tmp) / "out.log").open("wb", buffering=0)
+            handle.close()  # the worker closes it after a join timeout
+            results = [(0, False), (0, False)]
+            module.TaskService._drain_stream(stream, handle, 4096, results, 0)
+        self.assertEqual(results[0], (0, False))
 
 
 if __name__ == "__main__":

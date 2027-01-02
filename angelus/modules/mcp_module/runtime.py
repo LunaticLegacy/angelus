@@ -266,3 +266,22 @@ class MCPRuntimeManager:
 
     def close(self, *, timeout: float = 5.0) -> None:
         self.drain(timeout=timeout)
+
+    def lookup(self, key: MCPRuntimeKey) -> MCPRuntime | None:
+        """Return the cached runtime for one key without creating or starting it.
+
+        Bookkeeping only, so a tool materialization can resolve the runtime
+        that owns the bridge it is about to hand out and lease every call
+        against it.  The returned instance may be detached and drained by a
+        concurrent invalidation at any time; its ``lease`` then refuses the
+        call instead of letting it race the transport close.
+
+        Args:
+            key: Runtime key (Session id plus resolved server fingerprint).
+
+        Returns:
+            The registered runtime for ``key``, or ``None`` when no generation
+            is registered under it.
+        """
+        with self._lock:
+            return self._runtimes.get(key)

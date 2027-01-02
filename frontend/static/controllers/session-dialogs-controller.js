@@ -356,6 +356,10 @@ function showNextMcpApproval() {
  if(!next){ if(dialog.open) dialog.close(); return; }
  mcpApprovalActive=next;
  mcpApprovalSubmitting=false;
+ // answerMcpApproval() disables every button while the decision is in flight
+ // and only the catch branch restored them, so the second queued approval
+ // could never be allowed or rejected. Every shown approval re-arms them.
+ dialog.querySelectorAll("button").forEach(button=>{ button.disabled=false; });
  $("mcp-approval-id").value=next.id;
  $("mcp-approval-remember").checked=false;
  const details=next.details||{};

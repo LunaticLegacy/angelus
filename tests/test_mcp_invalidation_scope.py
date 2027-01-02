@@ -10,6 +10,8 @@ were still starting runtimes.
 
 from __future__ import annotations
 
+import asyncio
+import time
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Event, Thread
@@ -40,6 +42,26 @@ async def _fake_discover_tools(self, server, client):
         {"type": "object", "properties": {}},
         "echo",
     ))
+
+
+class _BlockingToolClient:
+    """Fake SDK client whose single tool call blocks until the test releases it.
+
+    Args:
+        entered: Set as soon as the remote call is in flight.
+        gate: The call returns only after this event is set.
+    """
+
+    def __init__(self, entered: Event, gate: Event) -> None:
+        self._entered = entered
+        self._gate = gate
+
+    async def call_tool(self, name, arguments):
+        """Signal the test and stay in flight without blocking the bridge loop."""
+        self._entered.set()
+        while not self._gate.is_set():
+            await asyncio.sleep(0.01)
+        return {"content": [{"type": "text", "text": "ok"}]}
 
 
 class MCPInvalidationScopeTests(TestCase):
@@ -195,6 +217,82 @@ class MCPInvalidationScopeTests(TestCase):
             self.assertIs(leased, bridge)
         self.assertTrue(
             self.service.tools(other_session, "coordinator", "coordinator")
+        )
+
+    @staticmethod
+    def wait_until(predicate, timeout: float = 10.0) -> bool:
+        """Poll a predicate until it holds or the bounded wait expires."""
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if predicate():
+                return True
+            time.sleep(0.01)
+        return False
+
+    def test_invalidation_waits_for_an_in_flight_tool_call(self):
+        """A leased tool call completes instead of being cancelled by invalidate()."""
+        server_id = self.server("alpha")
+        self.bind("demo", server_id)
+        entered, gate = Event(), Event()
+        client = _BlockingToolClient(entered, gate)
+
+        async def blocking_ensure_client(self, server):
+            return client
+
+        with patch.object(MCPToolBridge, "_ensure_client", blocking_ensure_client):
+            session = self.core.sessions.get("demo")
+            tool = next(
+                item
+                for item in self.service.tools(session, "coordinator", "coordinator")
+                if item.name == "mcp.alpha.echo"
+            )
+            key = next(iter(self.service._bridges))
+            runtime = self.runtime_for(key)
+            outcome: dict[str, object] = {}
+
+            def call_tool() -> None:
+                try:
+                    outcome["value"] = tool.handler()
+                except BaseException as exc:  # noqa: BLE001 - recorded for the assertions
+                    outcome["error"] = exc
+
+            caller = Thread(target=call_tool)
+            caller.start()
+            self.assertTrue(entered.wait(10), "the tool call never reached the server")
+            invalidator = Thread(target=self.service.invalidate, args=("demo",))
+            invalidator.start()
+            try:
+                self.assertTrue(
+                    self.wait_until(
+                        lambda: runtime.state is MCPRuntimeState.DRAINING
+                        or runtime.state is MCPRuntimeState.CLOSED
+                        or not caller.is_alive()
+                    ),
+                    "the invalidation never reached the runtime",
+                )
+                self.assertIs(
+                    runtime.state,
+                    MCPRuntimeState.DRAINING,
+                    "the invalidation closed the transport while the call held a lease",
+                )
+                self.assertTrue(
+                    caller.is_alive(),
+                    "the in-flight tool call was cancelled by the invalidation",
+                )
+                self.assertNotIn("error", outcome)
+            finally:
+                gate.set()
+                caller.join(10)
+                invalidator.join(10)
+
+        self.assertFalse(caller.is_alive())
+        self.assertFalse(invalidator.is_alive())
+        self.assertNotIn("error", outcome, outcome.get("error"))
+        self.assertEqual({"content": [{"type": "text", "text": "ok"}]}, outcome["value"])
+        self.assertIs(runtime.state, MCPRuntimeState.CLOSED)
+        self.assertNotIn(key, self.service._bridges)
+        self.assertNotIn(
+            MCPRuntimeKey(key[0], key[1]), self.service._runtimes._runtimes
         )
 
 

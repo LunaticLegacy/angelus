@@ -11,9 +11,14 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from angelus.api import include_api_routes
 from angelus.core import AngelusCore, _bundled_plugin_root, _development_plugin_root
 from angelus.modules.plugin_module import PluginManager, PluginRecord, PluginUiActionResult
 from angelus.modules.plugin_module import manager as plugin_manager_module
+from angelus.modules.settings_module import profile_store
 from angelus.modules.tool_module import ToolPolicy, ToolRegistry
 
 
@@ -466,6 +471,74 @@ class PluginManagerTests(unittest.TestCase):
                 ["plugin.pofp-ctf.ctf_read", "plugin.pofp-ctf.ctf_search"],
                 sorted(item.id for item in manager._tool_registry.definitions()),
             )
+
+
+class PluginUnloadProfileTests(unittest.TestCase):
+    """Unloading a plugin must not turn global inheritance into overrides."""
+
+    def test_unload_route_removes_only_plugin_grants(self) -> None:
+        """The unload route edits Session overrides sparsely and never pins them."""
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            bundled = root / "starter-plugins"
+            package = bundled / "theme-pack"
+            package.mkdir(parents=True)
+            _json(package / "manifest.json", {
+                "name": "theme-pack", "version": "1.0.0", "api_version": "1", "kind": "theme_pack",
+                "frontend": {"assets": ["theme.css"], "settings": False, "themes": [
+                    {"id": "default", "title": "Default", "asset": "theme.css", "mode": "dark"},
+                ]},
+            })
+            (package / "theme.css").write_text(":root {}", encoding="utf-8")
+            with patch.dict(os.environ, {"ANGELUS_BUNDLED_PLUGIN_ROOT": str(bundled)}):
+                core = AngelusCore(state_root=root / "state")
+            core.plugin_manager.register("theme-pack")
+            core.plugin_manager.load("theme-pack", grant_permissions=False)
+            project = root / "project"
+            project.mkdir()
+            core.session_service.create("alpha", "Alpha", project)
+            core.session_service.create("beta", "Beta", project)
+            global_profile = core.settings_service.global_profile()["effective"]
+            global_profile["tool_permissions"] = {
+                "categories": {"plugin.theme-pack.utility": True, "shell": True},
+                "tools": {"plugin.theme-pack.echo": True, "shell": True},
+            }
+            core.settings_service.replace_global_profile(global_profile)
+            beta = core.settings_service.session_profile("beta")["effective"]
+            beta["model"] = "beta-model"
+            beta["tool_permissions"] = {
+                "categories": {"plugin.theme-pack.utility": True, "plugin.other.utility": True},
+                "tools": {"plugin.theme-pack.echo": True, "plugin.other.echo": True},
+            }
+            core.settings_service.replace_session_profile("beta", beta)
+
+            app = FastAPI()
+            include_api_routes(app, core)
+            with TestClient(app) as client:
+                with patch.object(profile_store, "publish_json", wraps=profile_store.publish_json) as publish:
+                    response = client.post("/api/plugins/theme-pack/unload", json={"confirm": True})
+            self.assertEqual(200, response.status_code, response.text)
+            # One Session actually held the plugin's grants; the inheriting one
+            # must not cost a durable write.
+            self.assertEqual(1, publish.call_count)
+
+            alpha = core.settings_service.session_profile("alpha")
+            self.assertTrue(alpha["inherits_default"])
+            self.assertFalse((root / "state" / "sessions" / "alpha" / "run-profile.json").exists())
+            global_profile["tool_permissions"]["tools"]["shell"] = False
+            core.settings_service.replace_global_profile(global_profile)
+            self.assertFalse(
+                core.settings_service.session_profile("alpha")["effective"]["tool_permissions"]["tools"]["shell"]
+            )
+
+            beta_after = core.settings_service.session_profile("beta")
+            self.assertFalse(beta_after["inherits_default"])
+            self.assertEqual("beta-model", beta_after["effective"]["model"])
+            self.assertNotIn(
+                "plugin.theme-pack.utility", beta_after["effective"]["tool_permissions"]["categories"]
+            )
+            self.assertNotIn("plugin.theme-pack.echo", beta_after["effective"]["tool_permissions"]["tools"])
+            self.assertIn("plugin.other.echo", beta_after["effective"]["tool_permissions"]["tools"])
 
 
 def _loaded_settings_plugin(root: Path) -> tuple[PluginManager, str]:

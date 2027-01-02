@@ -76,10 +76,12 @@ def include_api_routes(app: FastAPI, core: AngelusCore) -> None:
     def start_core() -> None:
         """Start the app without taking ownership of Uvicorn's SIGINT handler.
 
-        Uvicorn receives Ctrl+C, initiates ASGI shutdown, and then this app's
-        shutdown hook calls ``core.shutdown`` to force-stop and persist live
-        attempts.  Replacing Uvicorn's handler here would consume Ctrl+C and
-        leave the server running.
+        Uvicorn keeps SIGINT: its ``handle_exit`` callback only notes receipt
+        (``core.receive_sigint``), the CLI host's drain worker applies the
+        force-stop off-handler, and this app's shutdown hook calls
+        ``core.shutdown`` to await and persist live attempts.  Replacing
+        Uvicorn's handler here would consume Ctrl+C and leave the server
+        running.
         """
 
     @app.on_event("shutdown")

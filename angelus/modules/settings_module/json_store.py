@@ -7,13 +7,25 @@ validates the same way.
 
 Durability boundary: ``write_json`` fsyncs the temporary file and its parent
 directory before ``os.replace`` publishes the document, so a reader always sees
-one complete generation.  Because publishing is a rename, reads need no lock;
-writers serialize on the process-local per-path lock from
-:func:`document_write_lock`, a *leaf* lock that owns the fsync boundary.  No
-other lock may be acquired while the writer lock is held, and stores release
-their state lock before publishing.  One registry owner (``PluginManager``)
-still publishes records while holding its state lock; that acyclic exception
-(state lock -> writer lock) is recorded in ``angelus/modules/LOCK_RELATION.md``.
+one complete generation.  Reads are lock-free on POSIX, where a rename over an
+open file is atomic.  On Windows a lock-free reader keeps the destination open
+without ``FILE_SHARE_DELETE``, so publishing (and, rarely, a reader's own open)
+fails with a transient sharing/access violation (WinError 32/5/33) for as long
+as the overlap lasts; :func:`write_json` and :func:`read_json` retry those
+codes a bounded number of times before reporting the error, so the generation
+contract holds without a reader lock on both platforms.
+
+Process boundary: writer serialization is *process-local*.  The per-path lock
+from :func:`document_write_lock` is a ``threading.RLock`` pool, so two
+processes sharing one state root can interleave a read-modify-write cycle and
+silently drop one update (the last rename wins).  One state root must be owned
+by a single Angelus process; no cross-process file lock is taken here.
+
+The writer lock is a *leaf* lock that owns the fsync boundary.  No other lock
+may be acquired while the writer lock is held, and stores release their state
+lock before publishing.  Two acyclic exceptions (state lock -> writer lock) are
+recorded in ``angelus/modules/LOCK_RELATION.md``: the plugin registry
+(``PluginManager``) and ``MCPService.replace_bindings``.
 """
 
 from __future__ import annotations
@@ -21,6 +33,7 @@ from __future__ import annotations
 import json
 import os
 import tempfile
+import time
 from collections.abc import Collection, Mapping
 from pathlib import Path
 
@@ -29,6 +42,77 @@ from ...lock_pool import LockPool, PooledLock
 
 class JsonSchemaError(ValueError):
     """A decoded JSON document does not match the schema for its version."""
+
+
+# Windows sharing violations: a lock-free reader holds the destination open
+# without FILE_SHARE_DELETE, so publishing (or, rarely, a reader's own open)
+# fails with one of these codes until the overlapping access ends.  WinError 5
+# is also plain access-denied, so the retry budget is bounded and the original
+# error is re-raised once it is spent.
+_TRANSIENT_SHARING_WINERRORS = frozenset({5, 32, 33})
+_RETRY_ATTEMPTS = 20
+_RETRY_DELAY_SECONDS = 0.01
+
+
+def _is_transient_sharing_error(error: OSError) -> bool:
+    """Return whether *error* is a transient Windows sharing violation.
+
+    Args:
+        error: ``OSError`` raised by the filesystem.
+
+    Returns:
+        ``True`` only on Windows and only for the sharing/access codes a
+        concurrent lock-free reader or writer can produce; every other failure
+        (and everything on POSIX) is reported immediately.
+    """
+    return getattr(error, "winerror", None) in _TRANSIENT_SHARING_WINERRORS
+
+
+def _replace_published(temporary: str, path: Path) -> None:
+    """Publish *temporary* over *path*, retrying a transient Windows overlap.
+
+    Args:
+        temporary: Flushed sibling file to rename into place.
+        path: Destination document.
+
+    Raises:
+        OSError: The last ``os.replace`` failure once retries are exhausted or
+            the failure is not a transient sharing violation.
+    """
+    attempt = 0
+    while True:
+        attempt += 1
+        try:
+            os.replace(temporary, path)
+            return
+        except OSError as error:
+            if attempt >= _RETRY_ATTEMPTS or not _is_transient_sharing_error(error):
+                raise
+            time.sleep(_RETRY_DELAY_SECONDS)
+
+
+def _read_document_text(path: Path) -> str:
+    """Read one document, retrying a transient Windows sharing violation.
+
+    Args:
+        path: Document location.
+
+    Returns:
+        Decoded UTF-8 document text.
+
+    Raises:
+        OSError: The last read failure once retries are exhausted or the
+            failure is not a transient sharing violation.
+    """
+    attempt = 0
+    while True:
+        attempt += 1
+        try:
+            return path.read_text(encoding="utf-8")
+        except OSError as error:
+            if attempt >= _RETRY_ATTEMPTS or not _is_transient_sharing_error(error):
+                raise
+            time.sleep(_RETRY_DELAY_SECONDS)
 
 
 def require_mapping(value: object, where: str) -> dict[str, object]:
@@ -147,7 +231,7 @@ def read_json(path: Path, default: object) -> object:
         ValueError: If an existing document cannot be decoded.
     """
     try:
-        return json.loads(path.read_text(encoding="utf-8"))
+        return json.loads(_read_document_text(path))
     except FileNotFoundError:
         return default
     except json.JSONDecodeError as exc:
@@ -191,6 +275,9 @@ def document_write_lock(path: Path) -> PooledLock:
         acquired, and a caller must release its state lock before taking it, so
         no state lock ever covers an fsync.  It is reentrant only so that one
         store method may delegate to another method writing the same document.
+        Like every pooled mutex it is process-local: it serializes threads of
+        one process and gives no cross-process exclusion (see the module
+        docstring's process boundary).
     """
     return _WRITER_LOCKS.borrow(os.path.normcase(str(path.resolve())))
 
@@ -200,6 +287,8 @@ def write_json(path: Path, value: object) -> None:
 
     A sibling temporary file is fsynced then renamed into place.  A failure
     removes only that temporary file and leaves the prior committed document.
+    A transient Windows sharing violation from a concurrent lock-free reader is
+    retried a bounded number of times before the rename failure surfaces.
     Callers must not hold a store state lock; see :func:`document_write_lock`.
     """
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -210,7 +299,7 @@ def write_json(path: Path, value: object) -> None:
             file.write("\n")
             file.flush()
             os.fsync(file.fileno())
-        os.replace(temporary, path)
+        _replace_published(temporary, path)
         if os.name == "posix":
             # Directory fsync is a POSIX durability idiom; os.open() on a
             # directory raises PermissionError on Windows, after the content

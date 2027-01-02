@@ -1,8 +1,7 @@
-"""Main-thread SIGINT coordination for live execution attempts."""
+"""Host-owned SIGINT receipt plus bounded force-stop coordination."""
 
 from __future__ import annotations
 
-import signal
 import threading
 from collections.abc import Callable, Iterable
 
@@ -12,9 +11,11 @@ from .execution_attempt import ExecutionAttempt
 class SigintSupervisor:
     """Translate Ctrl+C into a bounded forced shutdown of Session attempts.
 
-    The signal callback only sets an event.  Cancellation, journaling and
-    checkpoint persistence occur in ``drain`` or the host shutdown lifecycle,
-    where Python permits ordinary locking and I/O.
+    The process signal handler belongs to the host (Uvicorn's ``handle_exit``
+    for ``angelus web``).  That callback only calls :meth:`note_sigint`, which
+    sets an event and performs no locking, joining, or disk I/O.  Cancellation,
+    journaling and checkpoint persistence occur in :meth:`force_stop_all` or in
+    the host shutdown lifecycle, where Python permits ordinary locking and I/O.
     """
 
     def __init__(self, live_attempts: Callable[[], Iterable[ExecutionAttempt[object]]], deadline_seconds: float = 5.0) -> None:
@@ -30,28 +31,15 @@ class SigintSupervisor:
         self._live_attempts = live_attempts
         # Maximum graceful host wait after requesting forced cancellation.
         self.deadline_seconds = deadline_seconds
-        # Signal-safe-ish receipt flag consumed outside the handler.
+        # Signal-safe receipt flag; the host's signal callback only sets it.
         self._pending = threading.Event()
-        # Host handler restored when Angelus shuts down or is disposed.
-        self._previous: signal.Handlers | None = None
 
-    def install(self) -> None:
-        """Install minimal receipt handler from host main thread.
+    def note_sigint(self) -> None:
+        """Mark SIGINT pending without performing locks, joins, or disk I/O."""
+        self._pending.set()
 
-        Python raises if called from a non-main thread; callers must let the
-        ASGI/CLI host decide whether this replacement is appropriate.
-        """
-        self._previous = signal.getsignal(signal.SIGINT)
-        signal.signal(signal.SIGINT, self._receive)
-
-    def restore(self) -> None:
-        """Restore prior host handler once, leaving no Angelus signal residue."""
-        if self._previous is not None:
-            signal.signal(signal.SIGINT, self._previous)
-            self._previous = None
-
-    def drain(self) -> bool:
-        """Consume one pending SIGINT and perform its durable shutdown work.
+    def take_pending(self) -> bool:
+        """Consume one pending SIGINT receipt outside the signal callback.
 
         Returns:
             ``False`` when no signal was pending, otherwise ``True``.
@@ -59,7 +47,6 @@ class SigintSupervisor:
         if not self._pending.is_set():
             return False
         self._pending.clear()
-        self.force_stop_all(reason="sigint")
         return True
 
     def request_force_stop_all(self, *, reason: str) -> tuple[ExecutionAttempt[object], ...]:
@@ -95,7 +82,3 @@ class SigintSupervisor:
         """
         attempts = self.request_force_stop_all(reason=reason)
         self.wait_for_stop_all(attempts, reason=reason)
-
-    def _receive(self, _signum: int, _frame: object) -> None:
-        """Mark SIGINT pending without performing locks, joins, or disk I/O."""
-        self._pending.set()

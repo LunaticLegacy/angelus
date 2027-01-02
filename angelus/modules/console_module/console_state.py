@@ -34,6 +34,44 @@ class ConsoleDomainError(ValueError):
     """A safe, user-visible failure caused by a console operation."""
 
 
+# The one mapper mode enum shared by whole-graph and incremental writes.
+_MAPPER_MODES = frozenset({"concat", "json", "labelled"})
+
+
+def _validate_mapper(name: str, mode: str, names: set[str]) -> None:
+    """Reject one mapper that names an unknown Agent or an unsupported mode.
+
+    Args:
+        name: Receiving Agent identity that owns the mapper.
+        mode: Declarative aggregation mode to store.
+        names: Every Agent identity the topology currently admits.
+
+    Raises:
+        ConsoleDomainError: If the Agent is unknown or the mode is unsupported.
+    """
+    if name not in names or mode not in _MAPPER_MODES:
+        raise ConsoleDomainError(f"mappers.{name}: unsupported Agent or mode")
+
+
+def _validate_router_targets(name: str, targets: list[str], names: set[str],
+                             adjacency: Mapping[str, set[str]]) -> None:
+    """Reject one router whose targets are not unique direct successors.
+
+    Args:
+        name: Source Agent identity that owns the router.
+        targets: Agent identities the router selects when ``name`` completes.
+        names: Every Agent identity the topology currently admits.
+        adjacency: Direct successor set of every Agent in ``names``.
+
+    Raises:
+        ConsoleDomainError: If the source is unknown, a target is unknown, a
+            target repeats, or a target is not a direct successor of ``name``.
+    """
+    if (name not in names or len(targets) != len(set(targets))
+            or not set(targets) <= adjacency.get(name, frozenset())):
+        raise ConsoleDomainError(f"routers.{name}: targets must be unique direct successors")
+
+
 # Bounded pool of per-path state locks.  An idle path is evicted once the pool
 # exceeds its limit while a path whose lock is held or awaited never is, so one
 # console state file can never be protected by two locks at once.
@@ -420,11 +458,9 @@ class ConsoleState:
         if visited != len(names):
             raise ConsoleDomainError("edges: dependencies must be acyclic")
         for name, mode in mappers.items():
-            if name not in names or mode not in {"concat", "json", "labelled"}:
-                raise ConsoleDomainError(f"mappers.{name}: unsupported Agent or mode")
+            _validate_mapper(name, mode, names)
         for name, targets in routers.items():
-            if name not in names or len(targets) != len(set(targets)) or not set(targets) <= adjacency[name]:
-                raise ConsoleDomainError(f"routers.{name}: targets must be unique direct successors")
+            _validate_router_targets(name, targets, names, adjacency)
         candidate.workers = workers
         candidate.connections = connections
         candidate.mappers = dict(mappers)
@@ -464,11 +500,38 @@ class ConsoleState:
             self._blueprint.connections = [edge for edge in self._blueprint.connections if name not in (edge.source, edge.target)]
             self._blueprint.mappers.pop(name, None)
             self._blueprint.routers.pop(name, None)
-            for source, targets in tuple(self._blueprint.routers.items()):
-                self._blueprint.routers[source] = [target for target in targets if target != name]
+            self._prune_router_targets(name)
             self.save()
 
     def _nodes(self) -> set[str]: return {"coordinator", *self._blueprint.workers}
+
+    def _successor_map(self, names: set[str]) -> dict[str, set[str]]:
+        """Return every admitted Agent's direct successors in the current topology.
+
+        Args:
+            names: Every Agent identity the topology admits.
+
+        Returns:
+            Mapping of each admitted Agent to its current direct successors.
+        """
+        adjacency: dict[str, set[str]] = {name: set() for name in names}
+        for edge in self._blueprint.connections:
+            adjacency.setdefault(edge.source, set()).add(edge.target)
+        return adjacency
+
+    def _prune_router_targets(self, target: str, *, source: str | None = None) -> None:
+        """Drop one Agent from router targets that can no longer be direct successors.
+
+        Args:
+            target: Agent identity that stopped being a direct successor.
+            source: Only prune this source's router; ``None`` prunes every router.
+        """
+        for name, targets in tuple(self._blueprint.routers.items()):
+            if source is not None and name != source:
+                continue
+            pruned = [item for item in targets if item != target]
+            if pruned != targets:
+                self._blueprint.routers[name] = pruned
 
     def add_connection(self, source: str, target: str) -> None:
         """Add a dependency, rejecting duplicates, self-links, and cycles.
@@ -501,13 +564,18 @@ class ConsoleState:
             source: Upstream Agent identity.
             target: Downstream Agent identity.
 
+        Router targets naming ``target`` are pruned with the edge, so the
+        persisted blueprint keeps satisfying :meth:`workflow_candidate`.
+
         Raises:
             ConsoleDomainError: If the connection is absent.
         """
         with self._lock:
             edge = ConnectionBlueprint(source, target)
             if edge not in self._blueprint.connections: raise ConsoleDomainError("connection does not exist")
-            self._blueprint.connections.remove(edge); self.save()
+            self._blueprint.connections.remove(edge)
+            self._prune_router_targets(target, source=source)
+            self.save()
 
     def mapper(self, agent: str, mode: str) -> None:
         """Store one supported declarative predecessor-output mapper.
@@ -519,24 +587,32 @@ class ConsoleState:
         Raises:
             ConsoleDomainError: If the Agent or mapper mode is invalid.
         """
-        if mode not in {"concat", "json", "labelled"}: raise ConsoleDomainError("mapper mode must be concat, json, or labelled")
         with self._lock:
-            if agent not in self._nodes(): raise ConsoleDomainError("unknown agent")
+            _validate_mapper(agent, mode, self._nodes())
             self._blueprint.mappers[agent] = mode; self.save()
 
     def router(self, agent: str, targets: list[str]) -> None:
         """Store a fixed safe router target set for an Agent.
 
+        The whole-graph invariant of :meth:`workflow_candidate` applies here
+        too, so an incremental write can never persist a router the workflow
+        editor would later reject.
+
         Args:
             agent: Source Agent whose completion selects targets.
-            targets: Existing Agent identities selected by the router.
+            targets: Unique direct successor Agent identities selected by the router.
 
         Raises:
-            ConsoleDomainError: If any referenced Agent is unknown.
+            ConsoleDomainError: If the input is not an Agent ID array, or a
+                target is unknown, repeated, or not a direct successor.
         """
+        if (isinstance(targets, (str, bytes)) or not isinstance(targets, (list, tuple))
+                or any(not isinstance(target, str) for target in targets)):
+            raise ConsoleDomainError("router targets must be an array of Agent IDs")
         with self._lock:
-            if agent not in self._nodes() or any(target not in self._nodes() for target in targets): raise ConsoleDomainError("router refers to an unknown agent")
-            self._blueprint.routers[agent] = list(dict.fromkeys(targets)); self.save()
+            names = self._nodes()
+            _validate_router_targets(agent, list(targets), names, self._successor_map(names))
+            self._blueprint.routers[agent] = list(targets); self.save()
 
     def plan(self, agent: str = "coordinator") -> TaskPlan:
         """Return one Agent's complete typed plan snapshot.

@@ -23,6 +23,7 @@ document's lock, always in that order.
 
 from __future__ import annotations
 
+import logging
 import os
 import threading
 import time
@@ -57,6 +58,8 @@ from .records import (
     MCPServerRecord,
     MCPServerWithSecrets,
 )
+
+_LOGGER = logging.getLogger(__name__)
 
 _TEMPLATE = "${project_root}"
 
@@ -99,8 +102,7 @@ class MCPStore:
         record, secrets = self._normalize(payload)
         with self._catalog_lock:
             records = list(self._records())
-            if any(item.name == record.name for item in records):
-                raise MCPToolError("MCP server name already exists")
+            self._ensure_unique_name(records, record)
             records.append(record)
             self._write(records)
         self._write_secret(record.id, secrets)
@@ -109,7 +111,13 @@ class MCPStore:
     def replace(
         self, server_id: str, payload: Mapping[str, JsonValue]
     ) -> MCPPublicServer:
-        """Replace one server, retaining omitted credentials and header values."""
+        """Replace one server, retaining omitted credentials and header values.
+
+        Raises:
+            KeyError: If ``server_id`` is not configured.
+            MCPToolError: If a field is malformed or another server already
+                owns the submitted name.
+        """
         # The catalog entry and the credential document are one read-modify-write
         # pair.  The catalog lock is always taken first and the secret lock is
         # nested inside it; no other method takes them in the reverse order.
@@ -145,6 +153,13 @@ class MCPStore:
                         for key, value in submitted_env.items()
                     }
                 record, secrets = self._normalize(merged, server_id)
+                # ``create`` and ``replace`` must enforce the same catalog
+                # invariant: a second server with an existing name makes the
+                # whole catalog unreadable (``_records`` de-duplicates), so the
+                # conflict is rejected here -- inside the catalog lock and
+                # before either document is published -- instead of being
+                # written out and discovered later by every reader.
+                self._ensure_unique_name(records, record, exclude=server_id)
                 records[index] = record
                 self._write(records)
                 self._write_secret(server_id, secrets)
@@ -400,7 +415,16 @@ class MCPStore:
     # ------------------------------------------------------------------
 
     def _records(self) -> tuple[MCPServerRecord, ...]:
-        """Decode the catalog, migrating legacy entries before validation."""
+        """Decode the catalog, migrating legacy entries before validation.
+
+        The document is validated entry by entry: one unreadable entry, or a
+        second entry reusing an already configured name, is dropped with a
+        warning instead of making the whole catalog unreadable.  A single bad
+        record must never revoke ``GET``, ``probe``, bindings or Agent
+        materialization for every other server, because the only way out of a
+        document-level failure would be hand-editing
+        ``settings/mcp-servers.json``.
+        """
         document = read_json(
             self._catalog, encode_record(MCPCatalog(servers=()))
         )
@@ -408,23 +432,42 @@ class MCPStore:
         servers = raw.get("servers", [])
         if not isinstance(servers, list):
             raise MCPToolError("invalid MCP catalog")
-        migrated: dict[str, JsonValue] = {
-            "schema_version": raw.get("schema_version", 1),
-            "servers": [
-                _migrate_record(_require_object(entry, "MCP catalog entry"))
-                for entry in servers
-            ],
-        }
-        try:
-            decoded = decode_record(MCPCatalog, migrated, "MCP catalog")
-        except JsonSchemaError as exc:
-            raise MCPToolError("invalid MCP catalog") from exc
-        if decoded.schema_version != 1:
+        if raw.get("schema_version", 1) != 1:
             raise MCPToolError("unsupported MCP catalog version")
-        names = [item.name for item in decoded.servers]
-        if len(names) != len(set(names)):
-            raise MCPToolError("MCP server names must be unique")
-        return decoded.servers
+        records: list[MCPServerRecord] = []
+        names: set[str] = set()
+        for index, entry in enumerate(servers):
+            try:
+                migrated = _migrate_record(
+                    _require_object(entry, "MCP catalog entry")
+                )
+                # ``capabilities`` and ``probe`` are migrated through the same
+                # helpers ``_normalize`` uses, so a legacy entry that predates
+                # those fields still decodes instead of failing the catalog.
+                migrated["capabilities"] = encode_record(
+                    _capabilities(migrated.get("capabilities", {}))
+                )
+                migrated["probe"] = encode_record(
+                    _probe(migrated.get("probe", {}))
+                )
+                record = decode_record(
+                    MCPServerRecord, migrated, f"MCP catalog entry {index}"
+                )
+            except (JsonSchemaError, MCPToolError) as exc:
+                _LOGGER.warning(
+                    "Skipping unreadable MCP catalog entry %s: %s", index, exc
+                )
+                continue
+            if record.name in names:
+                _LOGGER.warning(
+                    "Skipping MCP catalog entry %s: duplicate server name %r",
+                    index,
+                    record.name,
+                )
+                continue
+            names.add(record.name)
+            records.append(record)
+        return tuple(records)
 
     def _write(self, records: Sequence[MCPServerRecord]) -> None:
         """Publish the complete catalog generation.
@@ -480,6 +523,28 @@ class MCPStore:
     def _secret_lock(self, server_id: str) -> threading.RLock:
         """Return the leaf write lock of one server's credential document."""
         return document_write_lock(self._secrets / f"{server_id}.json")
+
+    @staticmethod
+    def _ensure_unique_name(
+        records: Sequence[MCPServerRecord],
+        record: MCPServerRecord,
+        exclude: str | None = None,
+    ) -> None:
+        """Reject a record whose name another catalog entry already owns.
+
+        Args:
+            records: Catalog entries that will coexist with ``record``.
+            record: Record about to be published.
+            exclude: Server id of the entry being replaced, so a rename keeps
+                its own name while colliding with every other entry.
+
+        Raises:
+            MCPToolError: If another entry already carries ``record.name``.
+        """
+        if any(
+            item.name == record.name and item.id != exclude for item in records
+        ):
+            raise MCPToolError("MCP server name already exists")
 
     @staticmethod
     def _index(records: Sequence[MCPServerRecord], server_id: str) -> int:

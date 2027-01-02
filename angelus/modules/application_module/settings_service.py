@@ -117,6 +117,16 @@ class SettingsService:
         self._require_session(session_id)
         return self._core.run_profiles.clear_session(session_id)
 
+    def remove_session_tool_grants(self, session_id: str, prefix: str) -> bool:
+        """Drop one tool namespace from a Session override, keeping inheritance.
+
+        Used when a plugin disappears: only that plugin's own grants leave the
+        Session's sparse override, so every other Session keeps resolving
+        global defaults and no Session gains a full override copy.
+        """
+        self._require_session(session_id)
+        return self._core.run_profiles.remove_tool_grant_prefix(session_id, prefix)
+
     def list_connectors(self) -> "tuple[ConnectorView, ...]":
         """List safe connector projections; secrets never cross this boundary."""
         return self._core.connectors.list()
